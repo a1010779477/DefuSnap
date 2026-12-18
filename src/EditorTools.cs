@@ -29,6 +29,7 @@ namespace DefuSnap
         }
         void InvokeTool(string key)
         {
+            if (key.StartsWith("txt")) { TextCommand(key); return; }
             if (key=="confirm") { Finish(false); return; }
             if (key=="save") { Finish(true); return; }
             if (key=="cancel") { Close(); return; }
@@ -81,7 +82,7 @@ namespace DefuSnap
             primary.Add(Tool("Line",34,"","直线  L    按住 Shift 画水平或竖直线",mode==Mode.Line));
             primary.Add(Tool("Dash",34,"","虚线  D",mode==Mode.Dash));
             primary.Add(Tool("Pen",34,"","画笔  P",mode==Mode.Pen));
-            primary.Add(Tool("Text",34,"","文字  T    回车应用，Shift + 回车换行",mode==Mode.Text));
+            primary.Add(Tool("Text",34,"","文字  T    单击添加，双击文字重新编辑",mode==Mode.Text));
             primary.Add(Divider());
             primary.Add(Tool("Mask",83,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker));
             if (!panoramic) primary.Add(Tool("Long",83,"长截图","竖向、横向或全向长截图",mode==Mode.Long));
@@ -93,10 +94,10 @@ namespace DefuSnap
             primary.Add(Tool("save",34,"","另存为图片并复制  Ctrl+S"));
             primary.Add(Tool("cancel",34,"","取消截图  Esc"));
             primary.Add(Tool("confirm",74,"完成","复制到剪贴板  Enter"));
-            if (mode>=Mode.Box && mode<=Mode.Text)
+            if (mode==Mode.Text) TextTools();
+            else if (mode>=Mode.Box && mode<=Mode.Pen)
             {
-                for (int i=0;i<4;i++) secondary.Add(Tool("width"+i,mode==Mode.Text?38:32,mode==Mode.Text?sizes[i].ToString():"",
-                    (mode==Mode.Text?"字号 "+sizes[i]:"线宽 "+widths[i])+" 像素",weight==i));
+                for (int i=0;i<4;i++) secondary.Add(Tool("width"+i,32,"","线宽 "+widths[i]+" 像素",weight==i));
                 secondary.Add(Divider());
                 for (int i=0;i<palette.Length;i++)
                     secondary.Add(Tool("color"+i,31,"","",ink.ToArgb()==palette[i].ToArgb()));

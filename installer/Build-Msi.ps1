@@ -1,7 +1,7 @@
 ﻿[CmdletBinding()]
 param(
     [string]$AppPath = (Join-Path $PSScriptRoot '..\dist\DefuSnap.exe'),
-    [string]$OutputPath = (Join-Path $PSScriptRoot '..\dist\DefuSnap-1.0.1-x64.msi')
+    [string]$OutputPath = (Join-Path $PSScriptRoot '..\dist\DefuSnap-1.1.0-x64.msi')
 )
 
 # Windows PowerShell 5.1 or PowerShell 7. Requires only built-in Windows tools.
@@ -105,7 +105,7 @@ try {
     $title = '德芙截图工具'
     # ProductCode follows the EXE version. Keep the original UpgradeCode, install
     # path and per-user state so the renamed app upgrades an existing installation.
-    if ([version]$version -lt [version]'1.0.1') { throw '请先构建 1.0.1 或更高版本的德芙截图工具。' }
+    if ([version]$version -lt [version]'1.1.0') { throw '请先构建 1.1.0 或更高版本的德芙截图工具。' }
     $upgrade = '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}'
     $hash = [Security.Cryptography.SHA256]::Create()
     try { $bytes = $hash.ComputeHash([Text.Encoding]::UTF8.GetBytes("$upgrade/x64/$version")) }

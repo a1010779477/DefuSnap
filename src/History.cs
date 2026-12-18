@@ -145,7 +145,8 @@ namespace DefuSnap
         readonly SnapUi u = new SnapUi(918,584);
         readonly SnapPreview preview;
         readonly RecordList list;
-        readonly SnapButton clear, copyButton, remove, save, minus, plus, fit;
+        readonly SnapButton clear, copyButton, remove, save, minus, plus, fit, allButton, batch;
+        string savedMessage;
         readonly Timer pump = new Timer { Interval = 46 };
         readonly object guard = new object();
         Record pending;
@@ -162,14 +163,17 @@ namespace DefuSnap
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = MinimizeBox = false;
             ClientSize = new Size(u.P(918), u.P(584)); DoubleBuffered = true;
-            list = new RecordList(u) { Bounds = u.R(18,76,258,486), AccessibleName = "历史截图列表" };
+            list = new RecordList(u) { Bounds = u.R(18,66,258,444), AccessibleName = "历史截图列表" };
             list.Changed += OnSelection;
+            list.ChecksChanged += UpdateBatch;
             list.DoubleClick += delegate { Copy(); };
             Controls.Add(list);
             preview = new SnapPreview(u,false) { Bounds = u.R(302,81,585,413), AccessibleName = "预览，滚动缩放，拖动查看" };
             preview.ZoomChanged += delegate { Invalidate(); };
             Controls.Add(preview);
             clear = u.Button(this, "清空历史", "remove", "danger", u.R(165,20,106,36), delegate { Delete(true); });
+            allButton = u.Button(this, "全选", "", "normal", u.R(18,519,83,39), list.ToggleAll);
+            batch = u.Button(this, "批量保存", "save", "primary", u.R(109,519,167,39), BatchSave);
             minus = u.Button(this, "", "minus", "normal", u.R(689,20,34,34), delegate { Zoom(.8f); });
             minus.AccessibleName = "缩小";
             plus = u.Button(this, "", "plus", "normal", u.R(782,20,34,34), delegate { Zoom(1.25f); });
@@ -190,7 +194,38 @@ namespace DefuSnap
             var records = new List<Record>();
             foreach (string file in files) records.Add(new Record { File = file, Time = HistoryStore.Date(file) });
             list.Reset(records, index);
+            UpdateBatch();
             OnSelection();
+        }
+        void UpdateBatch()
+        {
+            savedMessage = null;
+            int count = list.Checked.Count;
+            allButton.Enabled = list.Items.Count>0;
+            allButton.Text = count>0 && count==list.Items.Count ? "取消全选" : "全选";
+            batch.Text = count>0 ? "批量保存  "+count+" 张" : "批量保存";
+            batch.Enabled = count>0;
+            Invalidate();
+        }
+        void BatchSave()
+        {
+            var files = new List<BatchFile>();
+            foreach (var r in list.Items)
+                if (list.Checked.Contains(r.File)) files.Add(new BatchFile {Source=r.File});
+            if (files.Count==0) return;
+            using (var dialog = new BatchSaveForm(files))
+            {
+                dialog.ShowDialog(this);
+                int saved = 0;
+                foreach (string path in dialog.Saved)
+                    if (list.Checked.Remove(path)) saved++;
+                if (saved>0)
+                {
+                    UpdateBatch();
+                    savedMessage = "已保存 "+saved+" 张图片";
+                    list.Invalidate(); Invalidate();
+                }
+            }
         }
         void OnSelection()
         {
@@ -230,7 +265,7 @@ namespace DefuSnap
             var work = new Record { File = target.File, Time = target.Time };
             loading = true;
             Task.Run(delegate {
-                work.Load(full, u.P(76), u.P(54));
+                work.Load(full, u.P(64), u.P(48));
                 lock (guard) { if (stopped) work.Dispose(); else pending = work; loading = false; }
             });
         }
@@ -276,7 +311,9 @@ namespace DefuSnap
         {
             if (data == Keys.Escape) { Close(); return true; }
             if (data == (Keys.Control | Keys.C)) { Copy(); return true; }
-            if (data == (Keys.Control | Keys.S)) { Save(); return true; }
+            if (data == (Keys.Control | Keys.A)) { list.ToggleAll(); return true; }
+            if (data == Keys.Space && list.ContainsFocus) { list.Toggle(list.Index); return true; }
+            if (data == (Keys.Control | Keys.S)) { if(list.Checked.Count>0)BatchSave();else Save(); return true; }
             if (data == Keys.Delete) { Delete(false); return true; }
             if (data == Keys.Up || data == Keys.Down) { list.SelectIndex(list.Index + (data == Keys.Up ? -1 : 1)); return true; }
             if (data == Keys.Enter && !(ActiveControl is Button)) { Copy(); return true; }
@@ -294,7 +331,7 @@ namespace DefuSnap
             {
                 u.Text(g,item.Time.ToString("yyyy-MM-dd   HH:mm:ss") + "       " + item.Size.Width + " × " + item.Size.Height + " px",u.Mid,SnapUi.Muted,u.R(300,18,380,38));
                 u.Text(g,preview.Percentage,u.Small,SnapUi.Ink,u.R(722,20,61,34),ContentAlignment.MiddleCenter);
-                u.Text(g,"滚轮缩放，拖动查看。双击切换原图。",u.Small,SnapUi.Muted,u.R(398,516,241,38));
+                u.Text(g,savedMessage ?? (list.Checked.Count==0 ? "勾选左侧图片可批量保存" : "已勾选 "+list.Checked.Count+" 张，可批量保存"),u.Small,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(398,516,241,38));
             }
         }
         protected override void Dispose(bool disposing)
@@ -312,9 +349,12 @@ namespace DefuSnap
             readonly VScrollBar scroll = new VScrollBar();
             public List<Record> Items = new List<Record>();
             public int Index = -1;
+            public readonly HashSet<string> Checked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public event Action ChecksChanged;
+            bool checkClick;
             public event Action Changed;
             public Record Selection { get { return Index < 0 ? null : Items[Index]; } }
-            int Row { get { return u.P(81); } }
+            int Row { get { return u.P(74); } }
             int Offset { get { return scroll.Visible ? scroll.Value : 0; } }
             public RecordList(SnapUi ui)
             {
@@ -325,9 +365,28 @@ namespace DefuSnap
             {
                 foreach (var old in Items) old.Dispose();
                 Items = items; Index = -1;
+                Checked.IntersectWith(items.ConvertAll(r=>r.File));
                 scroll.Value = 0; scroll.Minimum = 0; scroll.Maximum = Math.Max(0, items.Count - 1);
-                scroll.LargeChange = Math.Max(1, Height / Row); scroll.Visible = Items.Count > Height / Row;
+                scroll.LargeChange = Math.Max(1, (int)Math.Round((double)Height / Row)); scroll.Visible = Items.Count > scroll.LargeChange;
                 SelectIndex(chosen); Invalidate();
+            }
+            public void Toggle(int index)
+            {
+                if (index<0 || index>=Items.Count) return;
+                string key = Items[index].File;
+                if (!Checked.Remove(key)) Checked.Add(key);
+                Invalidate(); if(ChecksChanged!=null)ChecksChanged();
+            }
+            public void ToggleAll()
+            {
+                bool clear = Checked.Count == Items.Count;
+                Checked.Clear();
+                if (!clear) foreach (var entry in Items) Checked.Add(entry.File);
+                Invalidate(); if(ChecksChanged!=null)ChecksChanged();
+            }
+            protected override void OnDoubleClick(EventArgs e)
+            {
+                if(!checkClick)base.OnDoubleClick(e);
             }
             public void SelectIndex(int index)
             {
@@ -346,7 +405,10 @@ namespace DefuSnap
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 base.OnMouseDown(e); Focus(); int i = Offset + e.Y / Row;
-                if (i < Items.Count) SelectIndex(i);
+                checkClick = e.X<u.P(35) || (ModifierKeys & Keys.Control)!=0;
+                if (i >= Items.Count || e.Button!=MouseButtons.Left) return;
+                if (checkClick && e.Clicks==1) Toggle(i);
+                SelectIndex(i);
             }
             protected override void OnMouseWheel(MouseEventArgs e)
             {
@@ -367,12 +429,17 @@ namespace DefuSnap
                     Record r = Items[i]; bool active = i == Index;
                     u.Box(g, new Rectangle(0,y,Width-(scroll.Visible ? scroll.Width+u.P(4) : 0),Row-u.P(8)),
                         10, active ? SnapUi.Mint : Color.White, active ? SnapUi.Accent : SnapUi.Line);
-                    if (r.Thumb != null) g.DrawImageUnscaled(r.Thumb,u.P(11),y+u.P(9));
-                    else u.Glyph(g,"snap",SnapUi.Muted,u.P(49),y+u.P(36),22);
+                    bool tick = Checked.Contains(r.File);
+                    var box = u.R(10,24,18,18); box.Y+=y;
+                    u.Box(g,box,4,tick?SnapUi.Accent:Color.White,tick?SnapUi.Accent:Color.FromArgb(150,172,181));
+                    if(tick)using(var pen=new Pen(Color.White,Math.Max(1.4f,u.Scale*2f)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
+                        g.DrawLines(pen,new[]{new Point(u.P(14),y+u.P(33)),new Point(u.P(18),y+u.P(37)),new Point(u.P(24),y+u.P(29))});
+                    if (r.Thumb != null) g.DrawImageUnscaled(r.Thumb,u.P(35),y+u.P(9));
+                    else u.Glyph(g,"snap",SnapUi.Muted,u.P(67),y+u.P(33),22);
                     string date = r.Time.Date == DateTime.Today ? "今天" : r.Time.ToString("MM-dd");
-                    u.Text(g,date + "   " + r.Time.ToString("HH:mm:ss"),u.Mid,active ? SnapUi.Dark : SnapUi.Ink,new Rectangle(u.P(98),y+u.P(13),u.P(134),u.P(23)));
+                    u.Text(g,date + "   " + r.Time.ToString("HH:mm:ss"),u.Mid,active ? SnapUi.Dark : SnapUi.Ink,new Rectangle(u.P(107),y+u.P(10),u.P(121),u.P(23)));
                     string dimensions = r.Failed ? "无法读取" : r.Thumb == null ? "正在打开…" : r.Size.Width + " × " + r.Size.Height;
-                    u.Text(g,dimensions,u.Small,SnapUi.Muted,new Rectangle(u.P(98),y+u.P(37),u.P(128),u.P(21)));
+                    u.Text(g,dimensions,u.Small,SnapUi.Muted,new Rectangle(u.P(107),y+u.P(34),u.P(121),u.P(21)));
                 }
             }
         }

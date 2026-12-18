@@ -11,9 +11,13 @@ namespace DefuSnap
         struct Decal
         {
             public Bitmap Image;
+            public string Caption;
+            public TextLook Look;
+            public SizeF Extent;
+            public bool IsText { get { return Caption!=null; } }
             public float X,Y,Size,Angle;
-            public float Width { get { return Image.Width*Size/Math.Max(Image.Width,Image.Height); } }
-            public float Height { get { return Image.Height*Size/Math.Max(Image.Width,Image.Height); } }
+            public float Width { get { return IsText?Extent.Width:Image.Width*Size/Math.Max(Image.Width,Image.Height); } }
+            public float Height { get { return IsText?Extent.Height:Image.Height*Size/Math.Max(Image.Width,Image.Height); } }
             public PointF Offset(float x,float y)
             {
                 double a=Angle*Math.PI/180;
@@ -73,8 +77,11 @@ namespace DefuSnap
                     d.Y+=d.Y+offset+d.Height/2>selection.Bottom?-offset:offset;
                     active=decals.Count; decals.Add(d);
                 }
-                if (key=="larger") d.Size*=1.2f;
-                if (key=="smaller") d.Size/=1.2f;
+                if (key=="larger" || key=="smaller") {
+                    float ratio=key=="larger"?1.2f:1/1.2f;
+                    if (d.IsText) ScaleCaption(ref d,ratio);
+                    else d.Size*=ratio;
+                }
                 if (key=="rotateL") d.Angle-=15;
                 if (key=="rotateR") d.Angle+=15;
                 decals[active]=ClampDecal(d);
@@ -86,7 +93,7 @@ namespace DefuSnap
         {
             d.X=Math.Max(selection.Left,Math.Min(selection.Right,d.X));
             d.Y=Math.Max(selection.Top,Math.Min(selection.Bottom,d.Y));
-            d.Size=Math.Min(Math.Max(selection.Width,selection.Height)*1.5f,Math.Max(5,d.Size));
+            if (!d.IsText) d.Size=Math.Min(Math.Max(selection.Width,selection.Height)*1.5f,Math.Max(5,d.Size));
             d.Angle=(d.Angle%360+360)%360;
             return d;
         }
@@ -123,7 +130,8 @@ namespace DefuSnap
             drag=DecalControl(mouse);
             if (drag==Drag.None) {
                 int i=DecalHit(mouse); if (i<0) return false;
-                active=i; mode=Mode.Sticker; drag=Drag.Sticker;
+                active=i; mode=decals[i].IsText?Mode.Text:Mode.Sticker; drag=Drag.Sticker;
+                if (decals[i].IsText) textLook=decals[i].Look;
             }
             decalStart=decals[active];
             return true;
@@ -136,7 +144,11 @@ namespace DefuSnap
             if (drag==Drag.Sticker) { d.X+=(float)(x-x0)/scale; d.Y+=(float)(y-y0)/scale; }
             else if (drag==Drag.Rotate)
                 d.Angle+=(float)((Math.Atan2(y,x)-Math.Atan2(y0,x0))*180/Math.PI);
-            else d.Size*=(float)(Math.Sqrt(x*x+y*y)/Math.Max(1,Math.Sqrt(x0*x0+y0*y0)));
+            else {
+                float ratio=(float)(Math.Sqrt(x*x+y*y)/Math.Max(1,Math.Sqrt(x0*x0+y0*y0)));
+                if (d.IsText) ScaleCaption(ref d,ratio);
+                else d.Size*=ratio;
+            }
             decals[active]=ClampDecal(d);
         }
         void CommitDecal()
@@ -151,11 +163,14 @@ namespace DefuSnap
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
             g.PixelOffsetMode=PixelOffsetMode.HighQuality;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            foreach (Decal d in decals)
+            for (int i=0;i<decals.Count;i++)
             {
+                if (editing==i && input!=null) continue;
+                Decal d=decals[i];
                 GraphicsState a=g.Save();
                 g.TranslateTransform(d.X,d.Y); g.RotateTransform(d.Angle);
-                g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
+                if (d.IsText) DrawCaption(g,d);
+                else g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
                 g.Restore(a);
             }
             g.Restore(state);

@@ -2,7 +2,6 @@ using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
-using System.Drawing.Text;
 using System.Collections.Generic;
 using System.Windows.Forms;
 
@@ -42,7 +41,7 @@ namespace DefuSnap
             List<Change> from=forward?redo:undo;
             if (from.Count==0) return;
             Change c=from[from.Count-1];
-            if (mode==Mode.Sticker) { active=-1; mode=Mode.Select; }
+            if (mode==Mode.Sticker || TextSelected) { active=-1; mode=Mode.Select; }
             if (c.Overlay!=null) {
                 List<Decal> old=decals; decals=c.Overlay; c.Overlay=old;
             }
@@ -62,57 +61,6 @@ namespace DefuSnap
             LayoutTools(); RefreshHover(); Invalidate();
         }
 
-        Point textAnchor;
-        void StartText()
-        {
-            textAnchor=start;
-            int px=Math.Max(13,(int)Math.Round(sizes[weight]*scale));
-            input=new TextBox { ForeColor=ink, BackColor=ink.GetBrightness()>.66f || ink==Color.White ? dark : Color.White,
-                BorderStyle=BorderStyle.FixedSingle, Multiline=true, WordWrap=false, AcceptsReturn=true,
-                Font=new Font("Microsoft YaHei UI",px,FontStyle.Regular,GraphicsUnit.Pixel) };
-            input.TextChanged+=delegate { SizeInput(); };
-            input.KeyDown+=delegate(object sender,KeyEventArgs e) {
-                if (e.KeyCode==Keys.Enter && !e.Shift) {
-                    e.Handled=true; e.SuppressKeyPress=true;
-                    EndText(true);
-                }
-            };
-            Controls.Add(input); SizeInput(); input.Focus();
-            Invalidate();
-        }
-        void SizeInput()
-        {
-            if (input==null) return;
-            Size s=TextRenderer.MeasureText(input.Text+"　",input.Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
-            int width=Bound(s.Width+U(18),U(146),monitor.Width-U(14));
-            int height=Bound(s.Height+U(12),input.Font.Height+10,monitor.Height-U(24));
-            input.Bounds=new Rectangle(Bound(down.X-2,monitor.Left,monitor.Right-width),
-                                       Bound(down.Y-2,monitor.Top,monitor.Bottom-height),width,height);
-        }
-        void EndText(bool apply)
-        {
-            TextBox done=input; input=null;
-            string value=done.Text;
-            Controls.Remove(done); done.Font.Dispose(); done.Dispose();
-            Focus();
-            if (apply && value.Trim().Length!=0)
-            {
-                using (Font font=new Font("Microsoft YaHei UI",sizes[weight], FontStyle.Regular, GraphicsUnit.Pixel))
-                using (StringFormat fmt=new StringFormat(StringFormat.GenericTypographic))
-                {
-                    fmt.FormatFlags|=StringFormatFlags.NoWrap;
-                    SizeF size;
-                    using (Graphics g=Graphics.FromImage(source)) size=g.MeasureString(value,font,PointF.Empty,fmt);
-                    int w=(int)Math.Ceiling(size.Width)+2,h=(int)Math.Ceiling(size.Height)+2;
-                    Point p=new Point(Bound(textAnchor.X,selection.X,selection.Right-w),Bound(textAnchor.Y,selection.Y,selection.Bottom-h));
-                    ChangePixels(Expanded(new Rectangle(p,new Size(w,h)),8),delegate(Graphics g,Change c){
-                        g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                        using (Brush b=new SolidBrush(ink)) g.DrawString(value,font,b,p,fmt);
-                    });
-                }
-            }
-            LayoutTools(); Invalidate();
-        }
         void ChangePixels(Rectangle r, Action<Graphics,Change> draw)
         {
             r=Rectangle.Intersect(selection,r);

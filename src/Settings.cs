@@ -109,7 +109,7 @@ namespace DefuSnap
             g.DrawImage(logo,u.R(26,18,48,48));
             u.Text(g, "德芙截图工具", u.Title, SnapUi.Ink, u.R(84,19,139,44));
             u.Box(g, u.R(228,30,57,23), 7, Color.FromArgb(230,237,242), Color.Empty);
-            u.Text(g, "v1.0.1", u.Small, SnapUi.Muted, u.R(228,30,57,23), ContentAlignment.MiddleCenter);
+            u.Text(g, "v1.1.0", u.Small, SnapUi.Muted, u.R(228,30,57,23), ContentAlignment.MiddleCenter);
             u.Text(g, "偏好设置", u.Strong, SnapUi.Ink, u.R(28,154,244,30));
             if (Dirty) u.Text(g, "修改未保存", u.Small, Color.FromArgb(151,99,26), u.R(281,154,254,30), ContentAlignment.MiddleRight);
             u.Box(g, u.R(28,194,508,298), 13, Color.White, SnapUi.Line);

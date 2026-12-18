@@ -29,7 +29,7 @@ namespace DefuSnap
         Mode mode;
         Drag drag;
         bool space, manualBar, consumed, disposing;
-        TextBox input;
+        CaptionBox input;
         Color ink = Color.FromArgb(239, 64, 70);
         static readonly Color[] palette = {
             Color.FromArgb(239,64,70), Color.FromArgb(248,131,31), Color.FromArgb(255,208,28),
@@ -37,7 +37,6 @@ namespace DefuSnap
             Color.FromArgb(28,35,47), Color.White
         };
         static readonly int[] widths = { 2, 4, 6, 10 };
-        static readonly int[] sizes = { 16, 22, 32, 48 };
         static readonly int[] brushes = { 16, 32, 58 };
         static readonly Color accent = Color.FromArgb(11,169,130), dark = Color.FromArgb(31,46,61),
             sea = Color.FromArgb(0,130,100), dim = Color.FromArgb(105,119,135),
@@ -60,6 +59,8 @@ namespace DefuSnap
             Bounds = area;
             mouse = new Point(Cursor.Position.X - area.X, Cursor.Position.Y - area.Y);
             PickMonitor(mouse);
+            textLook=new TextLook { Family="Microsoft YaHei UI", Pixels=Bound(U(20),18,64),
+                                    Color=ink, Fill=Color.Transparent };
             canvas = new Rectangle(Point.Empty, area.Size);
             if (panoramic)
             {
@@ -86,6 +87,7 @@ namespace DefuSnap
                 Clear(undo); Clear(redo);
                 foreach (Bitmap img in assets) img.Dispose();
                 if (input != null) input.Font.Dispose();
+                if (textPopup!=null) textPopup.Dispose();
                 source.Dispose();
             }
             base.Dispose(managed);
@@ -187,7 +189,7 @@ namespace DefuSnap
             else if (OverTool(mouse)) c = Cursors.Default;
             else if (drag==Drag.Scale || DecalControl(mouse)==Drag.Scale) c=Cursors.SizeNWSE;
             else if (drag==Drag.Rotate || DecalControl(mouse)==Drag.Rotate) c=Cursors.Hand;
-            else if ((mode==Mode.Select || mode==Mode.Sticker) && DecalHit(mouse)>=0) c=Cursors.SizeAll;
+            else if (CanSelectObject && DecalHit(mouse)>=0) c=Cursors.SizeAll;
             else if (h==1 || h==2) c = Cursors.SizeWE;
             else if (h==4 || h==8) c = Cursors.SizeNS;
             else if (h==5 || h==10) c = Cursors.SizeNWSE;
@@ -229,7 +231,11 @@ namespace DefuSnap
             }
             else if (OverTool(mouse)) return;
             else if (panoramic && (e.Button==MouseButtons.Middle || space)) drag=Drag.Pan;
-            else if ((mode==Mode.Select || mode==Mode.Sticker) && GrabDecal()) { }
+            else if (CanSelectObject && GrabDecal()) {
+                if (e.Clicks>1 && drag==Drag.Sticker && TextSelected) {
+                    drag=Drag.None; EditCaption(); return;
+                }
+            }
             else if (mode==Mode.Sticker) { Choose(Mode.Select); return; }
             else if (panoramic && mode==Mode.Select) drag=Drag.Pan;
             else if (handle!=0) drag=Drag.Resize;
@@ -309,12 +315,18 @@ namespace DefuSnap
         }
         void CancelDrag()
         {
-            if (IsDecalDrag) decals[active]=decalStart;
+            if (IsDecalDrag) {
+                decals[active]=decalStart;
+                if (decalStart.IsText) textLook=decalStart.Look;
+            }
             drag=Drag.None; Capture=false; selection=before; origin=oldOrigin;
             LayoutTools(); RefreshHover(); Invalidate();
         }
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
+            if (e.Button==MouseButtons.Left && drag==Drag.Sticker && TextSelected) {
+                CancelDrag(); EditCaption(); return;
+            }
             if (e.Button==MouseButtons.Left && drag==Drag.Move && before.Contains(Local(e.Location)))
             { CancelDrag(); Finish(false); }
         }
@@ -327,6 +339,7 @@ namespace DefuSnap
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if (input!=null && input.Composing) return base.ProcessCmdKey(ref msg,keyData);
             if (keyData==Keys.Escape) { Back(); return true; }
             if (input!=null)
             {
@@ -350,6 +363,7 @@ namespace DefuSnap
                 case Keys.Control|Keys.Y: case Keys.Control|Keys.Shift|Keys.Z: Undo(true); return true;
                 case Keys.Control|Keys.D: if (active>=0) DecalCommand("duplicate"); return true;
                 case Keys.Delete: if (active>=0) DecalCommand("remove"); return true;
+                case Keys.F2: if (TextSelected) EditCaption(); return true;
                 case Keys.R: Choose(Mode.Box); return true;
                 case Keys.E: Choose(Mode.Oval); return true;
                 case Keys.A: Choose(Mode.Arrow); return true;

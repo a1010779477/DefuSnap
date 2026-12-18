@@ -66,6 +66,7 @@ namespace DefuSnap
                 if (b.Key=="cancel" || b.Key=="remove") { c=Color.Firebrick; FillRound(g,r,U(7),Color.FromArgb(255,236,236)); }
                 else FillRound(g,r,U(7),Color.FromArgb(239,244,248));
             }
+            if (b.Key.StartsWith("txt")) { PaintTextTool(g,b,c); return; }
             if (b.Key=="%") { Label(g, (scale*100).ToString(scale<.1f?"0.0":"0")+"%",r,dark,13,true); return; }
             if (b.Key.StartsWith("color") || b.Key=="more")
             {
@@ -246,7 +247,7 @@ namespace DefuSnap
                     using (Pen p=new Pen(accent,Math.Max(1,U(1.8f)))) g.DrawRectangle(p,actual);
                     if (mode==Mode.Select && drag!=Drag.New) DrawHandles(g,actual);
                 }
-                if (active>=0) DecalFrame(g);
+                if (active>=0 && input==null) DecalFrame(g);
                 if (mode==Mode.Mask && shape==2 && drag==Drag.None && r.Contains(mouse) && !OverTool(mouse)) {
                     float radius=brushes[diameter]*scale/2;
                     using (Pen p=new Pen(Color.White,3)) g.DrawEllipse(p,mouse.X-radius,mouse.Y-radius,2*radius,2*radius);
@@ -272,7 +273,9 @@ namespace DefuSnap
                     Badge(g,tip.Help,new Point(tip.R.X-U(8),top));
                 }
             } else if (input!=null) {
-                Badge(g,"回车应用    Shift+回车换行    Esc 取消",new Point(input.Left,input.Top-U(34)));
+                int y=input.Top-U(34);
+                if (y<monitor.Top) y=input.Bottom+U(4);
+                Badge(g,"回车应用    Shift+回车换行    Esc 取消",new Point(input.Left,y));
             }
         }
         void PaintTop(Graphics g)

@@ -11,8 +11,8 @@ using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("德芙截图工具")]
 [assembly:AssemblyDescription("桌面截图、标注与全向长截图")]
 [assembly:AssemblyProduct("德芙截图工具")]
-[assembly:AssemblyVersion("1.0.1.0")]
-[assembly:AssemblyFileVersion("1.0.1.0")]
+[assembly:AssemblyVersion("1.1.0.0")]
+[assembly:AssemblyFileVersion("1.1.0.0")]
 
 namespace DefuSnap
 {

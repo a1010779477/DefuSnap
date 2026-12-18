@@ -1,88 +1,263 @@
 using System;
 using System.Drawing;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    // Route wheel messages only while the capture bar is open. Track the
-    // target by its window, never by moving the user's pointer or focus.
-    internal sealed class ScrollBridge:IDisposable
+    // A capture owns exactly one top-level destination. The hook records wheel
+    // detents only. The capture timer chooses when to post each individual step.
+    internal sealed class ScrollBridge : IDisposable
     {
-        const int WM_MOUSEWHEEL=0x20A,WM_MOUSEHWHEEL=0x20E,WM_HSCROLL=0x114;
-        const int wheelHook=14;
+        const int WM_MOUSEWHEEL=0x20A, WM_MOUSEHWHEEL=0x20E, WM_HSCROLL=0x114;
+        const int WM_QUIT=0x12, WH_MOUSE_LL=14, GA_ROOT=2, GWL_STYLE=-16;
+        const int WS_HSCROLL=0x00100000, MK_SHIFT=4, WHEEL_DELTA=120;
         [StructLayout(LayoutKind.Sequential)]
-        struct MouseData{public Point pt; public uint mouseData,flags,time;public IntPtr extra;}
+        struct MouseData { public Point pt; public uint mouseData, flags, time; public IntPtr extra; }
+        [StructLayout(LayoutKind.Sequential)]
+        struct NativeMessage
+        {
+            public IntPtr window;
+            public uint message;
+            public IntPtr wParam, lParam;
+            public uint time;
+            public Point pt;
+            public uint reserved;
+        }
         delegate IntPtr LowProc(int code,IntPtr w,IntPtr l);
         [DllImport("user32.dll")]static extern IntPtr SetWindowsHookEx(int id,LowProc proc,IntPtr module,uint tid);
         [DllImport("user32.dll")]static extern IntPtr CallNextHookEx(IntPtr h,int n,IntPtr w,IntPtr l);
         [DllImport("user32.dll")]static extern bool UnhookWindowsHookEx(IntPtr h);
         [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
         [DllImport("kernel32.dll")]static extern IntPtr GetModuleHandle(string name);
+        [DllImport("kernel32.dll")]static extern uint GetCurrentThreadId();
+        [DllImport("user32.dll")]static extern bool PeekMessage(out NativeMessage msg,IntPtr hwnd,uint min,uint max,uint flags);
+        [DllImport("user32.dll")]static extern int GetMessage(out NativeMessage msg,IntPtr hwnd,uint min,uint max);
+        [DllImport("user32.dll")]static extern bool PostThreadMessage(uint thread,uint msg,IntPtr w,IntPtr l);
         [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(Point pt);
         [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr win,int ancestor);
-        [DllImport("user32.dll")]static extern bool IsWindow(IntPtr hwnd);
-        [DllImport("user32.dll")]static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr wparam,IntPtr lparam);
+        [DllImport("user32.dll")]static extern IntPtr GetParent(IntPtr win);
+        [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr hwnd,int index);
+        [DllImport("user32.dll",CharSet=CharSet.Unicode)]static extern int GetClassName(IntPtr hwnd,System.Text.StringBuilder text,int size);
+        [DllImport("user32.dll")]static extern bool IsWindowVisible(IntPtr hwnd);
+        [DllImport("user32.dll")]static extern bool IsWindowEnabled(IntPtr hwnd);
+        [DllImport("user32.dll")]static extern bool IsIconic(IntPtr hwnd);
+        [DllImport("user32.dll")]static extern bool IsHungAppWindow(IntPtr hwnd);
+        [DllImport("user32.dll",SetLastError=true)]static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr wparam,IntPtr lparam);
         [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
         [DllImport("user32.dll")]internal static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mod,uint key);
         [DllImport("user32.dll")]internal static extern bool UnregisterHotKey(IntPtr hwnd,int id);
         [DllImport("user32.dll")]internal static extern bool SetWindowDisplayAffinity(IntPtr hwnd,int flag);
         [DllImport("dwmapi.dll")]internal static extern int DwmFlush();
-        readonly Rectangle area;
-        readonly IntPtr host;
-        readonly LowProc proc;
-        IntPtr handle,root,dest;
-        Point anchor;
-        public bool Horizontal;
-        public int Method;
-        public bool Hooked {get{return handle!=IntPtr.Zero;}}
-        public ScrollBridge(Rectangle rect, IntPtr bar,int axis)
+
+        // Single producer (hook) / single consumer (capture UI). Saturating a
+        // burst cannot produce an unbounded series of future scroll operations.
+        sealed class WheelBuffer
         {
-            area=rect;host=bar;
-            anchor=new Point(rect.Left+rect.Width/2,rect.Top+rect.Height/2);
-            // Avoid a floating button that happens to coincide with the centre.
+            const int Slots=129;
+            readonly int[] directions=new int[Slots];
+            readonly Point[] points=new Point[Slots];
+            volatile int head,tail;
+            int fraction, previous=-1;
+            uint lastTime;
+            public int Count { get { return (tail-head+Slots)%Slots; } }
+            public void Push(int direction,int units,Point point,uint time)
+            {
+                if(previous!=direction || unchecked(time-lastTime)>800)fraction=0;
+                previous=direction; lastTime=time;
+                fraction+=units;
+                int steps=fraction/WHEEL_DELTA;
+                fraction%=WHEEL_DELTA;
+                while(steps-->0){
+                    int index=tail,next=(index+1)%Slots;
+                    if(next==head)break;
+                    directions[index]=direction;
+                    points[index]=point;
+                    tail=next;
+                }
+            }
+            public int Pop(ref Point point)
+            {
+                int index=head;
+                if(index==tail)return -1;
+                int d=directions[index];
+                point=points[index];
+                head=(index+1)%Slots;
+                return d;
+            }
+        }
+
+        readonly Rectangle area;
+        readonly IntPtr host,root;
+        readonly uint targetPid,targetThread;
+        readonly int axis;
+        readonly Point centre;
+        readonly LowProc proc;
+        volatile WheelBuffer queue=new WheelBuffer();
+        volatile uint hookThread;
+        volatile bool disposed,hooked,denied,pace=true;
+        Point anchor;
+        public volatile bool Horizontal;
+        public int Method;
+        public bool Hooked { get { return hooked && !disposed && !denied; } }
+        public bool Pace
+        {
+            get { return pace; }
+            set { if(value==pace)return; pace=false; ClearQueue(); pace=value; }
+        }
+        public int Pending { get { return queue.Count; } }
+        public int Dequeue() { return queue.Pop(ref anchor); }
+        public void ClearQueue() { queue=new WheelBuffer(); anchor=centre; }
+
+        public ScrollBridge(Rectangle rect,IntPtr bar,int axis)
+        {
+            this.axis=axis; area=rect; host=bar; Horizontal=axis==1;
+            // Prefer the centre. Avoid the capture bar if a short viewport
+            // forces it to overlap the selection.
             for(int i=0;i<9;i++){
-                if(i>0)anchor=new Point(rect.Left+rect.Width*(i%3+1)/4,rect.Top+rect.Height*(i/3+1)/4);
-                dest=WindowFromPoint(anchor);
-                root=GetAncestor(dest,2);
-                if(dest!=IntPtr.Zero && root!=host)break;
+                int k=(4+i)%9;
+                Point point=new Point(rect.Left+rect.Width*(k%3+1)/4,rect.Top+rect.Height*(k/3+1)/4);
+                IntPtr hit=WindowFromPoint(point);
+                IntPtr top=GetAncestor(hit,GA_ROOT);
+                if(top==IntPtr.Zero || top==host || !IsWindowVisible(top) || !IsWindowEnabled(top))continue;
+                uint pid;
+                uint tid=GetWindowThreadProcessId(top,out pid);
+                if(pid==0 || tid==0)continue;
+                root=top; targetPid=pid; targetThread=tid; centre=anchor=point;
+                break;
             }
-            if(axis!=0){
-                proc=Wheel;handle=SetWindowsHookEx(wheelHook,proc,GetModuleHandle(null),0);
+            if(root==IntPtr.Zero)return;
+            proc=Wheel;
+            // WH_MOUSE_LL is delivered on its installing thread. Keep the
+            // message loop independent of capture, stitching and modal UI.
+            var worker=new Thread(Listen) {IsBackground=true,Name="DefuSnap.Scroll"};
+            worker.Start();
+        }
+
+        void Listen()
+        {
+            NativeMessage msg;
+            PeekMessage(out msg,IntPtr.Zero,0,0,0);
+            hookThread=GetCurrentThreadId();
+            IntPtr hook=IntPtr.Zero;
+            try{
+                if(disposed)return;
+                hook=SetWindowsHookEx(WH_MOUSE_LL,proc,GetModuleHandle(null),0);
+                if(hook==IntPtr.Zero)return;
+                hooked=true;
+                while(!disposed && GetMessage(out msg,IntPtr.Zero,0,0)>0) { }
+            }finally{
+                hooked=false; hookThread=0;
+                if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook);
             }
+        }
+        bool SameWindow(IntPtr win)
+        {
+            uint pid;
+            return root!=IntPtr.Zero && root!=host && win!=IntPtr.Zero &&
+                GetAncestor(win,GA_ROOT)==root && GetWindowThreadProcessId(root,out pid)==targetThread &&
+                pid==targetPid && IsWindowEnabled(root) && IsWindowVisible(root) && !IsIconic(root);
         }
         IntPtr Wheel(int n,IntPtr w,IntPtr l)
         {
-            if(n>=0 && w.ToInt32()==WM_MOUSEWHEEL && Horizontal &&
-                GetAsyncKeyState(17)>=0 && GetAsyncKeyState(16)>=0 && GetAsyncKeyState(18)>=0){
-                var data=(MouseData)Marshal.PtrToStructure(l,typeof(MouseData));
-                if(area.Contains(data.pt)){
-                    var win=WindowFromPoint(data.pt);
-                    if(win!=IntPtr.Zero && GetAncestor(win,2)==root && root!=host &&
-                        Route(win,data.pt,true,-(short)(data.mouseData>>16)))return new IntPtr(1);
+            if(n==0 && pace && !disposed && !denied){
+                int msg=w.ToInt32();
+                if(msg==WM_MOUSEWHEEL || msg==WM_MOUSEHWHEEL){
+                    var data=(MouseData)Marshal.PtrToStructure(l,typeof(MouseData));
+                    if((data.flags&3)==0 && area.Contains(data.pt) &&
+                        GetAsyncKeyState(17)>=0 && GetAsyncKeyState(18)>=0 &&
+                        GetAsyncKeyState(91)>=0 && GetAsyncKeyState(92)>=0 &&
+                        BufferWheel(msg,data,GetAsyncKeyState(16)<0))return new IntPtr(1);
                 }
             }
-            return CallNextHookEx(handle,n,w,l);
+            return CallNextHookEx(IntPtr.Zero,n,w,l);
         }
-        bool Route(IntPtr win,Point pt,bool horizontal,int delta){
-            int msg=horizontal?WM_MOUSEHWHEEL:WM_MOUSEWHEEL;
-            int flags=0;
-            if(horizontal && Method==1){msg=WM_MOUSEWHEEL;delta=-delta;flags=4;}
-            if(horizontal && Method==2)return PostMessage(win,WM_HSCROLL,new IntPtr(delta>0?1:0),IntPtr.Zero);
-            IntPtr w=new IntPtr(unchecked((delta<<16)|flags));
-            IntPtr l=new IntPtr(unchecked((pt.Y<<16)|(pt.X&65535)));
-            return PostMessage(win,msg,w,l);
-        }
-        public bool Step(bool horizontal,int sign)
+        bool BufferWheel(int msg,MouseData data,bool shift)
         {
-            if(root==host || root==IntPtr.Zero || !IsWindow(dest))return false;
-            IntPtr hit=WindowFromPoint(anchor);
-            IntPtr top=GetAncestor(hit,2);
-            if(top!=root && top!=host)return false;
-            return Route(dest,anchor,horizontal,(horizontal?1:-1)*sign*120);
+            var current=queue;
+            int delta=unchecked((short)(data.mouseData>>16));
+            bool side=msg==WM_MOUSEHWHEEL;
+            if(delta==0 || (side && axis==0) || !SameWindow(WindowFromPoint(data.pt)))return false;
+            bool horizontal=side || (axis==1 || (axis==2 && (Horizontal^shift)));
+            // WM_MOUSEHWHEEL has the opposite sign convention to a regular
+            // wheel mapped to horizontal scrolling.
+            bool forward=side ? delta>0 : delta<0;
+            int direction=(horizontal?1:0)+(forward?0:2);
+            if(!pace || disposed || denied || current!=queue)return false;
+            current.Push(direction,Math.Abs(delta),data.pt,data.time);
+            return true;
         }
-        public void Dispose(){
-            if(handle!=IntPtr.Zero){UnhookWindowsHookEx(handle);handle=IntPtr.Zero;}
+
+        static string WindowClass(IntPtr hwnd)
+        {
+            var text=new System.Text.StringBuilder(64);
+            GetClassName(hwnd,text,text.Capacity);
+            return text.ToString();
+        }
+        IntPtr ScrollOwner(IntPtr hit,out IntPtr control)
+        {
+            control=IntPtr.Zero;
+            IntPtr candidate=hit;
+            for(int depth=0;depth<32 && candidate!=IntPtr.Zero;depth++){
+                int style=GetWindowLong(candidate,GWL_STYLE);
+                if((style&WS_HSCROLL)!=0)return candidate;
+                if(candidate==root)break;
+                IntPtr parent=GetParent(candidate);
+                if((style&1)==0 && String.Equals(WindowClass(candidate),"ScrollBar",StringComparison.OrdinalIgnoreCase)){
+                    control=candidate;
+                    return parent;
+                }
+                candidate=parent;
+            }
+            // Some custom controls implement WM_HSCROLL without WS_HSCROLL.
+            return hit;
+        }
+        public bool Step(bool horizontal,int sign) { return Step(horizontal,sign,WHEEL_DELTA); }
+        public bool Step(bool horizontal,int sign,int units)
+        {
+            if(disposed || denied || root==IntPtr.Zero || sign==0 || units<1 || units>short.MaxValue)return false;
+            Point pt=anchor;
+            IntPtr hit=WindowFromPoint(pt);
+            if(hit==host && pt==centre){
+                // An expanded preview may hide the centre. Do not redirect a
+                // physical wheel point or target another top-level window.
+                for(int i=0;i<9;i++){
+                    var alt=new Point(area.Left+area.Width*(i%3+1)/4,area.Top+area.Height*(i/3+1)/4);
+                    IntPtr other=WindowFromPoint(alt);
+                    if(SameWindow(other)){pt=alt;hit=other;break;}
+                }
+            }
+            // Refresh the child under the original wheel point (web views can
+            // recreate it), but never follow an unrelated window or process.
+            if(!SameWindow(hit) || !IsWindowEnabled(hit) || IsHungAppWindow(hit))return false;
+            IntPtr destination=hit,w,l;
+            int msg;
+            if(horizontal && Method==2){
+                msg=WM_HSCROLL;
+                destination=ScrollOwner(hit,out l);
+                w=new IntPtr(sign>0?1:0);
+            }else{
+                bool shifted=horizontal && Method==1;
+                msg=horizontal && !shifted ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL;
+                int delta=(msg==WM_MOUSEHWHEEL?1:-1)*Math.Sign(sign)*units;
+                w=new IntPtr(unchecked((delta<<16)|(shifted?MK_SHIFT:0)));
+                l=new IntPtr(unchecked((pt.Y<<16)|(pt.X&65535)));
+            }
+            if(!SameWindow(destination) || !IsWindowEnabled(destination) || WindowFromPoint(pt)!=hit)return false;
+            if(PostMessage(destination,msg,w,l))return true;
+            // UIPI can reject messages to elevated apps. Let native wheel
+            // events through after a rejection. Never replay global input.
+            if(Marshal.GetLastWin32Error()==5){denied=true;ClearQueue();}
+            return false;
+        }
+        public void Dispose()
+        {
+            if(disposed)return;
+            disposed=true;
+            uint tid=hookThread;
+            if(tid!=0)PostThreadMessage(tid,WM_QUIT,IntPtr.Zero,IntPtr.Zero);
+            ClearQueue();
         }
     }
 
