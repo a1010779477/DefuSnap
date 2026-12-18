@@ -1,0 +1,11 @@
+/dist/
+/test/
+/outputs/
+/src/build-*/
+*.exe
+*.msi
+*.cab
+*.pdb
+*.user
+.vs/
+Thumbs.db

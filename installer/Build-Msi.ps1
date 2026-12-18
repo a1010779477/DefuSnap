@@ -1,0 +1,251 @@
+﻿[CmdletBinding()]
+param(
+    [string]$AppPath = (Join-Path $PSScriptRoot '..\dist\DefuSnap.exe'),
+    [string]$OutputPath = (Join-Path $PSScriptRoot '..\dist\DefuSnap-1.0.1-x64.msi')
+)
+
+# Windows PowerShell 5.1 or PowerShell 7. Requires only built-in Windows tools.
+Set-StrictMode -Version 2
+$ErrorActionPreference = 'Stop'
+$app = Get-Item -LiteralPath $AppPath
+$output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+if ([IO.Path]::GetExtension($output) -ine '.msi') { throw 'OutputPath 必须指向 .msi 文件。' }
+$destination = Split-Path -Parent $output
+[void][IO.Directory]::CreateDirectory($destination)
+$stage = Join-Path $destination ('msi-' + [Guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($stage)
+$msi = Join-Path $stage 'DefuSnap.msi'
+$cab = Join-Path $stage 'payload.cab'
+$installer = $db = $info = $null
+$tables = @{}
+
+function Close-MsiObject($obj) {
+    if ($null -ne $obj -and [Runtime.InteropServices.Marshal]::IsComObject($obj)) {
+        [void][Runtime.InteropServices.Marshal]::FinalReleaseComObject($obj)
+    }
+}
+function Invoke-MsiSql([string]$sql, $record = $null) {
+    $view = $null
+    try {
+        $view = $db.OpenView($sql)
+        if ($null -eq $record) { $view.Execute() } else { $view.Execute($record) }
+        $view.Close()
+    } catch { throw "$sql — $($_.Exception.Message)" }
+    finally { Close-MsiObject $view }
+}
+# Field specifier: name:type followed by ! for required or * for a primary key.
+# Integers are i / j, binary streams b, localizable strings lNN, other strings NN.
+function New-MsiTable([string]$name, [string]$schema) {
+    $cols = @(); $decl = @(); $keys = @()
+    $quote = [char]96
+    foreach ($field in ($schema -split ' +')) {
+        $parts = $field.Split(':')
+        $col = "$quote$($parts[0])$quote"
+        $kind = $parts[1].TrimEnd('*','!','?')
+        $type = switch -Regex ($kind) {
+            '^i$' { 'SHORT' }
+            '^j$' { 'LONG' }
+            '^b$' { 'OBJECT' }
+            '^l?[0-9]+$' { 'CHAR(' + $kind.TrimStart('l') + ')' }
+            default { throw $field }
+        }
+        if ($field.EndsWith('*') -or $field.EndsWith('?')) { $keys += $col }
+        if ($field.EndsWith('*') -or $field.EndsWith('!')) { $type += ' NOT NULL' }
+        if ($kind.StartsWith('l')) { $type += ' LOCALIZABLE' }
+        $cols += $col
+        $decl += "$col $type"
+    }
+    Invoke-MsiSql "CREATE TABLE $quote$name$quote ($($decl -join ', ') PRIMARY KEY $($keys -join ', '))"
+    $tables[$name] = $cols
+}
+function Add-MsiRow([string]$name, [object[]]$values) {
+    $cols = $tables[$name]; $count = $cols.Count
+    if ($values.Count -ne $count) { throw "$name requires $count fields, got $($values.Count)." }
+    $rec = $installer.CreateRecord($count)
+    try {
+        for ($idx=0; $idx -lt $count; $idx++) {
+            $val = $values[$idx]; $field = $idx+1
+            if ($null -eq $val) { continue }
+            if ($val -is [IO.FileInfo]) { $rec.SetStream($field,$val.FullName); continue }
+            if ($val -is [int] -or $val -is [long]) { $property='IntegerData'; $val=[int]$val }
+            else { $property='StringData'; $val=[string]$val }
+            [void]$rec.GetType().InvokeMember($property, 'SetProperty', $null, $rec, @($field,$val))
+        }
+        $quote = [char]96
+        Invoke-MsiSql "INSERT INTO $quote$name$quote ($($cols -join ', ')) VALUES ($((@('?')*$count) -join ','))" $rec
+    } finally { Close-MsiObject $rec }
+}
+function Set-MsiSummary([int]$id,$value) {
+    [void]$info.GetType().InvokeMember('Property','SetProperty',$null,$info,@($id,$value))
+}
+function Add-MsiSequence([string]$name,[object[]]$entries) {
+    New-MsiTable $name 'Action:72* Condition:255 Sequence:i'
+    foreach ($entry in $entries) {
+        $words = $entry.Split('|')
+        $cond = if ($words.Count -gt 2) { $words[2] } else { $null }
+        Add-MsiRow $name @($words[0],$cond,[int]$words[1])
+    }
+}
+
+try {
+    Copy-Item -LiteralPath $app.FullName -Destination (Join-Path $stage 'DefuSnap.exe')
+    Push-Location -LiteralPath $stage
+    try {
+        & "$env:SystemRoot\System32\makecab.exe" /D CompressionType=MSZIP DefuSnap.exe payload.cab | Out-Null
+        if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $cab)) { throw '无法生成安装包数据。' }
+    } finally { Pop-Location }
+    $installer = New-Object -ComObject WindowsInstaller.Installer
+    $db = $installer.OpenDatabase($msi,3)
+    $crlf = [Environment]::NewLine
+    [IO.File]::WriteAllText((Join-Path $stage 'codepage.idt'), ($crlf+$crlf+'936'+[char]9+'_ForceCodepage'+$crlf),[Text.Encoding]::ASCII)
+    $db.Import($stage,'codepage.idt')
+    $versionInfo = $app.VersionInfo
+    $version = '{0}.{1}.{2}' -f $versionInfo.FileMajorPart,$versionInfo.FileMinorPart,$versionInfo.FileBuildPart
+    $fileVersion = "$version.$($versionInfo.FilePrivatePart)"
+    $title = '德芙截图工具'
+    # ProductCode follows the EXE version. Keep the original UpgradeCode, install
+    # path and per-user state so the renamed app upgrades an existing installation.
+    if ([version]$version -lt [version]'1.0.1') { throw '请先构建 1.0.1 或更高版本的德芙截图工具。' }
+    $upgrade = '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}'
+    $hash = [Security.Cryptography.SHA256]::Create()
+    try { $bytes = $hash.ComputeHash([Text.Encoding]::UTF8.GetBytes("$upgrade/x64/$version")) }
+    finally { $hash.Dispose() }
+    $bytes[7] = ($bytes[7] -band 15) -bor 80
+    $bytes[8] = ($bytes[8] -band 63) -bor 128
+    $product = ([Guid]::new([byte[]]$bytes[0..15])).ToString('B').ToUpperInvariant()
+    $info = $db.SummaryInformation(20)
+    Set-MsiSummary 1 ([int16]936)
+    Set-MsiSummary 2 '安装程序'
+    Set-MsiSummary 3 "$title $version"
+    Set-MsiSummary 4 $title
+    Set-MsiSummary 5 '截图, 长截图, Windows'
+    Set-MsiSummary 6 '仅安装到当前用户账户。'
+    Set-MsiSummary 7 'x64;2052'
+    Set-MsiSummary 9 ([Guid]::NewGuid().ToString('B').ToUpperInvariant())
+    Set-MsiSummary 14 500
+    # Long names, embedded cabinet, unprivileged per-user installation.
+    Set-MsiSummary 15 10
+    Set-MsiSummary 18 'Windows Installer'
+    Set-MsiSummary 19 2
+    $info.Persist()
+    Close-MsiObject $info; $info=$null
+
+    New-MsiTable Property 'Property:72* Value:l0!'
+    $properties = [ordered]@{
+        ProductCode=$product; UpgradeCode=$upgrade; ProductName=$title; ProductLanguage='2052'
+        ProductVersion=$version; Manufacturer=$title; INSTALLLEVEL='1'; ARPNOMODIFY='1'
+        ARPPRODUCTICON='DefuSnap.exe'; ARPCOMMENTS='截图、标注和长图拼接'
+        SecureCustomProperties='OLDERPRODUCTS;NEWERPRODUCTS'
+        DefaultUIFont='NormalText'
+    }
+    foreach ($p in $properties.GetEnumerator()) { Add-MsiRow Property @($p.Key,$p.Value) }
+    New-MsiTable Directory 'Directory:72* Directory_Parent:72 DefaultDir:l255!'
+    Add-MsiRow Directory @('TARGETDIR',$null,'SourceDir')
+    foreach ($d in @('LocalAppDataFolder','ProgramMenuFolder','DesktopFolder','System64Folder')) {
+        Add-MsiRow Directory @($d,'TARGETDIR','.')
+    }
+    Add-MsiRow Directory @('UserPrograms','LocalAppDataFolder','Programs')
+    Add-MsiRow Directory @('APPDIR','UserPrograms','DefuSnap')
+
+    New-MsiTable Component 'Component:72* ComponentId:38 Directory_:72! Attributes:i! Condition:255 KeyPath:72'
+    Add-MsiRow Component @('MainFiles','{9522B936-9B4F-40BC-8A22-BE304F1F57EB}','APPDIR',260,$null,'UserInstall')
+    New-MsiTable Feature 'Feature:38* Feature_Parent:38 Title:l64 Description:l255 Display:i Level:i! Directory_:72 Attributes:i!'
+    Add-MsiRow Feature @('Main',$null,$title,'程序及快捷方式',1,1,'APPDIR',0)
+    New-MsiTable FeatureComponents 'Feature_:38* Component_:72*'
+    Add-MsiRow FeatureComponents @('Main','MainFiles')
+    New-MsiTable Registry 'Registry:72* Root:i! Key:l255! Name:l255 Value:l0 Component_:72!'
+    Add-MsiRow Registry @('UserInstall',1,'Software\DefuSnap\Installer','InstallPath','[APPDIR]','MainFiles')
+    New-MsiTable File 'File:72* Component_:72! FileName:l255! FileSize:j! Version:72 Language:20 Attributes:i Sequence:i!'
+    Add-MsiRow File @('DefuSnap.exe','MainFiles','DefuSnap.exe',$app.Length,$fileVersion,$null,512,1)
+    New-MsiTable Media 'DiskId:i* LastSequence:i! DiskPrompt:l64 Cabinet:255 VolumeLabel:32 Source:72'
+    Add-MsiRow Media @(1,1,$null,'#payload.cab',$null,$null)
+    $tables['_Streams'] = @( ([char]96+'Name'+[char]96), ([char]96+'Data'+[char]96) )
+    Add-MsiRow '_Streams' @('payload.cab',(Get-Item -LiteralPath $cab))
+    New-MsiTable Icon 'Name:72* Data:b!'
+    Add-MsiRow Icon @('DefuSnap.exe',$app)
+    New-MsiTable Shortcut 'Shortcut:72* Directory_:72! Name:l128! Component_:72! Target:72! Arguments:255 Description:l255 Hotkey:i Icon_:72 IconIndex:i ShowCmd:i WkDir:72 DisplayResourceDLL:255 DisplayResourceId:i DescriptionResourceDLL:255 DescriptionResourceId:i'
+    foreach ($d in @('ProgramMenuFolder','DesktopFolder')) {
+        Add-MsiRow Shortcut @("Link$d",$d,"DefuSnap|$title",'MainFiles','[#DefuSnap.exe]',$null,"打开${title}",$null,'DefuSnap.exe',0,1,'APPDIR',$null,$null,$null,$null)
+    }
+    New-MsiTable RemoveFile 'FileKey:72* Component_:72! FileName:l255 DirProperty:72! InstallMode:i!'
+    Add-MsiRow RemoveFile @('EmptyFolder','MainFiles',$null,'APPDIR',2)
+
+    New-MsiTable Upgrade 'UpgradeCode:38* VersionMin:20? VersionMax:20? Language:255? Attributes:j* Remove:255 ActionProperty:72!'
+    # Remove every feature of earlier releases (including 1.0.0) before installing
+    # the new shortcuts. Windows Installer removes only the previous package's
+    # own links. No wildcard cleanup of the Desktop or Start menu is needed.
+    Add-MsiRow Upgrade @($upgrade,'0.0.0',$version,$null,256,'ALL','OLDERPRODUCTS')
+    Add-MsiRow Upgrade @($upgrade,$version,$null,$null,2,$null,'NEWERPRODUCTS')
+    New-MsiTable LaunchCondition 'Condition:255* Description:l255!'
+    Add-MsiRow LaunchCondition @('Installed OR NOT NEWERPRODUCTS','已安装更高版本，请直接使用已安装的德芙截图工具。')
+    Add-MsiRow LaunchCondition @('Installed OR NOT ALLUSERS','本安装包仅支持当前用户安装。')
+    Add-MsiRow LaunchCondition @('Installed OR VersionNT64 >= 603','此安装包需要 64 位 Windows。')
+
+    # Remove only the matching Run value during a full, non-upgrade uninstall.
+    # No startup entry is created or changed by installation, repair or upgrade.
+    New-MsiTable RegLocator 'Signature_:72* Root:i! Key:255! Name:255 Type:i'
+    Add-MsiRow RegLocator @('StartupValue',1,'Software\Microsoft\Windows\CurrentVersion\Run','DefuSnap',18)
+    New-MsiTable AppSearch 'Property:72* Signature_:72*'
+    Add-MsiRow AppSearch @('DEFUSNAP_STARTUP','StartupValue')
+    New-MsiTable CustomAction 'Action:72* Type:i! Source:72 Target:l0 ExtendedType:j'
+    Add-MsiRow CustomAction @('MatchStartup',51,'ExpectedStartup','"[APPDIR]DefuSnap.exe" --tray',$null)
+    Add-MsiRow CustomAction @('CleanupStartup',1122,'System64Folder','"[System64Folder]reg.exe" delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "DefuSnap" /f',$null)
+    Add-MsiSequence InstallExecuteSequence @(
+        'FindRelatedProducts|25','LaunchConditions|100','AppSearch|400|Installed',
+        'CostInitialize|800','FileCost|900','CostFinalize|1000','MatchStartup|1050|Installed',
+        'InstallValidate|1400','InstallInitialize|1500','RemoveExistingProducts|1501|OLDERPRODUCTS',
+        'ProcessComponents|1600','UnpublishFeatures|1800','RemoveShortcuts|3200',
+        'RemoveRegistryValues|3300','RemoveFiles|3500','InstallFiles|4000','CreateShortcuts|4500',
+        'WriteRegistryValues|5000','RegisterUser|6000','RegisterProduct|6100','PublishFeatures|6300',
+        'PublishProduct|6400','CleanupStartup|6500|REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE AND DEFUSNAP_STARTUP AND DEFUSNAP_STARTUP ~= ExpectedStartup',
+        'InstallFinalize|6600'
+    )
+
+    New-MsiTable TextStyle 'TextStyle:72* FaceName:l32! Size:i! Color:j StyleBits:i'
+    Add-MsiRow TextStyle @('NormalText','Microsoft YaHei UI',9,4071965,0)
+    Add-MsiRow TextStyle @('Heading','Microsoft YaHei UI',15,6119424,1)
+    New-MsiTable Dialog 'Dialog:72* HCentering:i! VCentering:i! Width:i! Height:i! Attributes:j Title:l128 Control_First:50! Control_Default:50 Control_Cancel:50'
+    New-MsiTable Control 'Dialog_:72* Control:50* Type:20! X:i! Y:i! Width:i! Height:i! Attributes:j Property:72 Text:l0 Control_Next:50 Help:l50'
+    New-MsiTable ControlEvent 'Dialog_:72* Control_:50* Event:50* Argument:255* Condition:255? Ordering:i'
+    New-MsiTable EventMapping 'Dialog_:72* Control_:50* Event:50* Attribute:50!'
+    function Add-MsiDialog($id,$heading,$detail,$first,$cancel) {
+        $attr=if ($id -eq 'ProgressDlg') { 1 } else { 3 }
+        Add-MsiRow Dialog @($id,50,50,352,177,$attr,'[ProductName] · 安装程序',$first,$first,$cancel)
+        Add-MsiRow Control @($id,'Heading','Text',20,16,318,29,3,$null,("{\Heading}"+$heading),$null,$null)
+        Add-MsiRow Control @($id,'Description','Text',21,54,312,68,3,$null,$detail,$null,$null)
+        Add-MsiRow Control @($id,'Border','Line',0,125,352,1,1,$null,$null,$null,$null)
+    }
+    function Add-MsiButton($id,$control,$caption,$x,$next,$outcome) {
+        Add-MsiRow Control @($id,$control,'PushButton',$x,139,70,22,3,$null,$caption,$next,$null)
+        Add-MsiRow ControlEvent @($id,$control,'EndDialog',$outcome,'1',3)
+    }
+    Add-MsiDialog 'InstallDlg' '安装德芙截图工具' "版本 $version    ·    Windows x64    ·    仅当前用户`r`n`r`n安装后，可从桌面或开始菜单打开德芙截图工具。`r`n如程序正在运行，请先从托盘菜单退出。" 'Install' 'Cancel'
+    Add-MsiButton InstallDlg Install '安装' 183 Cancel Return
+    Add-MsiButton InstallDlg Cancel '取消' 261 Install Exit
+    Add-MsiDialog 'MaintainDlg' '管理德芙截图工具' '可修复程序和快捷方式，也可以卸载德芙截图工具。卸载前请从系统托盘退出程序。已保存的历史截图、自定义贴画和个人设置将保留在本机。' 'Repair' 'Cancel'
+    Add-MsiButton MaintainDlg Repair '修复' 105 Remove Return
+    Add-MsiButton MaintainDlg Remove '卸载' 183 Cancel Return
+    Add-MsiButton MaintainDlg Cancel '取消' 261 Repair Exit
+    Add-MsiRow ControlEvent @('MaintainDlg','Repair','[REINSTALL]','ALL','1',1)
+    Add-MsiRow ControlEvent @('MaintainDlg','Remove','[REMOVE]','ALL','1',1)
+    Add-MsiDialog 'ProgressDlg' '正在处理德芙截图工具' 'Windows 正在更新程序和快捷方式，请稍候。' 'Heading' $null
+    Add-MsiRow Control @('ProgressDlg','Bar','ProgressBar',21,137,310,14,1,$null,$null,$null,$null)
+    Add-MsiRow EventMapping @('ProgressDlg','Bar','SetProgress','Progress')
+    Add-MsiDialog 'FinishDlg' '德芙截图工具已就绪' '打开桌面或开始菜单中的「德芙截图工具」即可开始。初始快捷键为 Ctrl + Alt + S。你可以在设置里修改快捷键，或开启登录后自动在后台运行。' 'Finish' 'Finish'
+    Add-MsiButton FinishDlg Finish '完成' 261 Finish Return
+    Add-MsiSequence InstallUISequence @(
+        'FindRelatedProducts|25','LaunchConditions|100','CostInitialize|800','FileCost|900','CostFinalize|1000',
+        'InstallDlg|1200|NOT Installed AND NOT REMOVE','MaintainDlg|1210|Installed AND NOT REMOVE AND NOT REINSTALL',
+        'ProgressDlg|1280','ExecuteAction|1300','FinishDlg|-1|NOT REMOVE'
+    )
+
+    $db.Commit()
+    Close-MsiObject $db; $db=$null
+    [IO.File]::Copy($msi,$output,$true)
+    Write-Output $output
+} finally {
+    Close-MsiObject $info; Close-MsiObject $db; Close-MsiObject $installer
+    if ((Split-Path -Parent (Resolve-Path -LiteralPath $stage).Path) -eq $destination -and (Split-Path -Leaf $stage) -match '^msi-[0-9a-f]{32}$') {
+        Remove-Item -LiteralPath $stage -Recurse -Force
+    }
+}
