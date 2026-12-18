@@ -1,0 +1,29 @@
+name: Publish DefuSnap 1.0.1
+on:
+  push:
+    branches: ['releases/v1.0.1']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.repository == 'a1010779477/DefuSnap' && github.event.created
+    steps:
+      - name: Verify the packaged Windows files and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_COMMIT: '2825d99a03a9b14ec0b41a30927d561b22438915'
+        shell: bash
+        run: |
+          set -euo pipefail
+          for f in DefuSnap-1.0.1-x64.msi DefuSnap.exe SHA256SUMS.txt ReleaseNotes.md; do
+            gh api -H "Accept: application/vnd.github.raw+json" "repos/$GH_REPO/contents/release/$f?ref=$GITHUB_SHA" > "$f"
+          done
+          echo '12d81a0427d99452291db4653d0a0996a48ee689f1924906f93c3a659b7fb53c  SHA256SUMS.txt' | sha256sum -c -
+          tr -d '\r' < SHA256SUMS.txt | sha256sum -c -
+          gh release create v1.0.1 --target "$SOURCE_COMMIT" --title "德芙截图工具 1.0.1" \
+            --notes-file ReleaseNotes.md DefuSnap-1.0.1-x64.msi DefuSnap.exe SHA256SUMS.txt
