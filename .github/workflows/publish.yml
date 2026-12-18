@@ -1,0 +1,41 @@
+name: Publish DefuSnap 1.1.0 for Windows x86
+on:
+  push:
+    branches: ['releases/v1.1.0-x86']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'a1010779477/DefuSnap' && github.event.before == '16aa4eb1beac70abda2b276cd7319998614506f4'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate x86 packages without modifying the existing x64 assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in DefuSnap-1.1.0-x86.msi DefuSnap-x86.exe SHA256SUMS-x86.txt Download.md; do
+            curl -fsSL --retry 4 --retry-all-errors "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/release/$file" -o "$file"
+          done
+          echo '9064012bc570aaa76c3fd22945c7bbb6d10773c205102919695e1eceddde7846  SHA256SUMS-x86.txt' | sha256sum --check -
+          sha256sum --check --strict SHA256SUMS-x86.txt
+      - name: Add x86 files and update the download section of v1.1.0
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/tags/v1.1.0" --jq .object.sha)" = '68bc5cc776b91f53b36cd29f3d4bd4c554f9e3ba'
+          gh release view v1.1.0 --json body --jq .body > current.md
+          python3 - <<'PY'
+          from pathlib import Path
+          original = Path('current.md').read_text(encoding='utf-8')
+          start = original.index('## 这次更新')
+          header = Path('Download.md').read_text(encoding='utf-8').strip()
+          Path('notes.md').write_text(header + '\n\n' + original[start:], encoding='utf-8')
+          PY
+          gh release upload v1.1.0 DefuSnap-1.1.0-x86.msi DefuSnap-x86.exe SHA256SUMS-x86.txt
+          gh release edit v1.1.0 --notes-file notes.md
