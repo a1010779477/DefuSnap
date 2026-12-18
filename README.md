@@ -5,8 +5,8 @@
 <p align="center">在 Windows 上框选、标注、打码，把长网页或宽表格拼成一张图。</p>
 
 <p align="center">
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x64.msi"><strong>下载 Windows 安装包</strong></a>　·　
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap.exe"><strong>免安装版</strong></a>　·　
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x64.msi"><strong>64 位安装包</strong></a>　·　
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x86.msi"><strong>32 位安装包</strong></a>　·　
   <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v1.1.0">1.1.0 更新说明</a>　·　
   <a href="#长截图">长截图</a>　·　
   <a href="#编辑文字">编辑文字</a>　·　
@@ -19,11 +19,20 @@
 
 ![德芙截图工具的编辑器，在二次函数讲义上框出公式，用箭头标出抛物线顶点](pictures/annotate.png)
 
+## 下载 Windows 版
+
+打开 Windows「设置 → 系统 → 关于」，查看「系统类型」，按操作系统位数选择一行。安装包会创建桌面和开始菜单快捷方式，免安装版保存到固定文件夹后就能运行。
+
+| 系统类型 | 安装包 | 免安装版 | SHA-256 校验 |
+| --- | --- | --- | --- |
+| 64 位 Windows 10 / 11 | [下载 x64 安装包](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x64.msi) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap.exe) | [校验文件](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/SHA256SUMS.txt) |
+| 32 位 Windows 10 | [下载 x86 安装包](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x86.msi) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-x86.exe) | [校验文件](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/SHA256SUMS-x86.txt) |
+
+两个版本功能相同，共用本机的设置、贴画和历史记录，同一时间只运行一个版本。32 位进程可用内存较少，截取特别大的表格时建议分段。需要 .NET Framework 4.8 或更高的 4.x 版本。程序尚未数字签名。
+
 ## 第一次截图
 
-适用于 **Windows 10 / 11 x64**，需要 .NET Framework 4.8 或更高的 4.x 版本。当前版本未做代码签名。
-
-1. 安装版双击 `DefuSnap-1.1.0-x64.msi`，免安装版直接运行 `DefuSnap.exe`。升级前请先右键点击系统托盘里的德芙截图工具，选择「退出」。两个版本任选一个即可，可用 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/SHA256SUMS.txt) 校验文件。
+1. 双击所选的 MSI 安装，或直接运行免安装版 EXE。升级或切换位数前，请先右键单击托盘图标，选择「退出」。
 2. 按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>S</kbd>，拖动鼠标框选。拖动边框调整大小，拖动选区内部移动范围。
 3. 需要标注时，点浮动工具栏上的图标。按 <kbd>Enter</kbd> 或点「完成」，图片就会复制到剪贴板。到聊天窗口或文档里按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴。
 
@@ -131,15 +140,20 @@
 
 ## 兼容性与构建
 
-- 已在 Windows 11 x64 上验证编辑器与拼接功能。自动滚动取决于目标窗口能否响应滚动指令。
+- 已在 64 位 Windows 上分别以 32 位和 64 位进程验证编辑器与拼接功能。尚未在原生 32 位 Windows 上实测安装。自动滚动取决于目标窗口能否响应滚动指令。
 - 长截图选区至少为 64 × 64 像素，成图单边最多 60,000 像素，总计最多 6400 万像素。大图会占用较多内存。
 - 示例图使用原创演示内容及虚构数据，展示实际程序界面。
 
-在允许执行本地脚本的 Windows PowerShell 5.1 或 PowerShell 7 中，进入仓库根目录。第一条命令生成 `dist\DefuSnap.exe`，第二条打包为 `dist\DefuSnap-1.1.0-x64.msi`。
+在允许执行本地脚本的 Windows PowerShell 5.1 或 PowerShell 7 中，进入仓库根目录，按需运行对应的命令。生成的 EXE 和 MSI 保存在 `dist` 目录下。省略 `-Platform` 时默认生成 x64 版。
 
 ```powershell
-.\src\build.ps1
-.\installer\Build-Msi.ps1
+# 32 位 Windows
+.\src\build.ps1 -Platform x86
+.\installer\Build-Msi.ps1 -Platform x86
+
+# 64 位 Windows
+.\src\build.ps1 -Platform x64
+.\installer\Build-Msi.ps1 -Platform x64
 ```
 
 项目采用 [MIT 许可证](LICENSE)。
