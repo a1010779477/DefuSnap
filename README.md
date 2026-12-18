@@ -5,9 +5,9 @@
 <p align="center">在 Windows 上框选、标注、打码，把长网页或宽表格拼成一张图。</p>
 
 <p align="center">
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x64.msi"><strong>64 位安装包</strong></a>　·　
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x86.msi"><strong>32 位安装包</strong></a>　·　
-  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v1.1.0">1.1.0 更新说明</a>　·　
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/DefuSnap-1.1.1-x64-Setup.exe"><strong>64 位安装包</strong></a>　·　
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/DefuSnap-1.1.1-x86-Setup.exe"><strong>32 位安装包</strong></a>　·　
+  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v1.1.1">1.1.1 更新说明</a>　·　
   <a href="#长截图">长截图</a>　·　
   <a href="#编辑文字">编辑文字</a>　·　
   <a href="#标注与打码">标注与打码</a>　·　
@@ -15,7 +15,7 @@
   <a href="LICENSE">MIT 许可</a>
 </p>
 
-**1.1.0 正式版** 支持先竖后横截取 Excel 宽表，再自动补齐空白。文字框可以修改字体、填充和角度。历史截图可多选、逐张命名、一次保存。
+**1.1.1 正式版** 修复旧版安装、卸载时可能出现的 Windows Installer 2228 错误。退出托盘程序后，双击同位数的 `Setup.exe` 安装包即可覆盖升级。
 
 ![德芙截图工具的编辑器，在二次函数讲义上框出公式，用箭头标出抛物线顶点](pictures/annotate.png)
 
@@ -25,14 +25,21 @@
 
 | 系统类型 | 安装包 | 免安装版 | SHA-256 校验 |
 | --- | --- | --- | --- |
-| 64 位 Windows 10 / 11 | [下载 x64 安装包](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x64.msi) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap.exe) | [校验文件](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/SHA256SUMS.txt) |
-| 32 位 Windows 10 | [下载 x86 安装包](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-1.1.0-x86.msi) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/DefuSnap-x86.exe) | [校验文件](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.0/SHA256SUMS-x86.txt) |
+| 64 位 Windows 10 / 11 | [下载 x64 安装包](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/DefuSnap-1.1.1-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/DefuSnap.exe) | [校验文件](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/SHA256SUMS.txt) |
+| 32 位 Windows 10 | [下载 x86 安装包](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/DefuSnap-1.1.1-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/DefuSnap-x86.exe) | [校验文件](https://github.com/a1010779477/DefuSnap/releases/download/v1.1.1/SHA256SUMS.txt) |
 
 两个版本功能相同，共用本机的设置、贴画和历史记录，同一时间只运行一个版本。32 位进程可用内存较少，截取特别大的表格时建议分段。需要 .NET Framework 4.8 或更高的 4.x 版本。程序尚未数字签名。
 
+## 安装与升级
+
+- **首次安装**　双击文件名以 `-Setup.exe` 结尾的安装程序，按提示安装到当前账户。安装过程无需联网。
+- **已有安装版**　先在系统托盘右键选择「退出」，再运行与旧版位数相同的安装包。即使旧版卸载报 2228，也可直接升级，无需手动卸载或清理注册表。支持从 1.0.1 x64、1.1.0 x64 和 1.1.0 x86 升级。升级保留设置、历史截图、自定义贴画和开机启动状态。
+- **卸载**　在 Windows 的「设置 → 应用」中找到德芙截图工具，选择「卸载」。个人数据保留在 `%LOCALAPPDATA%\DefuSnap`。切换位数请先确认原有位数，跨位数安装不会替换原版本。
+- **免安装版**　退出程序后，用新版免安装文件替换原文件即可。免安装版不处理已经注册的 MSI 安装记录。
+
 ## 第一次截图
 
-1. 双击所选的 MSI 安装，或直接运行免安装版 EXE。升级或切换位数前，请先右键单击托盘图标，选择「退出」。
+1. 从桌面或开始菜单打开德芙截图工具，或直接运行免安装版。
 2. 按 <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>S</kbd>，拖动鼠标框选。拖动边框调整大小，拖动选区内部移动范围。
 3. 需要标注时，点浮动工具栏上的图标。按 <kbd>Enter</kbd> 或点「完成」，图片就会复制到剪贴板。到聊天窗口或文档里按 <kbd>Ctrl</kbd> + <kbd>V</kbd> 粘贴。
 
@@ -144,16 +151,24 @@
 - 长截图选区至少为 64 × 64 像素，成图单边最多 60,000 像素，总计最多 6400 万像素。大图会占用较多内存。
 - 示例图使用原创演示内容及虚构数据，展示实际程序界面。
 
-在允许执行本地脚本的 Windows PowerShell 5.1 或 PowerShell 7 中，进入仓库根目录，按需运行对应的命令。生成的 EXE 和 MSI 保存在 `dist` 目录下。省略 `-Platform` 时默认生成 x64 版。
+在允许执行本地脚本的 Windows PowerShell 5.1 或 PowerShell 7 中，进入仓库根目录，按需运行对应的命令。生成的免安装版、中间 MSI 和最终安装程序均在 `dist` 目录下。省略 `-Platform` 时默认生成 x64 版。
 
 ```powershell
 # 32 位 Windows
 .\src\build.ps1 -Platform x86
 .\installer\Build-Msi.ps1 -Platform x86
+.\installer\Build-Setup.ps1 -Platform x86
 
 # 64 位 Windows
 .\src\build.ps1 -Platform x64
 .\installer\Build-Msi.ps1 -Platform x64
+.\installer\Build-Setup.ps1 -Platform x64
 ```
+
+对外发布 `DefuSnap-版本号-架构-Setup.exe`。最后一步会从本仓库的历史发行版下载对应的 MSI，校验 SHA-256 后创建带有修正卸载逻辑的副本。离线构建可用 `-LegacyDirectory` 指向存放这些原版 MSI 的目录，保留发行版原文件名。
+
+1.0.1 和 1.1.0 的卸载步骤使用 AppSearch 时缺少 Signature 表。直接用新版 MSI 升级时仍会调用旧包的卸载步骤。安装程序会识别受影响的同位数版本，通过 Windows Installer 使用对应修正包移除旧版，再安装新版。若这一步失败，会尝试恢复旧版程序。正常升级沿用同一架构的 UpgradeCode。
+
+开发者可用 [TestCopy.ps1](tests/TestCopy.ps1) 生成独立安装标识、路径与启动项的测试副本。在 64 位 Windows 上已用隔离副本验证两种架构的安装、修复、同位数覆盖升级和卸载。测试副本中的截图程序仍使用当前账户的个人数据，切勿分发测试副本。
 
 项目采用 [MIT 许可证](LICENSE)。

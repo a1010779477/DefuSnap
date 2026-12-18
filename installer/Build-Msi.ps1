@@ -36,7 +36,7 @@ if ($isX86) {
     $componentFlags = 4
     $summaryPlatform = 'Intel'
     $systemDirectory = 'SystemFolder'
-    $registryLocator = 2
+
     $registryKey = 'Software\DefuSnap\Installer-x86'
     $appDirectory = 'DefuX86|DefuSnap-x86'
     $shortcut = 'DefuX86'
@@ -47,7 +47,7 @@ if ($isX86) {
     $componentFlags = 260
     $summaryPlatform = 'x64'
     $systemDirectory = 'System64Folder'
-    $registryLocator = 18
+
     $registryKey = 'Software\DefuSnap\Installer'
     $appDirectory = 'DefuSnap'
     $shortcut = 'DefuSnap'
@@ -145,7 +145,7 @@ try {
     $db.Import($stage,'codepage.idt')
     $fileVersion = "$version.$($versionInfo.FilePrivatePart)"
     # Preserve existing x64 product codes and only upgrade within each architecture.
-    if ([version]$version -lt [version]'1.1.0') { throw '请先构建 1.1.0 或更高版本的德芙截图工具。' }
+    if ([version]$version -lt [version]'1.1.1') { throw '请先构建 1.1.1 或更高版本的德芙截图工具。' }
     $hash = [Security.Cryptography.SHA256]::Create()
     try { $bytes = $hash.ComputeHash([Text.Encoding]::UTF8.GetBytes("$upgrade/$Platform/$version")) }
     finally { $hash.Dispose() }
@@ -224,23 +224,25 @@ try {
         Add-MsiRow LaunchCondition @('Installed OR VersionNT64 >= 603','此安装包需要 64 位 Windows。')
     }
 
-    # Remove only the matching Run value during a full, non-upgrade uninstall.
-    # No startup entry is created or changed by installation, repair or upgrade.
-    New-MsiTable RegLocator 'Signature_:72* Root:i! Key:255! Name:255 Type:i'
-    Add-MsiRow RegLocator @('StartupValue',1,'Software\Microsoft\Windows\CurrentVersion\Run','DefuSnap',$registryLocator)
-    New-MsiTable AppSearch 'Property:72* Signature_:72*'
-    Add-MsiRow AppSearch @('DEFUSNAP_STARTUP','StartupValue')
+    # Commit only after a successful full uninstall. The helper checks the
+    # exact Run command and never starts the app or reads its user data.
+    $cleanup = Join-Path $stage 'StartupCleanup.exe'
+    $csc = Join-Path $env:windir 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+    & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/platform:$Platform" "/out:$cleanup" "$PSScriptRoot\StartupCleanup.cs"
+    if ($LASTEXITCODE) { throw 'Startup cleanup build failed' }
+    New-MsiTable Binary 'Name:72* Data:b!'
+    Add-MsiRow Binary @('StartupCleanup',(Get-Item -LiteralPath $cleanup))
     New-MsiTable CustomAction 'Action:72* Type:i! Source:72 Target:l0 ExtendedType:j'
-    Add-MsiRow CustomAction @('MatchStartup',51,'ExpectedStartup','"[APPDIR]DefuSnap.exe" --tray',$null)
-    Add-MsiRow CustomAction @('CleanupStartup',1122,$systemDirectory,('"['+$systemDirectory+']reg.exe" delete "HKCU\Software\Microsoft\Windows\CurrentVersion\Run" /v "DefuSnap" /f'),$null)
+    # Binary EXE (2), non-fatal (64), commit (512), in script (1024).
+    Add-MsiRow CustomAction @('CleanupStartup',1602,'StartupCleanup','"[APPDIR]DefuSnap.exe" "DefuSnap"',$null)
     Add-MsiSequence InstallExecuteSequence @(
-        'FindRelatedProducts|25','LaunchConditions|100','AppSearch|400|Installed',
-        'CostInitialize|800','FileCost|900','CostFinalize|1000','MatchStartup|1050|Installed',
+        'FindRelatedProducts|25','LaunchConditions|100',
+        'CostInitialize|800','FileCost|900','CostFinalize|1000',
         'InstallValidate|1400','InstallInitialize|1500','RemoveExistingProducts|1501|OLDERPRODUCTS',
         'ProcessComponents|1600','UnpublishFeatures|1800','RemoveShortcuts|3200',
         'RemoveRegistryValues|3300','RemoveFiles|3500','InstallFiles|4000','CreateShortcuts|4500',
         'WriteRegistryValues|5000','RegisterUser|6000','RegisterProduct|6100','PublishFeatures|6300',
-        'PublishProduct|6400','CleanupStartup|6500|REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE AND DEFUSNAP_STARTUP AND DEFUSNAP_STARTUP ~= ExpectedStartup',
+        'PublishProduct|6400','CleanupStartup|6500|Installed AND REMOVE~="ALL" AND NOT UPGRADINGPRODUCTCODE',
         'InstallFinalize|6600'
     )
 
