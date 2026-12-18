@@ -1,0 +1,35 @@
+name: Publish DefuSnap 1.1.1
+on:
+  push:
+    branches: ['releases/v1.1.1']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'a1010779477/DefuSnap' && github.event.before == 'bccd0a582db4e99892e07c8f593d3b43b7a95c40'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Windows packages against the approved SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in DefuSnap-1.1.1-x64-Setup.exe DefuSnap-1.1.1-x86-Setup.exe DefuSnap-x86.exe DefuSnap.exe SHA256SUMS.txt ReleaseNotes.md; do
+            curl -fsSL --retry 4 --retry-all-errors "https://raw.githubusercontent.com/$GITHUB_REPOSITORY/$GITHUB_SHA/release/$file" -o "$file"
+          done
+          echo '3148cd0ffb85488cd59853f7ca8ee3a758fc3c63e4a6cf8c4b133ed0c12fdd68  SHA256SUMS.txt' | sha256sum --check -
+          sha256sum --check --strict SHA256SUMS.txt
+      - name: Publish the verified files for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SOURCE_COMMIT: 'bccd0a582db4e99892e07c8f593d3b43b7a95c40'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/commits/main" --jq .sha)" = "$SOURCE_COMMIT"
+          gh release create v1.1.1 --target "$SOURCE_COMMIT" --title "德芙截图工具 1.1.1" --latest \
+            --notes-file ReleaseNotes.md DefuSnap-1.1.1-x64-Setup.exe DefuSnap-1.1.1-x86-Setup.exe DefuSnap-x86.exe DefuSnap.exe SHA256SUMS.txt
+

@@ -1,0 +1,4 @@
+327bf8d2797dacffbf6747a147aab587f01d652ded4ed8fa692bab6ecc70819b  DefuSnap-1.1.1-x64-Setup.exe
+ce75ead703dc506b2fed118e15cf11f9c5dc9c312abaa43326f764dadc2b2f95  DefuSnap-1.1.1-x86-Setup.exe
+84041ef508db7e20a02ba187f06ba5e512d964e83c32270fc3d49d8461669e0c  DefuSnap-x86.exe
+36672e94385461dca90d3d091d1ae49e84d0b4be6cbf964d5aef16b2bf79a2bd  DefuSnap.exe
