@@ -142,10 +142,25 @@ namespace DefuSnap
 
         readonly HistoryStore store;
         readonly Func<Bitmap, bool> copy;
-        readonly SnapUi u = new SnapUi(918,584);
+        readonly SnapUi u = new SnapUi(918,624);
         readonly SnapPreview preview;
         readonly RecordList list;
         readonly SnapButton clear, copyButton, remove, save, minus, plus, fit, allButton, batch;
+        readonly SnapButton edit, pin, pinBatch, collage;
+        public event Action<Bitmap> EditRequested;
+        internal bool IsCollage {get;private set;}
+        internal bool SavedDirectly {get;private set;}
+        public event Action<string[]> PinsRequested;
+        bool pinsEnabled;
+        internal bool PinsEnabled {
+            get { return pinsEnabled; }
+            set {
+                pinsEnabled=value;
+                pinBatch.Visible=pin.Visible=value;
+                collage.Bounds=u.R(18,565,value?116:258,39);
+                UpdateBatch();
+            }
+        }
         string savedMessage;
         readonly Timer pump = new Timer { Interval = 46 };
         readonly object guard = new object();
@@ -162,7 +177,7 @@ namespace DefuSnap
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = MinimizeBox = false;
-            ClientSize = new Size(u.P(918), u.P(584)); DoubleBuffered = true;
+            ClientSize = new Size(u.P(918), u.P(624)); DoubleBuffered = true;
             list = new RecordList(u) { Bounds = u.R(18,66,258,444), AccessibleName = "历史截图列表" };
             list.Changed += OnSelection;
             list.ChecksChanged += UpdateBatch;
@@ -173,16 +188,21 @@ namespace DefuSnap
             Controls.Add(preview);
             clear = u.Button(this, "清空历史", "remove", "danger", u.R(165,20,106,36), delegate { Delete(true); });
             allButton = u.Button(this, "全选", "", "normal", u.R(18,519,83,39), list.ToggleAll);
-            batch = u.Button(this, "批量保存", "save", "primary", u.R(109,519,167,39), BatchSave);
+            batch = u.Button(this, "批量保存", "save", "normal", u.R(109,519,167,39), BatchSave);
+            collage = u.Button(this, "拼图", "", "primary", u.R(18,565,116,39), Collage);
+            pinBatch = u.Button(this, "批量页面钉", "", "normal", u.R(142,565,134,39), delegate { Pin(true); });
             minus = u.Button(this, "", "minus", "normal", u.R(689,20,34,34), delegate { Zoom(.8f); });
             minus.AccessibleName = "缩小";
             plus = u.Button(this, "", "plus", "normal", u.R(782,20,34,34), delegate { Zoom(1.25f); });
             plus.AccessibleName = "放大";
             fit = u.Button(this, "适应", "fit", "normal", u.R(824,20,73,34), preview.Fit);
             remove = u.Button(this, "删除", "remove", "danger", u.R(300,516,84,38), delegate { Delete(false); });
+            edit = u.Button(this, "编辑", "", "normal", u.R(394,516,86,38), Edit);
+            pin = u.Button(this, "页面钉", "", "normal", u.R(490,516,92,38), delegate { Pin(false); });
             save = u.Button(this, "另存为", "save", "normal", u.R(644,516,106,38), Save);
             copyButton = u.Button(this, "复制图片", "copy", "primary", u.R(761,516,126,38), Copy);
-            remove.BackColor = save.BackColor = copyButton.BackColor = Color.White;
+            edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = Color.White;
+            PinsEnabled = false;
             pump.Tick += delegate { Pump(); };
             Reload(0);
         }
@@ -205,20 +225,70 @@ namespace DefuSnap
             allButton.Text = count>0 && count==list.Items.Count ? "取消全选" : "全选";
             batch.Text = count>0 ? "批量保存  "+count+" 张" : "批量保存";
             batch.Enabled = count>0;
+            pinBatch.Enabled = count>0;
+            collage.Enabled = count>=2;
+            collage.Text = count>=2 ? "拼图  "+count+" 张" : "拼图";
             Invalidate();
+        }
+        void Edit()
+        {
+            Record selected = Selected;
+            if (selected == null || selected.Image == null || EditRequested == null) return;
+            try { OpenEditor(new Bitmap(selected.Image)); }
+            catch (Exception ex) { Problem(ex); }
+        }
+        void OpenEditor(Bitmap image)
+        {
+            try {
+                if (EditRequested == null) return;
+                EditRequested(image);
+                image = null;
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            finally { if (image != null) image.Dispose(); }
+        }
+        void Collage()
+        {
+            if (list.Order.Count < 2 || EditRequested == null) return;
+            try {
+                using (var dialog = new CollageForm(list.Order.ToArray()) { Icon=Icon, TopMost=TopMost }) {
+                    if (dialog.ShowDialog(this) == DialogResult.OK) {
+                        IsCollage=true;
+                        SavedDirectly=dialog.SavedDirectly;
+                        OpenEditor(dialog.TakeResult());
+                    }
+                }
+            }
+            catch (Exception ex) { Problem(ex); }
+        }
+        void Pin(bool many)
+        {
+            if (!PinsEnabled || PinsRequested == null || Selected == null) return;
+            string[] files = many ? list.Order.ToArray() : new string[]{ Selected.File };
+            if (files.Length == 0) return;
+            try {
+                PinsRequested(files);
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+            catch (Exception ex) { Problem(ex); }
+        }
+        void Problem(Exception ex)
+        {
+            MessageBox.Show(this,ex.Message,"无法处理图片",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         void BatchSave()
         {
             var files = new List<BatchFile>();
-            foreach (var r in list.Items)
-                if (list.Checked.Contains(r.File)) files.Add(new BatchFile {Source=r.File});
+            foreach (string path in list.Order) files.Add(new BatchFile { Source=path });
             if (files.Count==0) return;
             using (var dialog = new BatchSaveForm(files))
             {
                 dialog.ShowDialog(this);
                 int saved = 0;
                 foreach (string path in dialog.Saved)
-                    if (list.Checked.Remove(path)) saved++;
+                    if (list.Uncheck(path)) saved++;
                 if (saved>0)
                 {
                     UpdateBatch();
@@ -233,7 +303,7 @@ namespace DefuSnap
             foreach (var item in list.Items) if (item != selected) item.CloseImage();
             bool any = selected != null, open = any && selected.Image != null;
             clear.Enabled = remove.Enabled = any;
-            copyButton.Enabled = save.Enabled = minus.Enabled = plus.Enabled = fit.Enabled = open;
+            edit.Enabled = pin.Enabled = copyButton.Enabled = save.Enabled = minus.Enabled = plus.Enabled = fit.Enabled = open;
             preview.Set(open ? selected.Image : null, !any ? "完成截图后，可在这里预览和复制。" :
                 selected.Failed ? "图片已损坏或无法打开" : "正在打开…");
             Invalidate(); pump.Start();
@@ -311,6 +381,7 @@ namespace DefuSnap
         {
             if (data == Keys.Escape) { Close(); return true; }
             if (data == (Keys.Control | Keys.C)) { Copy(); return true; }
+            if (data == (Keys.Control | Keys.E)) { Edit(); return true; }
             if (data == (Keys.Control | Keys.A)) { list.ToggleAll(); return true; }
             if (data == Keys.Space && list.ContainsFocus) { list.Toggle(list.Index); return true; }
             if (data == (Keys.Control | Keys.S)) { if(list.Checked.Count>0)BatchSave();else Save(); return true; }
@@ -325,14 +396,17 @@ namespace DefuSnap
             u.Text(g,"历史截图",u.Title,SnapUi.Ink,u.R(23,14,99,44));
             u.Box(g,u.R(119,25,37,23),8,SnapUi.Mint,Color.Empty);
             u.Text(g,list.Items.Count.ToString(),u.Small,SnapUi.Dark,u.R(119,25,37,23),ContentAlignment.MiddleCenter);
-            u.Box(g,u.R(287,66,615,502),12,Color.White,SnapUi.Line);
+            u.Box(g,u.R(287,66,615,538),12,Color.White,SnapUi.Line);
             var item = Selected;
             if (item != null && item.Image != null)
             {
                 u.Text(g,item.Time.ToString("yyyy-MM-dd   HH:mm:ss") + "       " + item.Size.Width + " × " + item.Size.Height + " px",u.Mid,SnapUi.Muted,u.R(300,18,380,38));
                 u.Text(g,preview.Percentage,u.Small,SnapUi.Ink,u.R(722,20,61,34),ContentAlignment.MiddleCenter);
-                u.Text(g,savedMessage ?? (list.Checked.Count==0 ? "勾选左侧图片可批量保存" : "已勾选 "+list.Checked.Count+" 张，可批量保存"),u.Small,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(398,516,241,38));
             }
+            string help = list.Checked.Count<2 ?
+                "至少勾选 2 张即可拼图。单张图片编辑完成后，会生成一条新的历史记录。" :
+                "已按勾选顺序选中 "+list.Checked.Count+" 张。拼图时可以再次调整顺序。";
+            if(item!=null) u.Text(g,savedMessage ?? help,u.Mid,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(305,559,584,36));
         }
         protected override void Dispose(bool disposing)
         {
@@ -350,6 +424,7 @@ namespace DefuSnap
             public List<Record> Items = new List<Record>();
             public int Index = -1;
             public readonly HashSet<string> Checked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public readonly List<string> Order = new List<string>();
             public event Action ChecksChanged;
             bool checkClick;
             public event Action Changed;
@@ -366,6 +441,7 @@ namespace DefuSnap
                 foreach (var old in Items) old.Dispose();
                 Items = items; Index = -1;
                 Checked.IntersectWith(items.ConvertAll(r=>r.File));
+                Order.RemoveAll(f=>!Checked.Contains(f));
                 scroll.Value = 0; scroll.Minimum = 0; scroll.Maximum = Math.Max(0, items.Count - 1);
                 scroll.LargeChange = Math.Max(1, (int)Math.Round((double)Height / Row)); scroll.Visible = Items.Count > scroll.LargeChange;
                 SelectIndex(chosen); Invalidate();
@@ -374,14 +450,19 @@ namespace DefuSnap
             {
                 if (index<0 || index>=Items.Count) return;
                 string key = Items[index].File;
-                if (!Checked.Remove(key)) Checked.Add(key);
+                if (!Uncheck(key)) { Checked.Add(key); Order.Add(key); }
                 Invalidate(); if(ChecksChanged!=null)ChecksChanged();
+            }
+            public bool Uncheck(string file)
+            {
+                if(!Checked.Remove(file)) return false;
+                Order.Remove(file); return true;
             }
             public void ToggleAll()
             {
                 bool clear = Checked.Count == Items.Count;
-                Checked.Clear();
-                if (!clear) foreach (var entry in Items) Checked.Add(entry.File);
+                Checked.Clear(); Order.Clear();
+                if (!clear) foreach (var entry in Items) { Checked.Add(entry.File); Order.Add(entry.File); }
                 Invalidate(); if(ChecksChanged!=null)ChecksChanged();
             }
             protected override void OnDoubleClick(EventArgs e)
@@ -430,10 +511,10 @@ namespace DefuSnap
                     u.Box(g, new Rectangle(0,y,Width-(scroll.Visible ? scroll.Width+u.P(4) : 0),Row-u.P(8)),
                         10, active ? SnapUi.Mint : Color.White, active ? SnapUi.Accent : SnapUi.Line);
                     bool tick = Checked.Contains(r.File);
-                    var box = u.R(10,24,18,18); box.Y+=y;
+                    int order = tick ? Order.IndexOf(r.File)+1 : 0;
+                    var box = order>=100 ? u.R(6,24,26,18) : u.R(10,24,18,18); box.Y+=y;
                     u.Box(g,box,4,tick?SnapUi.Accent:Color.White,tick?SnapUi.Accent:Color.FromArgb(150,172,181));
-                    if(tick)using(var pen=new Pen(Color.White,Math.Max(1.4f,u.Scale*2f)){StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round})
-                        g.DrawLines(pen,new[]{new Point(u.P(14),y+u.P(33)),new Point(u.P(18),y+u.P(37)),new Point(u.P(24),y+u.P(29))});
+                    if(tick)u.Text(g,order.ToString(),u.Small,Color.White,box,ContentAlignment.MiddleCenter);
                     if (r.Thumb != null) g.DrawImageUnscaled(r.Thumb,u.P(35),y+u.P(9));
                     else u.Glyph(g,"snap",SnapUi.Muted,u.P(67),y+u.P(33),22);
                     string date = r.Time.Date == DateTime.Today ? "今天" : r.Time.ToString("MM-dd");

@@ -1,0 +1,11 @@
+德芙截图工具 · 本地文字识别
+检测、识别与字符表来自 PaddleOCR 的 PP-OCRv5 mobile 中文模型，采用 RapidOCR 的 ONNX 转换版本。
+PaddleOCR: https://github.com/PaddlePaddle/PaddleOCR
+RapidOCR: https://github.com/RapidAI/RapidOCR
+Model weights: https://www.modelscope.cn/models/RapidAI/RapidOCR/tree/v3.10.0/onnx/PP-OCRv5
+Copyright PaddlePaddle Authors and RapidAI contributors. Apache License 2.0, see license-paddle.txt.
+ONNX Runtime CPU, Microsoft Corporation (MIT), see license-ort.txt and ThirdPartyNotices.txt.
+Windows x64: https://pypi.org/project/onnxruntime/1.32.0/ (cp312-cp312-win_amd64, native DLLs only)
+Windows x86: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.22.1
+Each edition includes only its own native runtime, MIT license and third-party notices.
+仅在本机识别，识别过程不上传截图。

@@ -73,6 +73,10 @@ namespace DefuSnap
                         g.DrawLines(p, new[] { new Point(-10,-7), new Point(-9,-2), new Point(-4,-3) });
                         g.DrawLines(p, new[] { new Point(0,-5), new Point(0,0), new Point(4,2) });
                         break;
+                    case "picture":
+                        g.DrawRectangle(p,-9,-8,18,16);g.DrawEllipse(p,-5,-5,3,3);
+                        g.DrawLines(p,new[]{new Point(-9,6),new Point(-3,0),new Point(0,3),new Point(5,-2),new Point(9,2)});
+                        break;
                     case "sticker":
                         g.DrawPolygon(p, new[] { new Point(-8,-8), new Point(8,-8), new Point(8,2), new Point(2,8), new Point(-8,8) });
                         g.DrawLines(p, new[] { new Point(2,8), new Point(2,2), new Point(8,2) });

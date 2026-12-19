@@ -30,6 +30,8 @@ namespace DefuSnap
         void InvokeTool(string key)
         {
             if (key.StartsWith("txt")) { TextCommand(key); return; }
+            if (key=="ocr") { RecognizeSelection(); return; }
+            if (key=="pin") { Finish(false,true); return; }
             if (key=="confirm") { Finish(false); return; }
             if (key=="save") { Finish(true); return; }
             if (key=="cancel") { Close(); return; }
@@ -87,13 +89,15 @@ namespace DefuSnap
             primary.Add(Tool("Mask",83,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker));
             if (!panoramic) primary.Add(Tool("Long",83,"长截图","竖向、横向或全向长截图",mode==Mode.Long));
             primary.Add(Tool("Crop",66,"裁剪","在选区内拖动裁剪  C",mode==Mode.Crop));
-            primary.Add(Tool("history",66,"历史","预览、复制或清理历史截图"));
+            primary.Add(Tool("ocr",36,"","文字识别  O"));
+            if(PinEnabled)primary.Add(Tool("pin",36,"","钉在屏幕上方并保存历史  I"));
+            primary.Add(Tool("history",66,"历史","历史截图、二次编辑与拼图"));
             primary.Add(Divider());
             primary.Add(Tool("undo",34,"","撤销  Ctrl+Z",false,undo.Count==0));
             primary.Add(Tool("redo",34,"","重做  Ctrl+Y",false,redo.Count==0));
-            primary.Add(Tool("save",34,"","另存为图片并复制  Ctrl+S"));
+            primary.Add(Tool("save",34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S"));
             primary.Add(Tool("cancel",34,"","取消截图  Esc"));
-            primary.Add(Tool("confirm",74,"完成","复制到剪贴板  Enter"));
+            primary.Add(Tool("confirm",74,"完成","复制到剪贴板并保存到历史  Enter"));
             if (mode==Mode.Text) TextTools();
             else if (mode>=Mode.Box && mode<=Mode.Pen)
             {
@@ -166,7 +170,7 @@ namespace DefuSnap
                 zoomTools.Add(Tool("in",34,"","放大视图"));
                 zoomTools.Add(Divider());
                 zoomTools.Add(Tool("one",63,"原大","按实际像素查看",scale==1));
-                zoomTools.Add(Tool("fit",64,"适应","显示整张长图",Math.Abs(scale-FitScale())<.001f));
+                zoomTools.Add(Tool("fit",64,"适应","显示整张图片",Math.Abs(scale-FitScale())<.001f));
                 int zw=BarWidth(zoomTools);
                 PlaceButtons(zoomTools,new Rectangle(area.Width-zw-U(16),U(4),zw,h));
             }

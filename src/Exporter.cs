@@ -12,7 +12,7 @@ namespace DefuSnap
         static readonly ImageCodecInfo jpeg = Array.Find(ImageCodecInfo.GetImageEncoders(),
             delegate(ImageCodecInfo e) { return e.FormatID == ImageFormat.Jpeg.Guid; });
 
-        static byte[] Png(Bitmap image)
+        internal static byte[] Png(Bitmap image)
         {
             using (MemoryStream ms = new MemoryStream())
             {
@@ -175,24 +175,30 @@ namespace DefuSnap
             finally {image.UnlockBits(input);}
         }
         public static bool SaveAs(IWin32Window owner, Bitmap image)
+        { return SaveAs(owner,image,false); }
+        public static bool SaveAs(IWin32Window owner, Bitmap image, bool lossless)
         {
             try
             {
-                byte[] current=Encode(image);
-                bool jpg=current[0]==0xff;
+                byte[] current=lossless?null:Encode(image);
+                bool jpg=!lossless && current[0]==0xff;
                 string extension=jpg ? "jpg" : "png";
                 string style=Quality==0 ? "原画无损" : Quality==1 ? "清晰均衡" : "小巧易读";
                 using(SaveFileDialog dialog=new SaveFileDialog())
                 {
-                    dialog.Title="另存截图";
+                    dialog.Title=lossless?"另存拼图 · 原画无损 PNG":"另存截图";
                     dialog.RestoreDirectory=true;
                     dialog.OverwritePrompt=true;
                     dialog.AddExtension=true;
                     dialog.DefaultExt=extension;
-                    dialog.Filter=style+" (*."+extension+")|*."+extension+"|无损 PNG (*.png)|*.png|JPEG 图片 (*.jpg, *.jpeg)|*.jpg;*.jpeg";
-                    dialog.FileName="截图_"+DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    dialog.Filter=lossless?"无损 PNG (*.png)|*.png":style+" (*."+extension+")|*."+extension+"|无损 PNG (*.png)|*.png|JPEG 图片 (*.jpg, *.jpeg)|*.jpg;*.jpeg";
+                    dialog.FileName=(lossless?"拼图_":"截图_")+DateTime.Now.ToString("yyyyMMdd_HHmmss");
                     if(dialog.ShowDialog(owner)!=DialogResult.OK) return false;
                     string ext=Path.GetExtension(dialog.FileName).ToLowerInvariant();
+                    if(lossless){
+                        if(ext!=".png")throw new ArgumentException("为保留清晰度，请使用 .png 扩展名。");
+                        current=Png(image);
+                    }
                     bool asJpeg=ext==".jpg" || ext==".jpeg";
                     if(!asJpeg && ext!=".png") throw new ArgumentException("请使用 .png、.jpg 或 .jpeg 扩展名。");
                     if(asJpeg && (!jpg || dialog.FilterIndex==3))

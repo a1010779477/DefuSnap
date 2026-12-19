@@ -173,7 +173,7 @@ try {
     $properties = [ordered]@{
         ProductCode=$product; UpgradeCode=$upgrade; ProductName=$title; ProductLanguage='2052'
         ProductVersion=$version; Manufacturer=$title; INSTALLLEVEL='1'; ARPNOMODIFY='1'
-        ARPPRODUCTICON='DefuSnap.exe'; ARPCOMMENTS='截图、标注和长图拼接'
+        ARPPRODUCTICON='DefuSnap.ico'; ARPCOMMENTS='截图、标注和长图拼接'
         SecureCustomProperties='OLDERPRODUCTS;NEWERPRODUCTS'
         DefaultUIFont='NormalText'
     }
@@ -201,10 +201,18 @@ try {
     $tables['_Streams'] = @( ([char]96+'Name'+[char]96), ([char]96+'Data'+[char]96) )
     Add-MsiRow '_Streams' @('payload.cab',(Get-Item -LiteralPath $cab))
     New-MsiTable Icon 'Name:72* Data:b!'
-    Add-MsiRow Icon @('DefuSnap.exe',$app)
+    # A separate multi-size icon keeps the OCR models out of the MSI icon cache.
+    $icon = Join-Path $stage 'DefuSnap.ico'
+    $generator = Join-Path $stage 'Brand.exe'
+    $compiler = Join-Path $env:windir 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+    & $compiler /nologo /codepage:65001 /define:ICONBUILD "/out:$generator" "$PSScriptRoot\..\src\Brand.cs"
+    if ($LASTEXITCODE) { throw 'Icon build failed' }
+    & $generator $icon
+    if ($LASTEXITCODE) { throw 'Icon generation failed' }
+    Add-MsiRow Icon @('DefuSnap.ico',(Get-Item -LiteralPath $icon))
     New-MsiTable Shortcut 'Shortcut:72* Directory_:72! Name:l128! Component_:72! Target:72! Arguments:255 Description:l255 Hotkey:i Icon_:72 IconIndex:i ShowCmd:i WkDir:72 DisplayResourceDLL:255 DisplayResourceId:i DescriptionResourceDLL:255 DescriptionResourceId:i'
     foreach ($d in @('ProgramMenuFolder','DesktopFolder')) {
-        Add-MsiRow Shortcut @("Link$d",$d,"$shortcut|$title",'MainFiles','[#DefuSnap.exe]',$null,"打开${title}",$null,'DefuSnap.exe',0,1,'APPDIR',$null,$null,$null,$null)
+        Add-MsiRow Shortcut @("Link$d",$d,"$shortcut|$title",'MainFiles','[#DefuSnap.exe]',$null,"打开${title}",$null,'DefuSnap.ico',0,1,'APPDIR',$null,$null,$null,$null)
     }
     New-MsiTable RemoveFile 'FileKey:72* Component_:72! FileName:l255 DirProperty:72! InstallMode:i!'
     Add-MsiRow RemoveFile @('EmptyFolder','MainFiles',$null,'APPDIR',2)

@@ -25,7 +25,8 @@ namespace DefuSnap
         Bitmap original;
         Icon ownIcon;
         int page, index, hover = -1;
-        bool custom;
+        bool custom, dropping;
+        readonly Panel dropArea;
         int Count { get { return custom ? files.Count : Decals.Names.Length; } }
         int Pages { get { return Math.Max(1, (Count+Page-1)/Page); } }
         int Selected { get { return page * Page + index; } }
@@ -45,15 +46,44 @@ namespace DefuSnap
             try { Icon = ownIcon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch { }
             stock = u.Button(this, "内置贴画", "", "record", u.R(152,21,108,38), delegate { ShowPage(false,0,0); });
             mine = u.Button(this, "我的贴画", "", "normal", u.R(270,21,128,38), delegate { ShowPage(true,0,0); });
-            u.Button(this, "导入 PNG", "plus", "primary", u.R(687,20,126,40), ImportDialog);
+            u.Button(this, "导入贴画", "plus", "primary", u.R(687,20,126,40), ImportDialog);
             previous = u.Button(this, "上一页", "", "normal", u.R(141,494,88,35), delegate { ShowPage(custom,page-1,0); });
             next = u.Button(this, "下一页", "", "normal", u.R(314,494,88,35), delegate { ShowPage(custom,page+1,0); });
-            preview = new SnapPreview(u,true) { Bounds = u.R(552,100,243,237), AccessibleName = "透明底预览" };
+            preview = new SnapPreview(u,true) { Bounds = u.R(552,96,243,194), AccessibleName = "透明底预览" };
             Controls.Add(preview);
+            dropArea=new Panel{ Bounds=u.R(548,375,251,83),Cursor=Cursors.Hand,BackColor=Color.White,AccessibleName="拖入图片或点击导入贴画" };
+            dropArea.Paint+=DrawDropArea;
+            dropArea.Click+=delegate{ImportDialog();};
+            Controls.Add(dropArea);
+            AllowDrop=true;
+            DragEnter+=delegate(object sender,DragEventArgs e) {
+                dropping=e.Data.GetDataPresent(DataFormats.FileDrop);
+                e.Effect=dropping?DragDropEffects.Copy:DragDropEffects.None;
+                dropArea.Invalidate();
+            };
+            DragLeave+=delegate{dropping=false;dropArea.Invalidate();};
+            DragDrop+=delegate(object sender,DragEventArgs e) {
+                dropping=false;dropArea.Invalidate();
+                var paths=e.Data.GetData(DataFormats.FileDrop) as string[];
+                if(paths!=null && paths.Length!=0) BeginInvoke(new Action(delegate{ImportMany(paths);}));
+            };
             remove = u.Button(this, "删除", "remove", "danger", u.R(547,490,94,41), Delete);
             confirm = u.Button(this, manage ? "完成" : "使用贴画", "", "primary", u.R(670,490,142,41), Choose);
             AcceptButton = confirm;
             Scan(); ShowPage(false,0,0);
+        }
+        void DrawDropArea(object sender,PaintEventArgs e)
+        {
+            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            Rectangle bounds=Rectangle.Inflate(dropArea.ClientRectangle,-u.P(2),-u.P(2));
+            u.Box(g,bounds,8,dropping?Color.FromArgb(201,245,227):Color.FromArgb(244,251,249),Color.Empty);
+            using(var line=new Pen(dropping?SnapUi.Dark:Color.FromArgb(100,187,162),Math.Max(1,u.P(1)))){
+                line.DashPattern=new float[]{4,3};
+                g.DrawRectangle(line,bounds);
+            }
+            u.Glyph(g,"plus",SnapUi.Dark,u.P(28),u.P(28),17);
+            u.Text(g,dropping?"松开即导入贴画":"拖入图片或点击这里",u.Strong,SnapUi.Dark,u.R(39,13,192,30),ContentAlignment.MiddleCenter);
+            u.Text(g,"可多选 · 透明贴画建议使用 PNG",u.Small,SnapUi.Muted,u.R(3,44,245,25),ContentAlignment.MiddleCenter);
         }
         void Scan()
         {
@@ -93,10 +123,14 @@ namespace DefuSnap
         }
         internal void Import(string path)
         {
-            if (!String.Equals(Path.GetExtension(path),".png",StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException("请选择 PNG 文件");
+            string ext=Path.GetExtension(path).ToLowerInvariant();
+            bool png=ext==".png";
+            if(!png && ext!=".jpg" && ext!=".jpeg" && ext!=".bmp" && ext!=".tif" && ext!=".tiff" && ext!=".gif")
+                throw new InvalidDataException("不支持此格式，请使用 PNG、JPG、BMP、GIF 或 TIFF");
             using (var source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
-                using (var decoded = ReadPng(source)) { }
+                if(source.Length>32L*1024*1024)throw new InvalidDataException("单张文件上限 32 MB");
+                if(png)using(var valid=ReadPng(source)){}
                 string name = Path.GetFileNameWithoutExtension(path);
                 if (name.Length>42) name = name.Substring(0,42).TrimEnd();
                 if (String.IsNullOrWhiteSpace(name)) name = "贴画";
@@ -107,7 +141,16 @@ namespace DefuSnap
                 try
                 {
                     source.Position=0;
-                    using (var output = new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None)) source.CopyTo(output);
+                    using (var output = new FileStream(part,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                        if(png)source.CopyTo(output);
+                        else using(var photo=new Bitmap(source)){
+                            if(photo.Width>8192 || photo.Height>8192 || (long)photo.Width*photo.Height>16000000)
+                                throw new InvalidDataException("贴画最长边 8192 像素，最多 1600 万像素");
+                            PictureIO.Orient(photo);
+                            photo.Save(output,ImageFormat.Png);
+                            if(output.Length>32L*1024*1024)throw new InvalidDataException("转换后超出 32 MB，请选用较小的图片");
+                        }
+                    }
                     File.Move(part,target);
                 }
                 finally { if (File.Exists(part)) File.Delete(part); }
@@ -115,14 +158,19 @@ namespace DefuSnap
         }
         void ImportDialog()
         {
-            using (var dlg = new OpenFileDialog { Title = "选择一张或多张 PNG 贴画", Filter = "PNG 图片|*.png", Multiselect = true, RestoreDirectory = true })
+            using (var dlg = new OpenFileDialog { Title = "选择一张或多张贴画", Filter = "图片文件|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff", Multiselect = true, RestoreDirectory = true })
             {
                 if (dlg.ShowDialog(this) != DialogResult.OK) return;
+                ImportMany(dlg.FileNames);
+            }
+        }
+        void ImportMany(string[] paths)
+        {
                 var errors = new List<string>(); int added=0;
                 UseWaitCursor = true;
                 try
                 {
-                    foreach (var path in dlg.FileNames)
+                    foreach (var path in paths)
                     {
                         try { Import(path); added++; }
                         catch (Exception ex) { errors.Add(Path.GetFileName(path)+" · "+ex.Message); }
@@ -133,7 +181,6 @@ namespace DefuSnap
                 if (errors.Count>0)
                     MessageBox.Show(this,"已导入 "+added+" 张，"+errors.Count+" 张导入失败。\n\n"+String.Join("\n",errors.GetRange(0,Math.Min(4,errors.Count)).ToArray()),
                         "导入贴画",MessageBoxButtons.OK,MessageBoxIcon.Warning);
-            }
         }
         void Delete()
         {
@@ -257,7 +304,7 @@ namespace DefuSnap
             {
                 u.Glyph(g,"sticker",SnapUi.Accent,u.P(270),u.P(225),52);
                 u.Text(g,"还没有自定义贴画",u.Strong,SnapUi.Ink,u.R(22,273,497,30),ContentAlignment.MiddleCenter);
-                u.Text(g,"点击右上角的「导入 PNG」，添加常用的图片。",u.Mid,SnapUi.Muted,u.R(22,310,497,30),ContentAlignment.MiddleCenter);
+                u.Text(g,"将桌面上的图片拖到右侧虚线框，或点「导入贴画」。",u.Mid,SnapUi.Muted,u.R(22,310,497,30),ContentAlignment.MiddleCenter);
             }
             for (int i=0;i<Page && i+page*Page<Count;i++)
             {
@@ -269,13 +316,12 @@ namespace DefuSnap
                     new Rectangle(r.Left+u.P(5),r.Top+u.P(88),r.Width-u.P(10),u.P(27)),ContentAlignment.MiddleCenter);
             }
             string current = Count>0 ? NameAt(Selected) : "图片规格";
-            u.Text(g,current,u.Strong,SnapUi.Ink,u.R(552,350,243,29),ContentAlignment.MiddleCenter);
+            u.Text(g,current,u.Strong,SnapUi.Ink,u.R(552,297,243,29),ContentAlignment.MiddleCenter);
             if (original!=null)
                 u.Text(g,(custom ? "已导入" : "内置贴画") + "  ·  " + original.Width + " × " + original.Height + " px",
-                    u.Mid,SnapUi.Muted,u.R(552,382,243,25),ContentAlignment.MiddleCenter);
-            else if (Count==0) u.Text(g,"单张 32 MB 内，最长边 8192 px",u.Small,SnapUi.Muted,u.R(552,382,243,25),ContentAlignment.MiddleCenter);
-            u.Text(g,Count==0 ? "总像素不超过 1600 万" : manage ? "在截图工具栏中选择贴画即可使用" : "双击贴画，或选中后点击使用",
-                u.Small,SnapUi.Muted,u.R(549,420,249,32),ContentAlignment.MiddleCenter);
+                    u.Mid,SnapUi.Muted,u.R(552,329,243,25),ContentAlignment.MiddleCenter);
+            else if (Count==0) u.Text(g,"单张 32 MB 内，最长边 8192 px",u.Small,SnapUi.Muted,u.R(552,329,243,25),ContentAlignment.MiddleCenter);
+
         }
         protected override void Dispose(bool disposing)
         {

@@ -104,7 +104,7 @@ namespace DefuSnap
                 uint dx, dy;
                 if (GetDpiForMonitor(MonitorFromPoint(screen,2), 0, out dx, out dy) == 0) dpi = dx / 96f;
             } catch (Exception) { dpi = 1; }
-            dpi = Math.Max(.51f, Math.Min(dpi, monitor.Width / 819f));
+            dpi = Math.Max(.51f, Math.Min(dpi, monitor.Width / 883f));
         }
         static int Bound(int x, int min, int max) { return Math.Max(min, Math.Min(max, x)); }
         int U(float x) { return (int)Math.Round(x * dpi); }
@@ -152,6 +152,7 @@ namespace DefuSnap
         }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
+            if (ChangeDetail(e.Delta)) return;
             if (!panoramic || drag != Drag.None || input != null) return;
             if ((ModifierKeys & Keys.Control) != 0) Zoom(scale * (float)Math.Pow(1.25,e.Delta/120.0),e.Location);
             else
@@ -357,6 +358,8 @@ namespace DefuSnap
             if (selection.IsEmpty) return base.ProcessCmdKey(ref msg,keyData);
             switch (keyData)
             {
+                case Keys.O: RecognizeSelection(); return true;
+                case Keys.I: if(PinEnabled)Finish(false,true);return true;
                 case Keys.Enter: case Keys.Control|Keys.C: Finish(false); return true;
                 case Keys.Control|Keys.S: Finish(true); return true;
                 case Keys.Control|Keys.Z: Undo(false); return true;
@@ -391,17 +394,14 @@ namespace DefuSnap
             try { if (LongRequested!=null) LongRequested(r,axis); }
             finally { Close(); }
         }
-        void Finish(bool save)
+        void Finish(bool save,bool pin=false)
         {
             if (selection.IsEmpty || consumed) return;
             Bitmap result=null;
             try
             {
-                result=source.Clone(selection,source.PixelFormat);
-                if (decals.Count>0) using (Graphics g=Graphics.FromImage(result)) {
-                    g.TranslateTransform(-selection.X,-selection.Y); RenderDecals(g);
-                }
-                if (save && !Exporter.SaveAs(this,result)) { result.Dispose(); return; }
+                result=FlattenSelection();
+                if (save && !Exporter.SaveAs(this,result,Lossless)) { result.Dispose(); return; }
             }
             catch (Exception ex)
             {
@@ -410,7 +410,11 @@ namespace DefuSnap
                 return;
             }
             consumed=true; Hide();
-            try { if (Confirmed!=null) Confirmed(result); else result.Dispose(); }
+            try {
+                if(pin && PinEnabled && PinRequested!=null)PinRequested(result);
+                else if (Confirmed!=null) Confirmed(result);
+                else result.Dispose();
+            }
             finally { Close(); }
         }
     }

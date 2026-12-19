@@ -16,7 +16,7 @@ if (!$MsiPath) {
     $MsiPath="$PSScriptRoot\..\dist\DefuSnap-$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart)-$Platform.msi"
 }
 $msi=(Get-Item -LiteralPath $MsiPath).FullName
-if (!$OutputPath) { $OutputPath=[IO.Path]::ChangeExtension($msi,$null)+'-Setup.exe' }
+if (!$OutputPath) { $OutputPath=Join-Path ([IO.Path]::GetDirectoryName($msi)) ([IO.Path]::GetFileNameWithoutExtension($msi)+'-Setup.exe') }
 $published=[ordered]@{
     'DefuSnap-1.0.1-x64.msi'='143FA9E59BB404176C6EB34C68DC9D6C7BDDF2408B8DB8C2B8329AAE2A65268A'
     'DefuSnap-1.1.0-x64.msi'='2DE020675C3C5EE58E20E6094B717CE152369AEFB2863651C55A8C5B080B1939'

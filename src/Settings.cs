@@ -9,39 +9,77 @@ namespace DefuSnap
     internal sealed class SettingsForm : Form
     {
         readonly Bitmap logo = Brand.DrawIcon(128);
-        readonly SnapUi u = new SnapUi(564, 582);
-        readonly Func<Keys, bool, int, int, string> apply;
+        readonly SnapUi u = new SnapUi(564, 654);
+        readonly Func<Keys, bool, int, int, bool, int, string> apply;
         readonly KeyBox key;
-        readonly Toggle auto;
+        readonly Toggle auto,pinToggle;
+        int pinStyle,savedOffset,savedPercent;
+        bool savedHints;
+        internal bool PinHints {get;private set;}
+        internal void ReflectHiddenHints(){
+            // A click on the shelf is saved independently of unapplied form changes.
+            savedHints=PinHints=false; UpdateState();
+        }
+        internal int PinOffset {get;private set;}
+        internal int PinPercent {get;private set;}
+        internal int PinStyle {get{return pinStyle;}}
+        public event Action PinSettingsRequested;
+        internal void Appearance(int style,int offset,int percent,bool hints){
+            PinHints=hints;
+            pinStyle=style;PinOffset=offset;PinPercent=percent;
+            pinToggle.Parent.Invalidate();
+            Changed();
+        }
+        bool savedPins;
+        int savedStyle;
         readonly TextBox number;
         readonly Label summary;
-        readonly Action capture;
         string warning;
         int savedLimit, savedQuality, quality;
         readonly SnapButton[] choices = new SnapButton[3];
         Keys savedKey;
-        bool savedAuto, launching;
+        bool savedAuto;
         string notice = "";
         public event Action StickersRequested;
-        public SettingsForm(Keys hotkey, bool startup, int limit, int quality, string warning, Func<Keys, bool, int, int, string> apply, Action capture, Action history, Action help)
+        public event Action ContactRequested;
+        public event Action<string[]> PicturesRequested;
+        void Pictures(string[] files) {if(PicturesRequested!=null)PicturesRequested(files);}
+        public SettingsForm(Keys hotkey, bool startup, int limit, int quality, string warning, Func<Keys, bool, int, int, bool, int, string> apply, Action capture, Action history, Action help, bool enablePins, int pinStyle,int offset=0,int percent=100,bool hints=true)
         {
             this.apply = apply;
-            this.capture = capture;
+            savedHints=PinHints=hints;
+            savedPins=enablePins; savedStyle=this.pinStyle=pinStyle;
+            savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "德芙截图工具";
+            Text = "德芙截图工具 · 1.2.0 正式版";
             AutoScaleMode = AutoScaleMode.None;
             Font = u.Normal;
             BackColor = SnapUi.Background;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
-            ClientSize = new Size(u.P(564), u.P(582));
+            MinimizeBox = true;
+            ClientSize = new Size(u.P(564), u.P(654));
             DoubleBuffered = true;
-            u.Button(this, "开始截图", "snap", "primary", u.R(28, 83, 168, 51), delegate { launching = true; Close(); });
-            u.Button(this, "历史截图", "history", "secondary", u.R(208, 83, 158, 51), history);
-            u.Button(this, "管理贴画", "sticker", "secondary", u.R(378, 83, 158, 51), delegate { if (StickersRequested != null) StickersRequested(); });
-            var card = new Panel { BackColor = Color.White, Bounds = u.R(33,199,498,288) };
+            u.Button(this, "开始截图", "snap", "primary", u.R(28, 83, 121, 51), capture);
+            u.Button(this, "历史截图", "history", "secondary", u.R(157, 83, 121, 51), history);
+            var pictures=u.Button(this,"图片功能","picture","secondary",u.R(286,83,121,51),delegate{Pictures(null);});
+            pictures.AccessibleName="图片功能，导入图片、编辑或拼图";
+            u.Button(this, "管理贴画", "sticker", "secondary", u.R(415, 83, 121, 51), delegate { if (StickersRequested != null) StickersRequested(); });
+            AllowDrop=true;
+            DragEnter+=delegate(object sender,DragEventArgs e){
+                bool files=e.Data.GetDataPresent(DataFormats.FileDrop);
+                e.Effect=files?DragDropEffects.Copy:DragDropEffects.None;
+                pictures.Highlight(files);
+            };
+            DragLeave+=delegate{pictures.Highlight(false);};
+            DragDrop+=delegate(object sender,DragEventArgs e){
+                pictures.Highlight(false);
+                var files=e.Data.GetData(DataFormats.FileDrop) as string[];
+                if(files!=null && files.Length>0)BeginInvoke(new Action(delegate{Pictures(files);}));
+            };
+            var card = new Panel { BackColor = Color.White, Bounds = u.R(33,199,498,360) };
             Controls.Add(card);
             card.Paint += DrawItems;
             key = new KeyBox(u, hotkey) { Bounds = u.R(285,17,192,38), AccessibleName = "截图快捷键，按回车或单击后录入" };
@@ -75,11 +113,18 @@ namespace DefuSnap
                     card.Invalidate(); Changed();
                 });
             }
-            var save = u.Button(this, "保存设置", "", "primary", u.R(412,516,124,42), delegate { Save(); });
+            u.Button(card,"页面钉设置","","normal",u.R(281,305,128,39),delegate{if(PinSettingsRequested!=null)PinSettingsRequested();});
+            pinToggle = new Toggle(u) { Checked=enablePins, Bounds=u.R(431,312,46,25), AccessibleName="页面钉" };
+            pinToggle.CheckedChanged+=delegate{Changed();card.Invalidate();};
+            card.Controls.Add(pinToggle);
+            var save = u.Button(this, "保存设置", "", "primary", u.R(412,588,124,42), delegate { Save(); });
             AcceptButton = save;
-            u.Button(this, "使用说明", "help", "flat", u.R(429,24,107,36), help);
+            u.Button(this, "使用说明", "help", "flat", u.R(341,24,102,36), help);
+            u.Button(this, "联系作者", "", "normal", u.R(450,24,86,36), delegate {
+                if (ContactRequested != null) ContactRequested();
+            });
             summary = new Label { AutoSize = false, Font = u.Mid, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, AutoEllipsis = true,
-                Bounds = u.R(28,504,369,65), ForeColor = SnapUi.Muted };
+                Bounds = u.R(28,576,369,65), ForeColor = SnapUi.Muted };
             Controls.Add(summary);
             UpdateState();
         }
@@ -87,10 +132,11 @@ namespace DefuSnap
         void DrawItems(object sender, PaintEventArgs e)
         {
             Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
-            string[] labels = { "截图快捷键", "开机自启动", "保留历史截图", "图像质量" };
+            string[] labels = { "截图快捷键", "开机自启动", "保留历史截图", "图像质量", "页面钉" };
             string[] descriptions = { "点击右侧按键，按下新的组合键", "登录 Windows 后自动在后台运行", "保留最近 1–100 张，超出后删除最早的截图",
-                quality == 0 ? "保留原始像素，PNG 无损" : quality == 1 ? "PNG / JPEG 择小，轻压缩" : "优化色板或 JPEG，强压缩" };
-            for (int i = 0; i < 4; i++)
+                quality == 0 ? "保留原始像素，PNG 无损" : quality == 1 ? "PNG / JPEG 择小，轻压缩" : "优化色板或 JPEG，强压缩",
+                pinToggle.Checked ? PinShelf.Styles[pinStyle]+"  ·  挂图 "+PinPercent+"%  ·  下移 "+PinOffset+" px" : "已关闭，开启后可从截图和历史钉图" };
+            for (int i = 0; i < labels.Length; i++)
             {
                 int y = i * 72;
                 if (i > 0) using (Pen p = new Pen(SnapUi.Line)) g.DrawLine(p, u.P(17), u.P(y), u.P(478), u.P(y));
@@ -108,11 +154,11 @@ namespace DefuSnap
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.DrawImage(logo,u.R(26,18,48,48));
             u.Text(g, "德芙截图工具", u.Title, SnapUi.Ink, u.R(84,19,139,44));
-            u.Box(g, u.R(228,30,57,23), 7, Color.FromArgb(230,237,242), Color.Empty);
-            u.Text(g, "v1.1.1", u.Small, SnapUi.Muted, u.R(228,30,57,23), ContentAlignment.MiddleCenter);
+            u.Box(g, u.R(228,30,107,23), 7, Color.FromArgb(230,237,242), Color.Empty);
+            u.Text(g, "1.2.0 正式版", u.Small, SnapUi.Muted, u.R(228,30,107,23), ContentAlignment.MiddleCenter);
             u.Text(g, "偏好设置", u.Strong, SnapUi.Ink, u.R(28,154,244,30));
             if (Dirty) u.Text(g, "修改未保存", u.Small, Color.FromArgb(151,99,26), u.R(281,154,254,30), ContentAlignment.MiddleRight);
-            u.Box(g, u.R(28,194,508,298), 13, Color.White, SnapUi.Line);
+            u.Box(g, u.R(28,194,508,370), 13, Color.White, SnapUi.Line);
         }
 
         void Changed() { notice = ""; UpdateState(); }
@@ -122,14 +168,14 @@ namespace DefuSnap
             if (RecordingHotkey) { summary.ForeColor = SnapUi.Dark; summary.Text = "按组合键或功能键，按 Esc 取消录入。"; }
             else if (!String.IsNullOrEmpty(warning) && !Dirty) { summary.ForeColor = SnapUi.Danger; summary.Text = warning; }
             else if (!String.IsNullOrEmpty(notice)) { summary.ForeColor = SnapUi.Dark; summary.Text = notice; }
-            else { summary.ForeColor = SnapUi.Muted; summary.Text = "关闭窗口后，仍可从系统托盘打开。"; }
+            else { summary.ForeColor = SnapUi.Muted; summary.Text = "截图时保留主窗口和挂图。需要时可先最小化。"; }
             Invalidate();
         }
         int Limit
         {
             get { int n; return Int32.TryParse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0; }
         }
-        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality); } }
+        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints); } }
         void Step(int d) { number.Text = Math.Min(100, Math.Max(1, Limit + d)).ToString(); }
         bool Save()
         {
@@ -142,13 +188,14 @@ namespace DefuSnap
             if (n < savedLimit && MessageBox.Show(this, "只保留最近 " + n + " 张截图，超出的旧记录会永久删除。要继续吗？", "减少保留张数", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK)
                 return false;
             string error;
-            try { error = apply(key.Value, auto.Checked, n, quality); }
+            try { error = apply(key.Value, auto.Checked, n, quality, pinToggle.Checked, pinStyle); }
             catch (Exception ex) { error = ex.Message; }
             if (!String.IsNullOrEmpty(error))
             {
                 MessageBox.Show(this, error, "设置未保存", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
+            savedPins=pinToggle.Checked; savedStyle=pinStyle;savedOffset=PinOffset;savedPercent=PinPercent;savedHints=PinHints;
             savedLimit = n; savedAuto = auto.Checked; savedKey = key.Value; savedQuality = quality;
             number.Text = n.ToString(); warning = ""; notice = "设置已保存。"; UpdateState(); return true;
         }
@@ -160,12 +207,6 @@ namespace DefuSnap
                 if (answer == DialogResult.Cancel || (answer == DialogResult.Yes && !Save())) e.Cancel = true;
             }
             base.OnFormClosing(e);
-            if (e.Cancel) launching = false;
-        }
-        protected override void OnFormClosed(FormClosedEventArgs e)
-        {
-            base.OnFormClosed(e);
-            if (launching) capture();
         }
         public bool RecordingHotkey { get { return key != null && key.Recording; } }
         public void RecordCurrentHotkey() { if (RecordingHotkey) key.Stop(savedKey); }
@@ -239,13 +280,13 @@ namespace DefuSnap
             }
             protected override void OnLostFocus(EventArgs e) { if (Recording) Stop(Value); base.OnLostFocus(e); }
         }
-        sealed class Toggle : CheckBox
+        internal sealed class Toggle : CheckBox
         {
             readonly SnapUi u;
             public Toggle(SnapUi ui) { u = ui; AutoSize = false; Cursor = Cursors.Hand; DoubleBuffered = true; }
             protected override void OnPaint(PaintEventArgs e)
             {
-                var g = e.Graphics; g.Clear(Parent.BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
+                var g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
                 u.Box(g, ClientRectangle, 13, Checked ? SnapUi.Accent : Color.FromArgb(183,196,206), Focused && ShowFocusCues ? SnapUi.Dark : Color.Empty);
                 int pad = u.P(3), s = Height - 2*pad;
                 g.FillEllipse(Brushes.White, Checked ? Width - Height + pad : pad, pad, s, s);

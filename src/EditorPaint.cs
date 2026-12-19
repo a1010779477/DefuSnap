@@ -66,6 +66,16 @@ namespace DefuSnap
                 if (b.Key=="cancel" || b.Key=="remove") { c=Color.Firebrick; FillRound(g,r,U(7),Color.FromArgb(255,236,236)); }
                 else FillRound(g,r,U(7),Color.FromArgb(239,244,248));
             }
+            if (b.Key=="ocr") {
+                using(var line=new Pen(c,Math.Max(1,dpi*1.4f))){
+                    float radius=U(10),arm=U(4);
+                    for(int a=-1;a<=1;a+=2)for(int d=-1;d<=1;d+=2) {
+                        g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*(radius-arm),cy+d*radius);
+                        g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*radius,cy+d*(radius-arm));
+                    }
+                }
+                Label(g,"文",r,c,14,true);return;
+            }
             if (b.Key.StartsWith("txt")) { PaintTextTool(g,b,c); return; }
             if (b.Key=="%") { Label(g, (scale*100).ToString(scale<.1f?"0.0":"0")+"%",r,dark,13,true); return; }
             if (b.Key.StartsWith("color") || b.Key=="more")
@@ -113,6 +123,11 @@ namespace DefuSnap
             {
                 p.StartCap=p.EndCap=LineCap.Round; p.LineJoin=LineJoin.Round;
                 switch (key) {
+                    case "pin":
+                        g.RotateTransform(35);
+                        g.DrawPolygon(p,new Point[]{new Point(-5,-8),new Point(5,-8),new Point(4,-6),new Point(4,-2),
+                            new Point(7,2),new Point(-7,2),new Point(-4,-2),new Point(-4,-6)});
+                        g.DrawLine(p,0,2,0,10);break;
                     case "grip":
                         for (int y=-5;y<=5;y+=5) for (int x=-2;x<=2;x+=4)
                             g.FillEllipse(Brushes.Silver,x-1,y-1,2,2); break;
@@ -231,7 +246,7 @@ namespace DefuSnap
                 g.Restore(a);
             }
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            if (selection.IsEmpty && drag!=Drag.New) {
+            if (selection.IsEmpty && drag!=Drag.New && drag!=Drag.Resize) {
                 int px=mouse.X+U(22),py=mouse.Y+U(26);
                 if (px+U(335)>monitor.Right) px=mouse.X-U(352);
                 if (py+U(32)>monitor.Bottom) py=mouse.Y-U(44);
@@ -260,6 +275,7 @@ namespace DefuSnap
                 }
             }
             if (panoramic) PaintTop(g);
+            if(ShowingDetail)PaintDetail(g);
             if ((drag==Drag.None || drag==Drag.Panel || drag==Drag.Pan) && input==null) {
                 if (mode==Mode.Crop) Badge(g,"拖动框选保留范围，松开应用裁剪    Esc 取消",
                     new Point(monitor.Left+(monitor.Width-U(287))/2,panoramic?canvas.Top+U(8):monitor.Top+U(8)));
@@ -281,7 +297,7 @@ namespace DefuSnap
         void PaintTop(Graphics g)
         {
             g.FillRectangle(Brushes.White,0,0,area.Width,canvas.Top);
-            Label(g,"长图编辑",new Rectangle(U(22),0,U(80),canvas.Top),dark,16,true,true);
+            Label(g,EditLabel??"长图编辑",new Rectangle(U(18),0,U(91),canvas.Top),dark,16,true,true);
             Label(g,selection.Width+" × "+selection.Height+" px",new Rectangle(U(108),0,U(164),canvas.Top),dim,13,false,true);
             if (area.Width>U(1030)) Label(g,"滚轮浏览  ·  Ctrl + 滚轮缩放  ·  空格拖动画面",new Rectangle(U(283),0,area.Width-U(610),canvas.Top),dim,13);
         }
