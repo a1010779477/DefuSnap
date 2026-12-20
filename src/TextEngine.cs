@@ -12,14 +12,21 @@ namespace DefuSnap
     internal static class TextEngine
     {
         static readonly object Gate=new object();
-        static readonly Timer Idle=new Timer(delegate(object state){
-            lock(Gate) {
-                if(ort!=null && DateTime.UtcNow-lastUse>TimeSpan.FromMinutes(2)){
-                    ort.Dispose();ort=null;keys=null;
-                }
+        // Only OCR needs these two native sessions. Keep them for a quick
+        // second recognition, then drop all model handles and the dictionary.
+        const int KeepAliveMs=5000;
+        static readonly Timer Idle=new Timer(ReleaseIdle,null,Timeout.Infinite,Timeout.Infinite);
+        static readonly System.Diagnostics.Stopwatch lastUse=new System.Diagnostics.Stopwatch();
+        static void ReleaseIdle(object ignored){
+            lock(Gate){
+                if(ort==null)return;
+                long remaining=KeepAliveMs-lastUse.ElapsedMilliseconds;
+                if(remaining>0){Idle.Change((int)remaining,Timeout.Infinite);return;}
+                ort.Dispose();ort=null;keys=null;
+                lastUse.Reset();
             }
-        },null,Timeout.Infinite,Timeout.Infinite);
-        static DateTime lastUse;
+            IdleMemory.ReleaseArrays();
+        }
         static LocalOrt ort;
         static string[] keys;
         static void Ready()
@@ -29,20 +36,10 @@ namespace DefuSnap
                 var dict=new List<string>();
                 dict.Add("");dict.AddRange(File.ReadAllLines(Path.Combine(dir,"keys.txt"),Encoding.UTF8));dict.Add(" ");
                 if(dict.Count!=18385)throw new InvalidDataException("识别字典版本不匹配。");
-                keys=dict.ToArray();ort=new LocalOrt(dir);
+                ort=new LocalOrt(dir);keys=dict.ToArray();
             }
-            Touch();
         }
-        static void Touch(){lastUse=DateTime.UtcNow;Idle.Change(130000,Timeout.Infinite);}
-        static int preparing;
-        internal static void Warm()
-        {
-            if(ort!=null || Interlocked.Exchange(ref preparing,1)!=0)return;
-            ThreadPool.QueueUserWorkItem(delegate {
-                try {lock(Gate)Ready();}catch{/* Show actionable errors on demand. */}
-                finally{Interlocked.Exchange(ref preparing,0);}
-            });
-        }
+        static void Touch(){lastUse.Restart();Idle.Change(KeepAliveMs,Timeout.Infinite);}
         sealed class Region
         {
             public Rectangle Box;

@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Windows.Forms;
 
 namespace DefuSnap
@@ -24,9 +25,11 @@ namespace DefuSnap
         float zoom=1,offsetX,offsetY;
         CollageSheet sheet;
         CollageLayout layout;
+        readonly PreviewTrace trace;
 
         public CollagePreview(SnapUi ui, Action save, Action refresh, Action<int> choose)
         {
+            trace=new PreviewTrace(this,"拼图预览");
             u=ui; before=save; changed=refresh; select=choose;
             DoubleBuffered=true; ResizeRedraw=true;
             BackColor=Color.FromArgb(232,238,241);
@@ -48,6 +51,7 @@ namespace DefuSnap
 
         public void ShowLayout(CollageSheet value,CollageLayout frame) {
             sheet=value; layout=frame;
+            if(frame!=null)trace.Expect();else trace.Cancel();
             Fit(); Invalidate();
         }
         protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Fit(); }
@@ -113,7 +117,7 @@ namespace DefuSnap
         static float Direction(PointF center, PointF p) {
             return (float)(Math.Atan2(p.Y-center.Y,p.X-center.X)*180/Math.PI);
         }
-        PointF RotateHandle(CollageBlock block) { return Display(block.Map(0,-block.Height*.5f-u.P(26)/zoom)); }
+        PointF RotateHandle(CollageBlock block) { return Display(block.Map(0,-block.OuterHeight*.5f-u.P(26)/zoom)); }
         Drag HandleAt(Point p) {
             if (sheet.Free) {
                 var item=layout.Blocks[sheet.Selected];
@@ -221,7 +225,13 @@ namespace DefuSnap
 
         protected override void OnPaint(PaintEventArgs e) {
             base.OnPaint(e);
-            var g=e.Graphics;
+            long start=PreviewTrace.Now;
+            try{
+                PaintLayout(e.Graphics);
+                if(layout!=null)trace.Painted(start,Width,Height);
+            }catch{trace.Failed(start);throw;}
+        }
+        void PaintLayout(Graphics g){
             if(layout==null) {
                 u.Text(g,"正在准备图片…",u.Normal,SnapUi.Muted,ClientRectangle,ContentAlignment.MiddleCenter);
                 return;
@@ -237,13 +247,13 @@ namespace DefuSnap
             if(layout.Cropped && !Cropping)g.SetClip(frame);
             g.PixelOffsetMode=PixelOffsetMode.Half;
             g.InterpolationMode=Dragging?InterpolationMode.Bilinear:InterpolationMode.HighQualityBilinear;
-            for(int i=0;i<layout.Blocks.Count;i++){
-                var block=layout.Blocks[i];
-                if(!paper.IntersectsWith(block.Bounds))continue;
-                var pts=Outline(block);
-                var source=block.Source.Preview;
-                if(block.Width*zoom<.1f || block.Height*zoom<.1f)continue;
-                g.DrawImage(source,new [] {pts[0],pts[1],pts[3]},new RectangleF(0,0,source.Width,source.Height),GraphicsUnit.Pixel);
+            using(var edges=new ImageAttributes()) {
+                edges.SetWrapMode(WrapMode.TileFlipXY);
+                foreach(var block in layout.Blocks) {
+                    if(!paper.IntersectsWith(block.Bounds))continue;
+                    if(block.OuterWidth*zoom<.1f || block.OuterHeight*zoom<.1f)continue;
+                    block.Draw(g,block.Source.Preview,edges,zoom,offsetX,offsetY,false);
+                }
             }
             g.PixelOffsetMode=PixelOffsetMode.Default;
             g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -252,10 +262,13 @@ namespace DefuSnap
             var chosen=layout.Blocks[sheet.Selected];
             var outline=Outline(chosen);
             using(var pen=new Pen(SnapUi.Accent,Math.Max(1.4f,u.Scale*1.7f))) {
+                // A thin frame should remain visible under the selection highlight.
+                if(chosen.Border>0)pen.DashStyle=DashStyle.Dash;
                 g.DrawPolygon(pen,outline);
+                pen.DashStyle=DashStyle.Solid;
                 if(!sheet.Free)return;
                 var handle=RotateHandle(chosen);
-                g.DrawLine(pen,Display(chosen.Map(0,-chosen.Height/2)),handle);
+                g.DrawLine(pen,Display(chosen.Map(0,-chosen.OuterHeight/2)),handle);
                 int r=Math.Max(3,u.P(4));
                 foreach(var p in outline) {
                     g.FillEllipse(Brushes.White,p.X-r,p.Y-r,r*2,r*2);
@@ -326,6 +339,11 @@ namespace DefuSnap
                 float ratio=Math.Min(u.P(45)/(float)source.Width,u.P(32)/(float)source.Height);
                 float w=Math.Max(1,ratio*source.Width), h=Math.Max(1,ratio*source.Height);
                 g.DrawImage(source.Preview,u.P(53)-w/2,y+(row.Height-h)/2,w,h);
+                var piece=sheet.Pieces[i];
+                if(piece.BorderWidth>0) {
+                    // Keep a visible colour sample even when a thin frame is subpixel on screen.
+                    u.Box(g,new Rectangle(u.P(65),y+row.Height-u.P(15),u.P(12),u.P(12)),3,piece.BorderColor,SnapUi.Muted);
+                }
                 u.Text(g,source.Width+" × "+source.Height,u.Small,active?SnapUi.Dark:SnapUi.Ink,
                     new Rectangle(u.P(84),y,width-u.P(89),row.Height));
             }

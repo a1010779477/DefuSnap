@@ -18,7 +18,29 @@ namespace DefuSnap
         readonly ContextMenuStrip menu = new ContextMenuStrip { ShowImageMargin = false };
         bool suspended, disposed, reveal, dragging, beforeSuspend, resume;
         int nextId, style;
-        bool showHints = true, capturing;
+        bool showHints = true, capturing, rackEnabled;
+        public string HistoryPath(int id){
+            var page=Pages.Find(p=>p.Id==id);
+            return page==null ? null : page.HistoryPath;
+        }
+        public bool RackEnabled {
+            get {return rackEnabled;}
+            set {
+                if (disposed || PreviewOnly || rackEnabled==value) return;
+                rackEnabled=value;
+                if(!value){
+                    reveal=resume=beforeSuspend=false;
+                    strip.Dismiss();
+                    // Moving off the rack must not discard the pinned pictures.
+                    var onRack=Pages.FindAll(p=>!Floating(p));
+                    for(int i=0;i<onRack.Count;i++) Float(onRack[i],onRack[i].LastBounds,i,onRack.Count);
+                } else if(Pages.Count>0) {
+                    strip.WarmFirst();
+                    reveal=true;
+                }
+                RefreshVisibility();
+            }
+        }
         public bool ShowHints {
             get { return showHints; }
             set {
@@ -42,14 +64,12 @@ namespace DefuSnap
                     // Keep the current layered surfaces intact. Do not raise a
                     // window or change thumbnails while selecting the capture.
                     clock.Stop();
+                    foreach(var window in windows.Values) window.FreezeInput();
                     return;
                 }
                 if (!Active) return;
-                if (reveal || resume) RefreshVisibility();
-                else {
-                    clock.Start();
-                    if (strip.Visible) strip.ResumeAfterCapture();
-                }
+                if (strip.Visible) strip.ResumeAfterCapture();
+                RefreshVisibility();
             }
         }
         internal bool Active { get { return !disposed && !suspended && !dragging && previewShelf == null && Pages.Count > 0; } }
@@ -76,14 +96,14 @@ namespace DefuSnap
         public PinShelf() : this(false) {}
         PinShelf(bool demo)
         {
-            PreviewOnly = demo;
+            PreviewOnly = demo; rackEnabled=demo;
             strip = new PinStrip(this);
             if (demo) clock.Interval = 32;
             else strip.VisibleChanged += delegate {
                 if (!disposed) clock.Interval = strip.Visible ? 50 : 16;
             };
             clock.Tick += delegate {
-                if (!Active || menu.Visible || capturing) return;
+                if (!Active || !RackEnabled || menu.Visible || capturing) return;
                 if (previewPending) { previewPending = false; strip.Draw(); }
                 else strip.Poll();
             };
@@ -96,8 +116,9 @@ namespace DefuSnap
                 // Add/Replace can run before the editor closes. Consume the
                 // pending reveal only when the capture has actually ended.
                 if (capturing) return;
+                foreach (var window in windows.Values) window.ShowIfNeeded();
+                if (!RackEnabled) { clock.Stop(); return; }
                 clock.Start();
-                foreach (var window in windows.Values) window.Draw();
                 if (reveal || resume) {
                     bool first = reveal;
                     reveal = resume = false;
@@ -107,65 +128,98 @@ namespace DefuSnap
                 clock.Stop();
                 if (menu.Visible) menu.Close();
                 strip.Collapse();
-                foreach (var window in windows.Values) window.Hide();
+                foreach (var window in windows.Values) {window.HideTools();window.Hide();}
             }
         }
-        public void Add(Bitmap image)
+        void Float(PinnedPage page, Rectangle? bounds, int slot, int slots)
+        {
+            var window = new PinWindow(this,page,bounds,slot,slots);
+            windows.Add(page.Id,window);
+        }
+        static PinnedPage Source(int id,Bitmap image,string historyPath,bool lossless){
+            if(lossless && !string.IsNullOrEmpty(historyPath)){
+                // Share the immutable history PNG, even when history later
+                // prunes its filename. Never substitute a lossy export.
+                try{
+                    var page=new PinnedPage(id,historyPath);
+                    if(page.Size==image.Size)return page;
+                    page.Dispose();
+                }catch{ /* A disconnected history folder still permits pinning. */ }
+            }
+            return new PinnedPage(id,image,historyPath);
+        }
+        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false)
         {
             using (image) {
                 if (disposed || image == null) return;
-                Pages.Insert(0, new PinnedPage(++nextId,image));
+                var item=Source(++nextId,image,historyPath,lossless);
+                try { Float(item,origin,0,1); }
+                catch {item.Dispose();throw;}
+                Pages.Insert(0,item);
             }
-            reveal = true; RefreshVisibility();
+            if (strip.Visible) {strip.CancelPreview();strip.First=0;strip.Draw();}
+            RefreshVisibility();
         }
         public void AddFiles(string[] files)
         {
             if (disposed || files == null) return;
+            AppLog.Write(RackEnabled?"历史钉图 · 挂入晾衣架":"历史钉图 · 桌面置顶");
             int failed = 0, added = 0;
             foreach (var path in files) {
                 try { Pages.Insert(added, new PinnedPage(++nextId,path)); ++added; }
-                catch { ++failed; }
+                catch (Exception ex) { ++failed; AppLog.Fault("历史钉图",ex); }
             }
-            if (added > 0) { strip.WarmFirst(); reveal = true; RefreshVisibility(); }
+            if (added > 0) {
+                if(RackEnabled){strip.WarmFirst();reveal = true;}
+                else for(int i=0;i<added;i++) Float(Pages[i],null,i,added);
+                RefreshVisibility();
+            }
             if (failed > 0) Program.Error("有 " + failed + " 张历史图片已移除或无法读取。");
         }
-        public void Replace(int id, Bitmap image)
+        public void Replace(int id, Bitmap image, string historyPath=null,bool lossless=false)
         {
             using (image) {
                 if (disposed || image == null) return;
                 int at = Pages.FindIndex(p => p.Id == id);
                 if (at == -1) return;
-                var item = new PinnedPage(id, image);
+                var item = Source(id,image,historyPath,lossless);
                 var old = Pages[at];
                 Pages[at] = item;
+                if(item.Size==old.Size)item.LastBounds=old.LastBounds;
                 strip.Forget(old);
                 PinWindow window;
                 if (windows.TryGetValue(id, out window)) window.UpdatePage(item);
+                else if(RackEnabled){reveal=true;strip.RevealPage(item);}
                 old.Dispose();
-                reveal = true;
                 RefreshVisibility();
-                strip.RevealPage(item);
             }
         }
         internal bool Floating(PinnedPage page) { return windows.ContainsKey(page.Id); }
         internal void Toggle(PinnedPage page)
         {
-            if (!Active || !Pages.Contains(page)) return;
+            if (!Active || !RackEnabled || capturing || !Pages.Contains(page)) return;
+            strip.CancelPreview();
             PinWindow window;
             if (windows.TryGetValue(page.Id,out window)) {
+                AppLog.Write("钉图 · 挂到晾衣架");
+                page.LastBounds=window.ImageBounds;
                 windows.Remove(page.Id);
                 window.Dispose();
+                strip.RevealPage(page);
+                strip.Open(false);
+                strip.BringToFront();
+                strip.Delay(2600);
             } else {
-                window = new PinWindow(this,page,windows.Count);
-                try { window.Draw(); windows.Add(page.Id,window); }
-                catch { window.Dispose(); throw; }
+                AppLog.Write("钉图 · 移到桌面");
+                Float(page,page.LastBounds,0,1);
+                RefreshVisibility();
+                if (strip.Visible) strip.Draw();
             }
-            strip.CancelPreview();
-            if (strip.Visible) strip.Draw();
         }
         internal void Remove(PinnedPage page)
         {
             if (!Pages.Remove(page)) return;
+            AppLog.Write("钉图 · 关闭单张");
             PinWindow window;
             if (windows.TryGetValue(page.Id,out window)) {
                 windows.Remove(page.Id);
@@ -178,13 +232,21 @@ namespace DefuSnap
         }
         internal void Menu(PinnedPage page, PinGlass sender, Point position)
         {
-            if (!Active || !Pages.Contains(page)) return;
+            if (!Active || capturing || !Pages.Contains(page)) return;
             while (menu.Items.Count > 0) {
                 var item = menu.Items[0]; menu.Items.RemoveAt(0); item.Dispose();
             }
-            menu.Items.Add("复制图片",null,delegate { Copy(page); });
+            var desktop=sender as PinWindow;
             menu.Items.Add("编辑图片",null,delegate { Edit(page); });
-            menu.Items.Add(Floating(page) ? "收回浮图" : "固定为桌面浮图",null,delegate { Toggle(page); });
+            menu.Items.Add("复制原图",null,delegate { Copy(page); });
+            menu.Items.Add("另存为…",null,delegate { Save(page,sender); });
+            if(desktop!=null){
+                menu.Items.Add(new ToolStripSeparator());
+                menu.Items.Add("恢复原始大小",null,delegate{desktop.ResetSize();});
+                menu.Items.Add("按住 Ctrl 拖出图片").Enabled=false;
+            }
+            if(RackEnabled)
+                menu.Items.Add(Floating(page) ? "挂到晾衣架" : "钉到桌面",null,delegate { Toggle(page); });
             if (sender == strip) {
                 menu.Items.Add(new ToolStripSeparator());
                 if (strip.CanPrev || strip.CanNext) {
@@ -195,9 +257,9 @@ namespace DefuSnap
                 menu.Items.Add("收起晾衣架",null,delegate { strip.Dismiss(); });
             }
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("移除这张页面钉",null,delegate { Remove(page); });
-            if (Pages.Count > 1) menu.Items.Add("移除全部页面钉",null,delegate {
-                if (MessageBox.Show(sender,"移除当前所有页面钉？历史截图不受影响。","页面钉",
+            menu.Items.Add("关闭这张钉图",null,delegate { Remove(page); });
+            menu.Items.Add("关闭全部钉图",null,delegate {
+                if (MessageBox.Show(sender,"关闭所有钉图？历史截图不受影响。","页面钉",
                        MessageBoxButtons.OKCancel,MessageBoxIcon.Question) == DialogResult.OK) Clear();
             });
             foreach (ToolStripItem item in menu.Items) if (item is ToolStripMenuItem) item.Padding = new Padding(10,5,10,5);
@@ -206,25 +268,37 @@ namespace DefuSnap
         internal void Edit(PinnedPage page)
         {
             var handler = EditRequested;
-            if (!Active || !Pages.Contains(page) || handler == null) return;
+            if (!Active || capturing || !Pages.Contains(page) || handler == null) return;
+            AppLog.Write("钉图 · 编辑");
             try {
                 var bitmap = page.Read(Size.Empty);
                 strip.Collapse();
                 try { handler(page.Id, bitmap); }
                 catch { bitmap.Dispose(); throw; }
-            } catch (Exception ex) { Program.Error("无法编辑这张页面钉。\n" + ex.Message); }
+            } catch (Exception ex) { AppLog.Fault("钉图编辑",ex); Program.Error("无法编辑这张页面钉。\n" + ex.Message); }
         }
-        internal void Copy(PinnedPage page)
+        internal bool Copy(PinnedPage page)
         {
-            if (!Active || !Pages.Contains(page)) return;
+            if (!Active || capturing || !Pages.Contains(page)) return false;
+            AppLog.Write("钉图 · 复制原图");
             try {
                 using (var image = page.Read(Size.Empty))
-                    if (Program.Copy(image)) strip.Copied();
-            } catch (Exception ex) { Program.Error("无法复制这张页面钉。\n" + ex.Message); }
+                    if (Program.Copy(image)) {strip.Copied();return true;}
+            } catch (Exception ex) { AppLog.Fault("钉图复制",ex); Program.Error("无法复制这张页面钉。\n" + ex.Message); }
+            return false;
+        }
+        internal bool Save(PinnedPage page, IWin32Window owner)
+        {
+            if(!Active || capturing || !Pages.Contains(page)) return false;
+            AppLog.Write("钉图 · 另存为");
+            try {
+                using(var image=page.Read(Size.Empty))return Exporter.SaveAs(owner,image);
+            }catch(Exception ex){AppLog.Fault("钉图另存",ex);Program.Error("无法另存图片。\n"+ex.Message);return false;}
         }
         internal void Drag(PinnedPage page, PinGlass sender)
         {
             if (!Active || !Pages.Contains(page)) return;
+            AppLog.Write("钉图 · 拖到其他程序");
             if (strip.Visible && strip.Held) resume = true;
             dragging = true;
             try {
@@ -234,10 +308,14 @@ namespace DefuSnap
                         sender.DoDragDrop(data, DragDropEffects.Copy);
                     });
                 }
-            } catch (Exception ex) { Program.Error("未能拖出图片，请右键选择「复制图片」。\n" + ex.Message); }
+            } catch (Exception ex) { AppLog.Fault("钉图拖放",ex); Program.Error("未能拖出图片，请右键选择「复制图片」。\n" + ex.Message); }
             finally { dragging = false; RefreshVisibility(); }
         }
-        public void Clear()
+        public void Clear(){
+            if(Pages.Count!=0 && !PreviewOnly)AppLog.Write("钉图 · 关闭全部");
+            ClearPages();
+        }
+        void ClearPages()
         {
             if (disposed) return;
             ClosePreview();
@@ -250,7 +328,7 @@ namespace DefuSnap
         public void Dispose()
         {
             if (disposed) return;
-            Clear();
+            ClearPages();
             disposed = true;
             clock.Dispose(); menu.Dispose(); strip.Dispose(); drops.Dispose();
         }

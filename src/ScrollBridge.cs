@@ -108,9 +108,56 @@ namespace DefuSnap
         }
         public int Pending { get { return queue.Count; } }
         public int Dequeue() { return queue.Pop(ref anchor); }
+        [StructLayout(LayoutKind.Sequential)]
+        struct ScrollInfo { public int size,mask,min,max,page,pos,track; }
+        [DllImport("user32.dll")]static extern bool GetScrollInfo(IntPtr hwnd,int bar,ref ScrollInfo info);
+        [DllImport("user32.dll")]static extern bool GetClientRect(IntPtr hwnd,out Rectangle bounds);
+        internal struct Metric {
+            internal IntPtr window;
+            internal int page,unit,min,max,position;
+            internal int Delta(Metric from){
+                if(window==IntPtr.Zero || window!=from.window || page!=from.page || unit!=from.unit ||
+                   min!=from.min || max!=from.max)return 0;
+                long value=((long)position-from.position)*unit;
+                return Math.Abs(value)>60000?0:(int)value;
+            }
+        }
+        internal struct NativeView {
+            internal Metric columns,rows;
+            internal Point Since(NativeView from){return new Point(columns.Delta(from.columns),rows.Delta(from.rows));}
+        }
+        // Only use scroll positions with known units. For owner-drawn lists
+        // and browsers, normal visual registration remains the default.
+        Metric Measure(IntPtr window,bool horizontal,int span){
+            var info=new ScrollInfo {size=Marshal.SizeOf(typeof(ScrollInfo)),mask=7};
+            if(span<30 || !GetScrollInfo(window,horizontal?0:1,ref info) || info.page<=0 ||
+               info.page>(long)info.max-info.min || info.page>span)return new Metric();
+            int unit=info.page==span?1:0;
+            if(!horizontal && unit==0 && info.page>=2 && span%info.page==0 && span/info.page>=8 &&
+                WindowClass(window)=="ComboLBox")unit=span/info.page;
+            if(unit<=0)return new Metric();
+            return new Metric {window=window,page=info.page,unit=unit,min=info.min,max=info.max,position=info.pos};
+        }
+        internal NativeView ReadView(){
+            var result=new NativeView();
+            IntPtr hit=WindowFromPoint(centre);
+            if(!SameWindow(hit))return result;
+            for(int depth=0;depth<20 && hit!=IntPtr.Zero;depth++){
+                int style=GetWindowLong(hit,GWL_STYLE);Rectangle r;
+                if((style&0x00300000)!=0 && GetClientRect(hit,out r)){
+                    if(axis!=0 && (style&WS_HSCROLL)!=0 && result.columns.window==IntPtr.Zero)
+                        result.columns=Measure(hit,true,r.Width);
+                    if(axis!=1 && (style&0x00200000)!=0 && result.rows.window==IntPtr.Zero)
+                        result.rows=Measure(hit,false,r.Height);
+                }
+                if(hit==root || (style&0x40000000)==0)break;
+                hit=GetParent(hit);
+            }
+            return result;
+        }
         public void ClearQueue() { queue=new WheelBuffer(); anchor=centre; }
 
-        public ScrollBridge(Rectangle rect,IntPtr bar,int axis)
+        public ScrollBridge(Rectangle rect,IntPtr bar,int axis,IntPtr popup=default(IntPtr))
         {
             this.axis=axis; area=rect; host=bar; Horizontal=axis==1;
             // Prefer the centre. Avoid the capture bar if a short viewport
@@ -120,6 +167,7 @@ namespace DefuSnap
                 Point point=new Point(rect.Left+rect.Width*(k%3+1)/4,rect.Top+rect.Height*(k/3+1)/4);
                 IntPtr hit=WindowFromPoint(point);
                 IntPtr top=GetAncestor(hit,GA_ROOT);
+                if(popup!=IntPtr.Zero && top!=popup)continue;
                 if(top==IntPtr.Zero || top==host || !IsWindowVisible(top) || !IsWindowEnabled(top))continue;
                 uint pid;
                 uint tid=GetWindowThreadProcessId(top,out pid);
@@ -265,7 +313,7 @@ namespace DefuSnap
     {
         public Outline(Rectangle area,int thickness)
         {
-            ShowInTaskbar=false;TopMost=true;StartPosition=FormStartPosition.Manual;
+            ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
             FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
             BackColor=Color.FromArgb(10,190,145);
             var b=area;b.Inflate(thickness,thickness);Bounds=b;
@@ -274,7 +322,7 @@ namespace DefuSnap
         }
         protected override bool ShowWithoutActivation {get{return true;}}
         protected override CreateParams CreateParams{
-            get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x80|0x20;return p;}
+            get{var p=base.CreateParams;p.ExStyle|=0x08000008|0x80|0x20;return p;}
         }
         protected override void WndProc(ref Message m){
             if(m.Msg==0x84){m.Result=new IntPtr(-1);return;}base.WndProc(ref m);

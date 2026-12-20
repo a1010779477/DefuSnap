@@ -30,6 +30,7 @@ namespace DefuSnap
             secondary.Add(Divider());
             secondary.Add(Tool("txtInk",84,"字色","文字颜色"));
             secondary.Add(Tool("txtFill",84,"填充","文字框背景，可选透明"));
+            secondary.Add(Tool("txtOutline",84,"描边","选择描边颜色或关闭描边"));
             secondary.Add(Divider());
             if (TextSelected) {
                 secondary.Add(Tool("txtEdit",53,"编辑","修改文字  F2"));
@@ -58,8 +59,8 @@ namespace DefuSnap
                 }
                 float x=r.Right-U(11);
                 g.DrawLines(p,new PointF[] { new PointF(x-U(3),cy-U(1)),new PointF(x,cy+U(2)),new PointF(x+U(3),cy-U(1)) });
-                if (b.Key=="txtFill" || b.Key=="txtInk") {
-                    Color col=b.Key=="txtFill"?textLook.Fill:textLook.Color;
+                if (b.Key=="txtFill" || b.Key=="txtInk" || b.Key=="txtOutline") {
+                    Color col=b.Key=="txtFill"?textLook.Fill:b.Key=="txtOutline"?textLook.Outline:textLook.Color;
                     RectangleF box=new RectangleF(r.X+U(7),cy-U(8),U(16),U(16));
                     using (GraphicsPath outline=Rounded(box,U(3))) {
                         using (var br=new SolidBrush(col.A==0?Color.White:col)) g.FillPath(br,outline);
@@ -83,7 +84,7 @@ namespace DefuSnap
                 case "txtPlus": next.Pixels+=2; break;
                 case "txtMinus": next.Pixels-=2; break;
                 case "txtBold": next.Style^=FontStyle.Bold; break;
-                case "txtFamily": case "txtSize": case "txtInk": case "txtFill": OpenTextPopup(key); return;
+                case "txtFamily": case "txtSize": case "txtInk": case "txtFill": case "txtOutline": OpenTextPopup(key); return;
                 default: return;
             }
             SetLook(next);
@@ -155,18 +156,15 @@ namespace DefuSnap
                 m.Opened+=delegate { entry.Focus(); entry.SelectAll(); };
             }
             else {
-                bool fill=key=="txtFill";
-                Color current=fill?textLook.Fill:textLook.Color;
-                Action<Color> pick=delegate(Color color) {
-                    m.Close();
-                    TextLook next=textLook;
-                    if (fill) next.Fill=color; else next.Color=color;
-                    SetLook(next);
-                };
+                bool fill=key=="txtFill",outline=key=="txtOutline";
+                Color current=fill?textLook.Fill:outline?textLook.Outline:textLook.Color;
+                Action<Color> pick=delegate(Color color) { m.Close(); ApplySample(key,color); };
                 m.ShowCheckMargin=false;
                 var grid=new CaptionPalette(dpi,current,pick);
                 m.Items.Add(new ToolStripControlHost(grid){ AutoSize=false, Size=grid.Size, Margin=Padding.Empty });
                 m.Items.Add(new ToolStripSeparator());
+                m.Items.Add("取色器 · 从画面取色",null,delegate{m.Close(); BeginSample(key);});
+                if(outline)m.Items.Add("关闭描边",null,delegate{pick(Color.Transparent);});
                 if (fill) m.Items.Add("透明填充",null,delegate { pick(Color.Transparent); });
                 m.Items.Add("自选颜色…",null,delegate {
                     m.Close();

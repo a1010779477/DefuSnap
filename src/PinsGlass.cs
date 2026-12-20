@@ -24,7 +24,7 @@ namespace DefuSnap
         protected override bool ShowWithoutActivation { get { return true; } }
         protected override CreateParams CreateParams {
             get {
-                var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x80 | 0x8000000;
+                var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x80 | 0x8000008;
                 if (Shelf != null && Shelf.PreviewOnly) p.ExStyle |= 0x20; // WS_EX_TRANSPARENT
                 return p;
             }
@@ -48,7 +48,6 @@ namespace DefuSnap
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
             FormBorderStyle = FormBorderStyle.None;
-            TopMost = true;
             Text = "德芙截图工具 · 页面钉";
             RefreshScale();
         }

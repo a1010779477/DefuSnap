@@ -14,9 +14,10 @@ namespace DefuSnap
         public event Action<Rectangle, int> LongRequested;
         public event Action HistoryRequested;
 
-        enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker }
-        enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale }
+        enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker, Polyline, Number, Lens, Eraser }
+        enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale, Slider }
         readonly Bitmap source;
+        readonly PreviewTrace firstFrame;
         readonly Rectangle area, whole;
         readonly bool panoramic;
         readonly Timer tipTimer = new Timer { Interval = 380 };
@@ -24,7 +25,7 @@ namespace DefuSnap
         Rectangle selection, before, canvas, monitor;
         PointF origin, oldOrigin;
         Point mouse, start, down, end, barShift;
-        int handle, weight = 1, shape = 0, style = 0, diameter = 1;
+        int handle, shape = 0, style = 0, diameter = 1;
         float dpi = 1, scale = 1;
         Mode mode;
         Drag drag;
@@ -36,7 +37,6 @@ namespace DefuSnap
             Color.FromArgb(0,184,111), Color.FromArgb(25,128,246), Color.FromArgb(144,83,230),
             Color.FromArgb(28,35,47), Color.White
         };
-        static readonly int[] widths = { 2, 4, 6, 10 };
         static readonly int[] brushes = { 16, 32, 58 };
         static readonly Color accent = Color.FromArgb(11,169,130), dark = Color.FromArgb(31,46,61),
             sea = Color.FromArgb(0,130,100), dim = Color.FromArgb(105,119,135),
@@ -49,18 +49,20 @@ namespace DefuSnap
         public EditorForm(Bitmap image, Rectangle screenBounds, bool isLong)
         {
             source = image; area = screenBounds; panoramic = isLong;
+            firstFrame=new PreviewTrace(this,isLong?"图片编辑预览":"截图预览");
             whole = new Rectangle(Point.Empty, source.Size);
             Text = "德芙截图工具" + (isLong ? " · 长图编辑" : "");
             SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint |
                      ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false; KeyPreview = true; StartPosition = FormStartPosition.Manual;
-            FormBorderStyle = FormBorderStyle.None; TopMost = true;
+            FormBorderStyle = FormBorderStyle.None; TopMost = isLong;
             Bounds = area;
             mouse = new Point(Cursor.Position.X - area.X, Cursor.Position.Y - area.Y);
             PickMonitor(mouse);
             textLook=new TextLook { Family="Microsoft YaHei UI", Pixels=Bound(U(20),18,64),
                                     Color=ink, Fill=Color.Transparent };
+            LoadDrawingStyle();
             canvas = new Rectangle(Point.Empty, area.Size);
             if (panoramic)
             {
@@ -69,19 +71,24 @@ namespace DefuSnap
                 Fit();
             }
             tipTimer.Tick += delegate { tipTimer.Stop(); tip = hovered; Invalidate(); };
+            statusTimer.Tick+=delegate{statusTimer.Stop();if(!fastBusy)status=null;Invalidate();};
             LayoutTools();
         }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            SetWindowPos(Handle, new IntPtr(-1), area.X, area.Y, area.Width, area.Height, 0x40);
-            Activate(); Focus(); RefreshHover();
+            firstFrame.Expect();Invalidate();
+            SetWindowPos(Handle, new IntPtr(-1), area.X, area.Y, area.Width, area.Height, protecting ? 0x50u : 0x40u);
+            if(protecting)StartCaptureKeys();else {Activate();Focus();}
+            RefreshHover();
         }
         protected override void Dispose(bool managed)
         {
             if (managed && !disposing)
             {
                 disposing = true;
+                StopCaptureKeys();statusTimer.Dispose();
+                if(fastToken!=null)fastToken.Cancel();
                 tipTimer.Dispose();
                 ResetPreview();
                 Clear(undo); Clear(redo);
@@ -104,7 +111,7 @@ namespace DefuSnap
                 uint dx, dy;
                 if (GetDpiForMonitor(MonitorFromPoint(screen,2), 0, out dx, out dy) == 0) dpi = dx / 96f;
             } catch (Exception) { dpi = 1; }
-            dpi = Math.Max(.51f, Math.Min(dpi, monitor.Width / 883f));
+            dpi = Math.Max(.51f, Math.Min(dpi, monitor.Width / 1010f));
         }
         static int Bound(int x, int min, int max) { return Math.Max(min, Math.Min(max, x)); }
         int U(float x) { return (int)Math.Round(x * dpi); }
@@ -200,35 +207,39 @@ namespace DefuSnap
                 if (mode==Mode.Select) c = Cursors.SizeAll;
                 if (mode==Mode.Text) c = Cursors.IBeam;
             }
-            Cursor = c;
+            if((selection.IsEmpty||ratios)&&drag==Drag.None&&RatioBox().Contains(mouse))c=Cursors.Hand;
+            Cursor = PickingColor ? Cursors.Cross : c;
         }
         protected override void OnMouseMove(MouseEventArgs e)
         {
             mouse = e.Location;
             if (drag != Drag.None) UpdateDrag();
             else if (selection.IsEmpty) {
-                if (!monitor.Contains(mouse)) PickMonitor(mouse);
-                Invalidate();
+                if (!monitor.Contains(mouse))PickMonitor(mouse);
+                UpdateTarget(false);Invalidate();
             }
-            else if (mode==Mode.Mask && shape==2) Invalidate();
+            else if (ratios || (mode==Mode.Mask && shape==2) || ExtraHover) Invalidate();
             RefreshHover();
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             mouse = e.Location;
+            if(fastBusy){if(e.Button==MouseButtons.Right)CancelFast();return;}
+            if(RatioPointer(e))return;
+            if (ExtraPointerDown(e)) return;
             if (e.Button==MouseButtons.Right) { Back(); return; }
             if (drag != Drag.None) return;
             if (input != null) { EndText(true); return; }
             ButtonItem b = FindButton(mouse);
             if (e.Button != MouseButtons.Left && !(e.Button==MouseButtons.Middle && panoramic)) return;
-            Focus();
+            if(!protecting)Focus();
             down = mouse; start = end = Clamp(Local(mouse),whole); before = selection;
             handle = Hit(mouse); oldOrigin = origin;
             if (b != null) {
                 if (b.Off) return;
                 if (b.Key=="grip") {
                     manualBar=true; drag=Drag.Panel; barShift=new Point(mouse.X-bar.X,mouse.Y-bar.Y);
-                } else { InvokeTool(b.Key); return; }
+                } else { PrepareAction(b.Key); InvokeTool(b.Key); return; }
             }
             else if (OverTool(mouse)) return;
             else if (panoramic && (e.Button==MouseButtons.Middle || space)) drag=Drag.Pan;
@@ -249,12 +260,14 @@ namespace DefuSnap
             else if (mode==Mode.Select) drag=Drag.Move;
             else if (mode==Mode.Crop) drag=Drag.Crop;
             else if (mode==Mode.Text) { StartText(); return; }
-            else { drag=Drag.Mark; points.Clear(); points.Add(start); }
-            Capture=true;
+            else if (ExtraMarkDown(e)) return;
+            else { active=-1; drag=Drag.Mark; points.Clear(); points.Add(start); }
+            if(relay==null||!relay.Routing)Capture=true;
             RefreshHover(); Invalidate();
         }
         void UpdateDrag()
         {
+            if (drag==Drag.Slider) { UpdateSlider(); return; }
             if (IsDecalDrag) { AdjustDecal(); Invalidate(); return; }
             if (drag==Drag.Panel) {
                 bar.Location = new Point(mouse.X-barShift.X,mouse.Y-barShift.Y);
@@ -266,7 +279,7 @@ namespace DefuSnap
             }
             end = Clamp(Local(mouse), drag==Drag.Mark || drag==Drag.Crop ? selection : whole);
             bool shift = (ModifierKeys & Keys.Shift)!=0;
-            if (shift && (drag==Drag.New || drag==Drag.Crop || (drag==Drag.Mark && (mode==Mode.Box || mode==Mode.Oval || mode==Mode.Mask && shape!=2)))) {
+            if (shift && (drag==Drag.New || drag==Drag.Crop || (drag==Drag.Mark && (mode==Mode.Box || mode==Mode.Oval || mode==Mode.Lens || (mode==Mode.Eraser && eraseType==3) || mode==Mode.Mask && shape!=2)))) {
                 int side = Math.Min(Math.Abs(end.X-start.X),Math.Abs(end.Y-start.Y));
                 end = new Point(start.X+Math.Sign(end.X-start.X)*side,start.Y+Math.Sign(end.Y-start.Y)*side);
             }
@@ -285,6 +298,7 @@ namespace DefuSnap
             else if (drag==Drag.Resize)
                 selection=Rect(new Point((handle&1)!=0?end.X:before.Left,(handle&4)!=0?end.Y:before.Top),
                                new Point((handle&2)!=0?end.X:before.Right,(handle&8)!=0?end.Y:before.Bottom));
+            EnforceRatio();
             Invalidate();
         }
         protected override void OnMouseUp(MouseEventArgs e)
@@ -292,17 +306,23 @@ namespace DefuSnap
             if (drag==Drag.None) return;
             mouse=e.Location; UpdateDrag();
             if (IsDecalDrag) CommitDecal();
-            Drag old=drag; drag=Drag.None; Capture=false;
+            Drag old=drag; drag=Drag.None; if(Capture)Capture=false;
+            if(old!=Drag.Panel && old!=Drag.Pan)AppLog.Write("编辑 "+old+" · "+mode);
             if (old==Drag.Mark) ApplyMark();
+            else if (old==Drag.Slider) FinishSlider(true);
             else if (old==Drag.Crop)
             {
                 Rectangle r = Rect(start,end);
                 if (r.Width>=2 && r.Height>=2) {
-                    RememberSelection(); selection=r; mode=Mode.Select;
+                    RememberSelection(); selection=r; ratio=0;mode=Mode.Select;
                     if (panoramic) Fit();
                 }
             }
             else if (old==Drag.New || old==Drag.Resize || old==Drag.Move) {
+                if(old==Drag.New && before.IsEmpty && Math.Abs(mouse.X-down.X)<Math.Max(3,U(3)) && Math.Abs(mouse.Y-down.Y)<Math.Max(3,U(3))
+                    && downTarget.Contains(down)){
+                    selection=InsideRatio(downTarget,ratio);AppLog.Write("单击锁定识别区域");
+                }
                 if (selection.Width<2 || selection.Height<2) selection=before;
                 if (!before.IsEmpty && selection!=before) { Rectangle r=selection; selection=before; RememberSelection(); selection=r; }
                 if (!manualBar) PickMonitor(mouse);
@@ -316,11 +336,12 @@ namespace DefuSnap
         }
         void CancelDrag()
         {
+            if (drag==Drag.Slider) FinishSlider(false);
             if (IsDecalDrag) {
                 decals[active]=decalStart;
                 if (decalStart.IsText) textLook=decalStart.Look;
             }
-            drag=Drag.None; Capture=false; selection=before; origin=oldOrigin;
+            drag=Drag.None; if(Capture)Capture=false; selection=before; origin=oldOrigin;
             LayoutTools(); RefreshHover(); Invalidate();
         }
         protected override void OnMouseDoubleClick(MouseEventArgs e)
@@ -340,6 +361,10 @@ namespace DefuSnap
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
+            if(fastBusy){if(keyData==Keys.Escape)CancelFast();return true;}
+            if(ratios && keyData==Keys.Escape){ratios=false;Invalidate();return true;}
+            if(CycleTarget(keyData))return true;
+            if(input==null && drag==Drag.None && ExtraShortcut(keyData))return true;
             if (input!=null && input.Composing) return base.ProcessCmdKey(ref msg,keyData);
             if (keyData==Keys.Escape) { Back(); return true; }
             if (input!=null)
@@ -351,7 +376,7 @@ namespace DefuSnap
             if (drag!=Drag.None) return true;
             if (keyData==(Keys.Control|Keys.A)) {
                 if (!selection.IsEmpty && selection!=whole) RememberSelection();
-                selection=whole;
+                ratio=0;ratios=false;selection=whole;
                 if (panoramic) Fit();
                 Choose(Mode.Select); return true;
             }
@@ -387,29 +412,34 @@ namespace DefuSnap
         void BeginLong(int axis)
         {
             if (selection.Width<64 || selection.Height<64) { MessageBox.Show(this,"请把选区扩大到至少 64 × 64 像素。","长截图"); return; }
-            if ((decals.Count>0 || undo.Exists(delegate(Change c){ return c.Pixels!=null; })) &&
+            if (decals.Count>0 &&
                 MessageBox.Show(this,"长截图将重新采集屏幕，当前标记会丢失。继续吗？", "开始长截图", MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) return;
             Rectangle r=selection; r.Offset(area.Location);
-            Hide();
+            StopCaptureKeys();Hide();
             try { if (LongRequested!=null) LongRequested(r,axis); }
             finally { Close(); }
         }
         void Finish(bool save,bool pin=false)
         {
             if (selection.IsEmpty || consumed) return;
+            AppLog.Checkpoint("开始合成选区 "+selection.Width+"×"+selection.Height+" · 标注数 "+decals.Count);
+            CommitPolyline();
             Bitmap result=null;
             try
             {
+                var timing=System.Diagnostics.Stopwatch.StartNew();
                 result=FlattenSelection();
+                AppLog.Stage("截图","选区合成完成",timing.ElapsedMilliseconds,result.Width,result.Height);
                 if (save && !Exporter.SaveAs(this,result,Lossless)) { result.Dispose(); return; }
             }
             catch (Exception ex)
             {
+                AppLog.Fault("选区合成或导出",ex);
                 if (result!=null) result.Dispose();
                 MessageBox.Show(this,"导出失败，请尝试缩小选区或更换保存位置。\n"+ex.Message,"德芙截图工具");
                 return;
             }
-            consumed=true; Hide();
+            consumed=true; StopCaptureKeys();Hide();
             try {
                 if(pin && PinEnabled && PinRequested!=null)PinRequested(result);
                 else if (Confirmed!=null) Confirmed(result);

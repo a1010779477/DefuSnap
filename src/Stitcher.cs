@@ -11,10 +11,73 @@ namespace DefuSnap
     // reference after an uncertain match: the user can always scroll back.
     internal sealed class Stitcher : IDisposable
     {
-        const int Side = 128, SideLimit = 60000, AreaLimit = 64000000;
+        // Scroll coordinates and registration stay at native resolution.
+        // Only the final bitmap must fit in the editor / image import budget.
+        // 240000 px occupies at most 1876 columns, below TileKey's stride.
+        const int Side=128, OutputSide=60000, OutputPixels=64000000;
+        const int CanvasSide=240000;
+        static readonly int CanvasPixels=Environment.Is64BitProcess?256000000:96000000;
+        internal bool AtLimit {get;private set;}
+        internal Size RequestedSize {get;private set;}
+        internal static bool FitsCanvas(Size size){
+            return size.Width>0 && size.Height>0 && size.Width<=CanvasSide && size.Height<=CanvasSide &&
+                   (long)size.Width*size.Height<=CanvasPixels;
+        }
+        internal static Size OutputSize(Size source,int pixelLimit=OutputPixels){
+            double scale=Math.Min(1,Math.Min(OutputSide/(double)Math.Max(source.Width,source.Height),
+                                             Math.Sqrt((double)pixelLimit/source.Width/source.Height)));
+            return new Size(Math.Max(1,(int)Math.Floor(source.Width*scale)),
+                            Math.Max(1,(int)Math.Floor(source.Height*scale)));
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct MemoryStatus {
+            public uint length,load;
+            public ulong ram,available,commit,availableCommit,address,availableAddress,extended;
+        }
+        [DllImport("kernel32.dll")]static extern bool GlobalMemoryStatusEx(ref MemoryStatus state);
+        static bool Room(long bytes){
+            var state=new MemoryStatus{length=(uint)Marshal.SizeOf(typeof(MemoryStatus))};
+            if(!GlobalMemoryStatusEx(ref state))return false;
+            return (ulong)bytes<=Math.Min(state.available,Math.Min(state.availableCommit,state.availableAddress));
+        }
+        // Allocate new tiles before changing geometry. A failed reservation
+        // leaves the last accepted frame and every painted pixel intact.
+        bool Reserve(Rectangle view,Size total,bool first){
+            var fresh=new List<int>();
+            for(int y=view.Top>>7;y<=((view.Bottom-1)>>7);y++)
+            for(int x=view.Left>>7;x<=((view.Right-1)>>7);x++){
+                int id=TileKey(x*Side,y*Side);
+                if(!tiles.ContainsKey(id))fresh.Add(id);
+            }
+            if(fresh.Count==0)return true;
+            var output=OutputSize(total);
+            long bytes=fresh.Count*(Side*Side*6L+256)+4L*output.Width*output.Height;
+            // Two reference arrays during startup, plus a new screen frame,
+            // rendering space, transient registration data and system headroom.
+            bytes+=(first?12L:4L)*w*h+256L*1024*1024;
+            if(!Room(bytes))return false;
+            try{
+                foreach(int id in fresh)tiles.Add(id,new Tile());
+                return true;
+            }catch(OutOfMemoryException){
+                foreach(int id in fresh)tiles.Remove(id);
+                return false;
+            }
+        }
         readonly int w, h, axis;
         int[] before, after, samples, votes, matches;
         int sampleCount;
+        bool rejected;
+        Point? rejectedOffset;
+        Point rejectedNative;
+        public Point NativeHint {get;set;}
+        int rejectedDirection;
+        bool rejectedLock;
+        readonly Dictionary<int,int> uniqueLines=new Dictionary<int,int>();
+        readonly Dictionary<int,int> currentLines=new Dictionary<int,int>();
+        readonly int[] prefixes;
+        readonly Dictionary<int,int> uniqueVotes=new Dictionary<int,int>();
         int x0,y0,x1,y1;
         readonly List<Rectangle> gaps = new List<Rectangle>();
         readonly Dictionary<int,Tile> tiles = new Dictionary<int,Tile>();
@@ -50,26 +113,24 @@ namespace DefuSnap
                 return p;
             }
         }
-        static bool Valid(Rectangle r)
-        {
-            return r.Width <= SideLimit && r.Height <= SideLimit && (long)r.Width*r.Height <= AreaLimit;
-        }
         public Stitcher(Bitmap first, int axis)
         {
             this.axis = axis; w = first.Width; h = first.Height;
             DirectionHint=-1;
             Bounds = new Rectangle(0,0,w,h);
-            if (w < 32 || h < 32 || !Valid(Bounds))
-                throw new ArgumentException("选区过小或过大，请重新框选。");
+            if(w<32 || h<32 || w>OutputSide || h>OutputSide || (long)w*h>OutputPixels)
+                throw new ArgumentException("首帧应至少 32 × 32，总计不超过 6400 万像素，请重新框选。");
+            if(!Reserve(Bounds,Size,true))throw new OutOfMemoryException("可用内存不足，请缩小选区后重试。");
             before = new int[w*h]; after = new int[w*h];
             samples = new int[240000];
             votes = new int[2*Math.Max(w,h) + 1]; matches = new int[Math.Max(w,h)];
+            prefixes=new int[matches.Length];
             Read(first, before);
             Paint(before,Point.Empty);
             Coverage = 1;
             Status = "请缓慢滚动，保留重叠区域";
         }
-        void Read(Bitmap b, int[] buffer)
+        unsafe bool Read(Bitmap b, int[] buffer,bool compare=false)
         {
             if (b.Width != w || b.Height != h) throw new ArgumentException("截图尺寸发生变化");
             PixelFormat f = b.PixelFormat == PixelFormat.Format32bppRgb ?
@@ -77,10 +138,21 @@ namespace DefuSnap
             BitmapData data = b.LockBits(new Rectangle(0,0,w,h), ImageLockMode.ReadOnly, f);
             try
             {
+                if(compare && data.Stride==w*4) {
+                    // A stationary rejected frame must not keep running landmark
+                    // search while the user considers the preview. Check all bits.
+                    fixed(int* old=buffer) {
+                        int* src=(int*)data.Scan0;
+                        int n=w*h,j=0;
+                        for(;j+1<n;j+=2)if(*(long*)(old+j)!=*(long*)(src+j))break;
+                        if(j>=n || j==n-1 && old[j]==src[j])return false;
+                    }
+                }
                 if (data.Stride == w*4) Marshal.Copy(data.Scan0, buffer, 0, w*h);
                 else for(int y=0;y<h;y++) Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),buffer,y*w,w);
             }
             finally { b.UnlockBits(data); }
+            return true;
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -699,18 +771,139 @@ namespace DefuSnap
             return true;
         }
 
+        // Densely sample the narrow strip often containing row/column
+        // numbers. The general matcher ignores margins to suppress borders,
+        // which can leave a repetitive grid with no unique anchors at all.
+        static int LineHash(int[] pixels,int start,int step,int count){
+            int key=29;
+            for(int i=0,p=start;i<count;i++,p+=step)
+                key=unchecked((key*16777619)^(pixels[p]&0xffffff));
+            return key;
+        }
+        // A periodic list may contain unique-looking boundary fragments.
+        // A second exact overlap is a reason to defer to full-frame matching.
+        bool Alternative(int[] a,int[] b,int n,int expected){
+            prefixes[0]=0;
+            for(int i=1,k=0;i<n;i++){
+                while(k>0 && b[k]!=b[i])k=prefixes[k-1];
+                if(b[k]==b[i])k++;
+                prefixes[i]=k;
+            }
+            int matched=0;
+            for(int i=0;i<n;i++){
+                while(matched>0 && b[matched]!=a[i])matched=prefixes[matched-1];
+                if(b[matched]==a[i])matched++;
+            }
+            while(matched*4>=n){
+                if(n-matched!=expected && matched!=n)return true;
+                matched=prefixes[matched-1];
+            }
+            return false;
+        }
+        bool EdgeMotion(bool vertical,bool trailing,out Point delta){
+            delta=Point.Empty;
+            int length=vertical?h:w, across=vertical?w:h;
+            int width=Math.Min(68,across/3), step=vertical?1:w, stride=vertical?w:1;
+            int origin=step*(trailing?across-width:0);
+            if(length<64 || width<16)return false;
+            uniqueLines.Clear();currentLines.Clear();
+            int changed=0;
+            int run=Math.Max(5,Math.Min(32,length/8));
+            // Use a band of consecutive scan lines. A glyph can be unique
+            // even if each individual row of its bitmap repeats elsewhere.
+            int ha=0,hb=0,power=1;
+            for(int j=0;j<run;j++)power=unchecked(power*31);
+            for(int i=0,p=origin;i<length;i++,p+=stride){
+                int a=LineHash(before,p,step,width),b=LineHash(after,p,step,width);
+                if(a!=b)changed++;
+                ha=unchecked(ha*31+a);hb=unchecked(hb*31+b);
+                if(i>=run){ha=unchecked(ha-matches[i-run]*power);hb=unchecked(hb-votes[i-run]*power);}
+                matches[i]=a;votes[i]=b;
+                if(i<run-1)continue;
+                uniqueLines[ha]=uniqueLines.ContainsKey(ha)?-1:i;
+                currentLines[hb]=currentLines.ContainsKey(hb)?-1:i;
+            }
+            if(changed<5 || uniqueLines.Count<6)return false;
+            uniqueVotes.Clear();
+            int best=0,runner=0,move=0;
+            foreach(var line in currentLines){
+                int k,i=line.Value;
+                if(i<0 || !uniqueLines.TryGetValue(line.Key,out k) || k<0 || k==i)continue;
+                int d=k-i;
+                if(Math.Abs(d)*4>length*3)continue;
+                int n;uniqueVotes.TryGetValue(d,out n);uniqueVotes[d]=++n;
+                if(n>best){
+                    if(d!=move)runner=best;
+                    best=n;move=d;
+                }else if(d!=move && n>runner)runner=n;
+            }
+            if(best<5 || runner*2>=best || Alternative(matches,votes,length,move) || Alternative(votes,matches,length,-move))return false;
+            int begin=Math.Max(0,-move),end=Math.Min(length,length-move);
+            int first=end,last=begin,count=0;
+            // Require distributed exact agreement well beyond a tooltip.
+            for(int i=begin;i<end;i++){
+                int p=origin+i*stride,q=p+move*stride;
+                bool motion=false;
+                for(int j=0;j<width;j++,p+=step,q+=step){
+                    if(((before[q]^after[p])&0xffffff)!=0)return false;
+                    if(Dist(before[p],after[p])>=28)motion=true;
+                }
+                if(motion){count++;first=Math.Min(i,first);last=i;}
+            }
+            if(count<5 || last-first<Math.Max(12,(end-begin)/4))return false;
+            // Labels alone cannot justify joining unrelated content.
+            int shift=move*stride,skip=Math.Max(1,sampleCount/3000);
+            for(int j=0;j<sampleCount;j+=skip){
+                int p=samples[j],i=vertical?p/w:p%w;
+                if(i>=begin && i<end && Dist(before[p+shift],after[p])>14)return false;
+                if(i-move>=begin && i-move<end && Dist(before[p],after[p-shift])>14)return false;
+            }
+            delta=vertical?new Point(0,move):new Point(move,0);
+            return true;
+        }
+        bool EdgeMotion(out Point delta){
+            delta=Point.Empty;
+            if(ExpectedOffset.HasValue)return false;
+            bool vertical=axis==0 || (axis==2 && DirectionHint!=1 && DirectionHint!=3);
+            if(EdgeMotion(vertical,false,out delta) || EdgeMotion(vertical,true,out delta))return true;
+            return axis==2 && (EdgeMotion(!vertical,false,out delta) || EdgeMotion(!vertical,true,out delta));
+        }
         public bool Add(Bitmap frame)
         {
-            Read(frame, after);
-            if(!Prepare())
+            bool repeat=rejected && rejectedDirection==DirectionHint && rejectedOffset==ExpectedOffset && rejectedLock==LockBounds && rejectedNative==NativeHint;
+            if(!Read(frame,after,repeat))return false;
+            rejected=AtLimit=false;
+            bool prepared=Prepare();
+            rejectedNative=NativeHint;
+            if(!ExpectedOffset.HasValue && !NativeHint.IsEmpty){
+                if(AddNative(NativeHint))return true;
+                if(AtLimit)return false;
+                // A known displacement with no valid overlap must not collapse
+                // to a smaller visually identical repetition.
+                if(Math.Abs((long)NativeHint.X)*4>w*3L || Math.Abs((long)NativeHint.Y)*4>h*3L){
+                    Unchanged=false;Status="滚动跨度过大，请回滚一点";return false;
+                }
+            }
+            Point guide;
+            if(NativeHint.IsEmpty && EdgeMotion(out guide) && AlignedWithHint(guide))
             {
+                // Exact movement can exist even if only the row index changes.
+                overlay=null;
+                x0=y0=0;x1=w;y1=h;
+                return Commit(guide,0,0);
+            }
+            if(!prepared)
+            {
+                rejected=true;rejectedOffset=ExpectedOffset;rejectedDirection=DirectionHint;rejectedLock=LockBounds;
                 Status=Unchanged ? "画面未变化" : "细节不足，请回滚一点";
                 return false;
             }
             Point delta;
             bool ambiguous;
-            if (!Find(out delta,out ambiguous) && !Relocate(out delta))
+            ambiguous=false;
+            if (NativeHint.IsEmpty ? (!Find(out delta,out ambiguous) && !Relocate(out delta)) : !NearExpected(NativeHint,out delta))
             {
+                rejected=true; rejectedDirection=DirectionHint; rejectedOffset=ExpectedOffset; rejectedLock=LockBounds;
                 Status=ambiguous ? "图案重复，请回滚一点" : "未对齐，请回滚并慢移";
                 return false;
             }
@@ -723,8 +916,30 @@ namespace DefuSnap
             }
             return Commit(delta,shiftX,shiftY);
         }
+        // A natively reported scroll distance may resolve a perfectly
+        // repeated list. It never bypasses an independent overlap check.
+        // Called only after Add has loaded this candidate into 'after'.
+        bool AddNative(Point d){
+            if(d.IsEmpty || (axis==0 && d.X!=0) || (axis==1 && d.Y!=0) ||
+               Math.Abs((long)d.X)*4>w*3L || Math.Abs((long)d.Y)*4>h*3L)return false;
+            int l=Math.Max(0,-d.X),r=w-Math.Max(0,d.X);
+            int t=Math.Max(0,-d.Y),b=h-Math.Max(0,d.Y);
+            int n=0,bad=0,details=0,stride=w*d.Y+d.X;
+            int step=Math.Max(1,(int)Math.Sqrt((r-l)*(b-t)/50000.0));
+            for(int y=t+1;y<b-1;y+=step){
+                for(int x=l+1+((y/step*17)%step);x<r-1;x+=step){
+                    int p=y*w+x;
+                    if(Dist(after[p],before[p+stride])>28)bad++;
+                    else if(Dist(after[p],after[p+1])>40 || Dist(after[p],after[p+w])>40)details++;
+                    n++;
+                }
+            }
+            if(n<350 || details<20 || bad>Math.Max(2,details/90))return false;
+            return Commit(d,0,0);
+        }
         public bool AddAt(Bitmap frame,Point offset)
         {
+            AtLimit=false;
             if(Math.Abs((long)offset.X)>w || Math.Abs((long)offset.Y)>h)
             {
                 Unchanged=false; Status="位移超出视口，请回滚一点";
@@ -737,21 +952,26 @@ namespace DefuSnap
         int driftX,driftY;
         bool Commit(Point delta,int shiftX,int shiftY)
         {
+            rejected=false;
             Unchanged=delta.IsEmpty;
             if(Unchanged){Status="画面未变化";return false;}
             Point next=new Point(Position.X+delta.X,Position.Y+delta.Y);
             Rectangle view = new Rectangle(next.X,next.Y,w,h);
             Rectangle combined = LockBounds ? Bounds : Rectangle.Union(Bounds,view);
-            if (!Valid(combined))
-            {
-                Status="已达尺寸上限，请结束截图";
+            bool alreadyCovered=combined==Bounds && !HasHoles;
+            bool fits=FitsCanvas(combined.Size);
+            var visible=Rectangle.Intersect(view,combined);
+            if(!fits || (!alreadyCovered && !visible.IsEmpty && !Reserve(visible,combined.Size,false))){
+                AtLimit=true;
+                RequestedSize=combined.Size;
+                Status=!fits?"已达长图上限，可完成已截部分":"内存余量不足，可完成已截部分";
                 return false;
             }
-            bool alreadyCovered=combined==Bounds && !HasHoles;
             Cover(combined,view);
             Position=next;
             driftX+=shiftX;driftY+=shiftY;
             if(!alreadyCovered) {Paint(after,delta);landmarkIndex=null;}
+            overlay=null;
             int[] buffer=before; before=after; after=buffer;
             Status=HasHoles ? "已对齐，请继续补齐空白" : "已对齐";
             return true;
@@ -801,8 +1021,7 @@ namespace DefuSnap
                 {
                     int sx=Position.X+x, offset=sx&(Side-1);
                     int id=TileKey(sx,sy);
-                    Tile tile;
-                    if(!tiles.TryGetValue(id,out tile)) tiles[id]=tile=new Tile();
+                    Tile tile=tiles[id];
                     int limit = Math.Min(maxX,x+Side-offset);
                     int[] color=tile.color;
                     ushort[] weight=tile.weight;
@@ -827,42 +1046,85 @@ namespace DefuSnap
                 }
             }
         }
-        public Bitmap Render()
-        {
-            Bitmap result=new Bitmap(Bounds.Width,Bounds.Height,PixelFormat.Format32bppArgb);
-            try
-            {
-                BitmapData data=result.LockBits(new Rectangle(Point.Empty,Size),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
-                try
-                {
-                    int[] line=new int[Bounds.Width];
-                    for(int y=Bounds.Top;y<Bounds.Bottom;y++)
-                    {
-                        int row=(y&(Side-1))*Side;
-                        for(int x=Bounds.Left;x<Bounds.Right;)
-                        {
-                            int offset=x&(Side-1);
-                            int length=Math.Min(Bounds.Right-x,Side-offset);
-                            Tile t;
-                            if(!tiles.TryGetValue(TileKey(x,y),out t))
-                            {
-                                for(int i=0;i<length;i++) line[x-Bounds.Left+i]=-1;
-                            }
-                            else
-                            {
-                                Array.Copy(t.color,row+offset,line,x-Bounds.Left,length);
-                                if(HasHoles) for(int i=0;i<length;i++)
-                                    if(line[x-Bounds.Left+i]==0) line[x-Bounds.Left+i]=-1;
-                            }
-                            x+=length;
-                        }
-                        Marshal.Copy(line,0,IntPtr.Add(data.Scan0,(y-Bounds.Top)*data.Stride),line.Length);
-                    }
+        // Assemble a single row. Missing regions remain white if the user
+        // deliberately completes an unfinished two-dimensional capture.
+        void ReadRow(int y,int[] line){
+            int row=(y&(Side-1))*Side;
+            for(int x=Bounds.Left;x<Bounds.Right;){
+                int offset=x&(Side-1),length=Math.Min(Bounds.Right-x,Side-offset),at=x-Bounds.Left;
+                Tile t;
+                if(!tiles.TryGetValue(TileKey(x,y),out t)){
+                    for(int i=0;i<length;i++)line[at+i]=-1;
+                }else{
+                    Array.Copy(t.color,row+offset,line,at,length);
+                    if(HasHoles)for(int i=0;i<length;i++)if(line[at+i]==0)line[at+i]=-1;
                 }
-                finally { result.UnlockBits(data); }
-                return result;
+                x+=length;
             }
-            catch { result.Dispose(); throw; }
+        }
+        // Separable area resampling. Use integer overlap lengths instead of
+        // sampling one pixel per block, which loses fine text and grid lines.
+        // At most one input line and a handful of output-width buffers are live.
+        static void ShrinkRow(int[] src,int[] dst){
+            int w=src.Length,ow=dst.Length;
+            int from=0,left=ow;
+            for(int x=0;x<ow;x++){
+                int r=w/2,g=r,b=r,need=w;
+                do{
+                    int n=Math.Min(left,need),c=src[from];
+                    r+=((c>>16)&255)*n;g+=((c>>8)&255)*n;b+=(c&255)*n;
+                    left-=n;need-=n;
+                    if(left==0){left=ow;from++;}
+                }while(need>0);
+                dst[x]=((r/w)<<16)|((g/w)<<8)|(b/w);
+            }
+        }
+        void RenderScaled(BitmapData data,Size output){
+            int oh=output.Height,ow=output.Width,height=Bounds.Height;
+            var input=new int[Bounds.Width];
+            var row=new int[ow];var line=new int[ow];
+            var r=new int[ow];var g=new int[ow];var b=new int[ow];
+            int y=0,need=height;
+            for(int sy=Bounds.Top;sy<Bounds.Bottom;sy++){
+                ReadRow(sy,input);
+                ShrinkRow(input,row);
+                int left=oh;
+                do{
+                    int n=Math.Min(left,need);
+                    for(int x=0;x<ow;x++){
+                        int c=row[x];
+                        r[x]+=((c>>16)&255)*n;g[x]+=((c>>8)&255)*n;b[x]+=(c&255)*n;
+                    }
+                    left-=n;need-=n;
+                    if(need==0){
+                        for(int x=0;x<ow;x++){
+                            line[x]=unchecked((int)0xff000000)|(((r[x]+height/2)/height)<<16)|
+                                    (((g[x]+height/2)/height)<<8)|((b[x]+height/2)/height);
+                            r[x]=g[x]=b[x]=0;
+                        }
+                        Marshal.Copy(line,0,IntPtr.Add(data.Scan0,y*data.Stride),ow);
+                        y++;need=height;
+                    }
+                }while(left>0);
+            }
+        }
+        public Bitmap Render(int pixelLimit=OutputPixels)
+        {
+            Size output=OutputSize(Size,pixelLimit);
+            var result=new Bitmap(output.Width,output.Height,PixelFormat.Format32bppArgb);
+            try{
+                BitmapData data=result.LockBits(new Rectangle(Point.Empty,output),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);
+                try{
+                    if(output==Size){
+                        int[] line=new int[Bounds.Width];
+                        for(int y=Bounds.Top;y<Bounds.Bottom;y++){
+                            ReadRow(y,line);
+                            Marshal.Copy(line,0,IntPtr.Add(data.Scan0,(y-Bounds.Top)*data.Stride),line.Length);
+                        }
+                    }else RenderScaled(data,output);
+                }finally{result.UnlockBits(data);}
+                return result;
+            }catch{result.Dispose();throw;}
         }
         public Bitmap Preview(int maxW,int maxH)
         {

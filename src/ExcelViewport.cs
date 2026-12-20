@@ -130,6 +130,31 @@ namespace DefuSnap
                 return view.Valid;
             }catch{return false;}
         }
+        // With frozen panes some Excel builds keep reporting a fixed screen
+        // origin. Derive displacement from row and column geometry instead.
+        // No values, labels or formulas are read.
+        int AxisDistance(bool side,int oldIndex,int index){
+            dynamic rows=null, a=null,b=null;
+            try{
+                dynamic ws=sheet;
+                rows=side?ws.Columns:ws.Rows;
+                a=rows[oldIndex]; b=rows[index];
+                double start=Convert.ToDouble(side?a.Left:a.Top);
+                double end=Convert.ToDouble(side?b.Left:b.Top);
+                double scale=side
+                    ?((double)window.PointsToScreenPixelsX(720)-(double)window.PointsToScreenPixelsX(0))/720.0
+                    :((double)window.PointsToScreenPixelsY(720)-(double)window.PointsToScreenPixelsY(0))/720.0;
+                if(scale<=0 || scale>32)return 0;
+                return checked((int)Math.Round((end-start)*scale));
+            }catch{return 0;}
+            finally{Release((object)b);Release((object)a);Release((object)rows);}
+        }
+        public Point Displacement(SheetView from,SheetView to){
+            Point delta=to.Since(from);
+            if(to.Column!=from.Column && delta.X==0)delta.X=AxisDistance(true,from.Column,to.Column);
+            if(to.Row!=from.Row && delta.Y==0)delta.Y=AxisDistance(false,from.Row,to.Row);
+            return delta;
+        }
         public bool Go(SheetView at){
             if(!Visible() || !at.Valid)return false;
             try{

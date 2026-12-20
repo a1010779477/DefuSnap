@@ -101,17 +101,50 @@ namespace DefuSnap
                 return result;
             }catch{result.Dispose();throw;}
         }
+        internal bool AutoText{get;set;}
+        bool fastBusy;
+        System.Threading.CancellationTokenSource fastToken;
+        void CancelFast(){
+            if(fastToken!=null)fastToken.Cancel();
+            fastBusy=false;BadgeNote("已取消识别");
+        }
+        async void CopyRecognition(){
+            if(fastBusy)return;
+            var cancel=fastToken=new System.Threading.CancellationTokenSource();
+            fastBusy=true;BadgeNote("正在本机识别…");
+            try{
+                using(var image=FlattenSelection()){
+                    long started=PreviewTrace.Now;
+                    AppLog.Stage("直接识字","开始识别",-1,image.Width,image.Height);
+                    var value=await System.Threading.Tasks.Task.Run(delegate{return OcrWorker.Recognize(image,cancel.Token);});
+                    if(cancel.IsCancellationRequested||IsDisposed||disposing||fastToken!=cancel)return;
+                    AppLog.Stage("直接识字",string.IsNullOrWhiteSpace(value)?"未识别到文字":"识别成功",PreviewTrace.Now-started,image.Width,image.Height);
+                    if(string.IsNullOrWhiteSpace(value)){BadgeNote("没有识别到文字，剪贴板未更改");return;}
+                    Clipboard.SetDataObject(value,true,8,50);
+                    AppLog.Write("OCR 已复制");
+                    var target=Screen.FromPoint(Cursor.Position).WorkingArea;
+                    consumed=true;StopCaptureKeys();Hide();Close();
+                    CopyNotice.Display(target);
+                }
+            }catch(OperationCanceledException){}
+            catch(Exception ex){
+                if(!IsDisposed&&!disposing&&!cancel.IsCancellationRequested){AppLog.Fault("直接复制识别结果",ex);Program.Error("文字识别或复制失败。"+ex.Message);}
+            }
+            finally{if(fastToken==cancel){fastToken=null;fastBusy=false;}cancel.Dispose();}
+        }
         void RecognizeSelection()
         {
             if(selection.IsEmpty || consumed)return;
             tip=hovered=null;tipTimer.Stop();Invalidate();
+            AppLog.Write(AutoText?"OCR 直接复制":"OCR 逐字选择");
+            if(AutoText){CopyRecognition();return;}
             try{
                 using(var image=FlattenSelection())
                 using(var dialog=new OcrForm(image)){
                     dialog.TopMost=TopMost;
                     dialog.ShowDialog(this);
                 }
-            }catch(Exception ex){Program.Error("无法识别此选区。\r\n"+ex.Message);}
+            }catch(Exception ex){AppLog.Fault("OCR",ex);Program.Error("无法识别此选区。\r\n"+ex.Message);}
             if(!IsDisposed){Activate();RefreshHover();Invalidate();}
         }
     }

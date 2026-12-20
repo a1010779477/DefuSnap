@@ -68,6 +68,11 @@ namespace DefuSnap
                         g.DrawLines(p, new[] { new Point(4,9), new Point(9,9), new Point(9,4) });
                         g.DrawEllipse(p, -4,-4,8,8);
                         break;
+                    case "timer":
+                        g.DrawEllipse(p,-8,-7,16,16);
+                        g.DrawLine(p,-3,-10,3,-10);g.DrawLine(p,0,-10,0,-7);
+                        g.DrawLine(p,0,1,3,-3);g.DrawLine(p,6,-5,8,-7);
+                        break;
                     case "history":
                         g.DrawArc(p, -9,-9,18,18,195,304);
                         g.DrawLines(p, new[] { new Point(-10,-7), new Point(-9,-2), new Point(-4,-3) });
@@ -114,7 +119,11 @@ namespace DefuSnap
         public SnapButton Button(Control host, string text, string symbol, string style, Rectangle bounds, Action clicked)
         {
             var b = new SnapButton(this, text, symbol, style) { Bounds = bounds };
-            b.Click += delegate { clicked(); }; host.Controls.Add(b); return b;
+            // Button factory arguments are fixed UI captions or icons. Never log live input values.
+            b.Click += delegate {
+                if(!(host is LogForm) && text!="运行日志")AppLog.Write("点击 "+(string.IsNullOrEmpty(text)?symbol:text));
+                clicked();
+            }; host.Controls.Add(b); return b;
         }
     }
 

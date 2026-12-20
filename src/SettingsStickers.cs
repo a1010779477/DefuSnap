@@ -49,7 +49,7 @@ namespace DefuSnap
             u.Button(this, "导入贴画", "plus", "primary", u.R(687,20,126,40), ImportDialog);
             previous = u.Button(this, "上一页", "", "normal", u.R(141,494,88,35), delegate { ShowPage(custom,page-1,0); });
             next = u.Button(this, "下一页", "", "normal", u.R(314,494,88,35), delegate { ShowPage(custom,page+1,0); });
-            preview = new SnapPreview(u,true) { Bounds = u.R(552,96,243,194), AccessibleName = "透明底预览" };
+            preview = new SnapPreview(u,true,"贴画预览") { Bounds = u.R(552,96,243,194), AccessibleName = "透明底预览" };
             Controls.Add(preview);
             dropArea=new Panel{ Bounds=u.R(548,375,251,83),Cursor=Cursors.Hand,BackColor=Color.White,AccessibleName="拖入图片或点击导入贴画" };
             dropArea.Paint+=DrawDropArea;
@@ -97,7 +97,7 @@ namespace DefuSnap
                     files.Sort(StringComparer.Ordinal); files.Reverse();
                 }
             }
-            catch (Exception ex) { MessageBox.Show(this,ex.Message,"贴画读取失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            catch (Exception ex) { AppLog.Fault("贴画 · 读取",ex);MessageBox.Show(this,ex.Message,"贴画读取失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             mine.Text = files.Count == 0 ? "我的贴画" : "我的贴画  ·  " + files.Count;
         }
         static int ReadInt(byte[] bytes, int index)
@@ -212,6 +212,7 @@ namespace DefuSnap
             previous.Enabled = page>0; next.Enabled = page+1<Pages;
             FreeThumbs();
             if (original!=null) { original.Dispose(); original=null; }
+            bool failureReported=false;
             for (int i=0; i<Page && i+page*Page<Count; i++)
             {
                 try
@@ -229,7 +230,10 @@ namespace DefuSnap
                         }
                     }
                 }
-                catch { if (thumbs[i]!=null) thumbs[i].Dispose(); thumbs[i]=null; }
+                catch(Exception ex) {
+                    if(!failureReported){AppLog.Fault("贴画缩略图 · 生成",ex);failureReported=true;}
+                    if (thumbs[i]!=null) thumbs[i].Dispose(); thumbs[i]=null;
+                }
             }
             SelectTile(selected);
         }
@@ -237,7 +241,11 @@ namespace DefuSnap
         {
             index=Math.Max(0,Math.Min(Math.Min(Page,Count-page*Page)-1,i));
             if (original!=null) { original.Dispose(); original=null; }
-            if (Count>0) try { original=LoadOne(Selected); } catch { }
+            if (Count>0) try {
+                long start=PreviewTrace.Now;
+                original=LoadOne(Selected);
+                AppLog.Stage("贴画预览","加载成功",PreviewTrace.Now-start,original.Width,original.Height);
+            }catch(Exception ex){AppLog.Fault("贴画预览 · 加载",ex);}
             preview.Set(original,Count==0 ? "导入 PNG 后即可预览" : "贴画无法打开");
             remove.Visible=custom; remove.Enabled=Count>0;
             confirm.Enabled=manage || original!=null;

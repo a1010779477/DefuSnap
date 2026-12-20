@@ -68,6 +68,8 @@ namespace DefuSnap
         {
             public CollageSource Image;
             public float X,Y,Scale=1,Angle;
+            public int BorderWidth;
+            public Color BorderColor=Color.Black;
             public Piece Copy() { return (Piece)MemberwiseClone(); }
         }
 
@@ -75,7 +77,7 @@ namespace DefuSnap
         public int Selected;
         public CollageMode Mode;
         public int Gap;
-        public bool EqualSize;
+        public bool EqualSize=true;
         public bool Trim;
         public bool HighDetail=true;
         public RectangleF Crop;
@@ -132,31 +134,40 @@ namespace DefuSnap
                 if(!Trim)bounds=Paper;
                 foreach(var p in Pieces) {
                     float w=p.Image.Width*p.Scale,h=p.Image.Height*p.Scale;
-                    var block=new CollageBlock(p.Image,p.X,p.Y,w,h,p.Angle);
+                    var block=new CollageBlock(p.Image,p.X,p.Y,w,h,p.Angle,p.BorderWidth*p.Scale,p.BorderColor);
                     layout.Blocks.Add(block);
                     bounds=bounds.IsEmpty ? block.Bounds : RectangleF.Union(bounds,block.Bounds);
                 }
             }
             else {
-                int across=EqualSize?int.MaxValue:0;
+                // Align the outer edges without cropping or painting over a source pixel.
+                // Use the largest framed cross-axis dimension. Only the final output
+                // budget, after cropping, is allowed to scale down the whole sheet.
+                int across=0;
                 foreach(var p in Pieces) {
                     int edge=Horizontal?p.Image.Height:p.Image.Width;
-                    across=EqualSize?Math.Min(across,edge):Math.Max(across,edge);
+                    across=Math.Max(across,edge+2*p.BorderWidth);
                 }
-                int offset=0;
+                double offset=0;
                 foreach(var p in Pieces) {
-                    int length=Horizontal?p.Image.Width:p.Image.Height;
+                    int border=p.BorderWidth;
+                    double length=Horizontal?p.Image.Width:p.Image.Height;
                     int edge=Horizontal?p.Image.Height:p.Image.Width;
                     if(EqualSize) {
-                        length=Math.Max(1,(int)Math.Round((double)length*across/edge));
-                        edge=across;
+                        int inside=across-2*border;
+                        length=Math.Max(1,Math.Round(length*inside/edge));
+                        edge=inside;
                     }
-                    float a=offset+length/2f, b=(across-edge)/2+edge/2f;
-                    layout.Blocks.Add(Horizontal?new CollageBlock(p.Image,a,b,length,edge,0):
-                        new CollageBlock(p.Image,b,a,edge,length,0));
-                    offset+=length+Gap;
+                    // Panoramas and very narrow screenshots can need more than
+                    // Int32.MaxValue logical pixels before output limits are applied.
+                    float a=(float)(offset+border+length/2), b=(across-edge)/2+edge/2f;
+                    layout.Blocks.Add(Horizontal?
+                        new CollageBlock(p.Image,a,b,(float)length,edge,0,border,p.BorderColor):
+                        new CollageBlock(p.Image,b,a,edge,(float)length,0,border,p.BorderColor));
+                    offset+=length+2*border+Gap;
                 }
-                bounds=new RectangleF(0,0,Horizontal?offset-Gap:across,Horizontal?across:offset-Gap);
+                float extent=(float)(offset-Gap);
+                bounds=new RectangleF(0,0,Horizontal?extent:across,Horizontal?across:extent);
             }
             layout.SetBounds(bounds,Crop,HighDetail);
             return layout;
@@ -166,9 +177,14 @@ namespace DefuSnap
     internal sealed class CollageBlock
     {
         public readonly CollageSource Source;
-        public readonly float X,Y,Width,Height,Angle;
+        public readonly float X,Y,Width,Height,Angle,Border;
+        public readonly Color BorderColor;
+        public float OuterWidth { get { return Width+2*Border; } }
+        public float OuterHeight { get { return Height+2*Border; } }
         readonly float cos,sin;
-        public CollageBlock(CollageSource image,float x,float y,float width,float height,float angle) {
+        public CollageBlock(CollageSource image,float x,float y,float width,float height,float angle,
+                            float border=0,Color borderColor=default(Color)) {
+            Border=border; BorderColor=borderColor;
             Source=image; X=x; Y=y; Width=width; Height=height; Angle=angle;
             double radians=angle*Math.PI/180;
             cos=(float)Math.Round(Math.Cos(radians),8);
@@ -176,18 +192,50 @@ namespace DefuSnap
         }
         public RectangleF Bounds {
             get {
-                float w=Math.Abs(cos)*Width+Math.Abs(sin)*Height;
-                float h=Math.Abs(cos)*Height+Math.Abs(sin)*Width;
+                float w=Math.Abs(cos)*OuterWidth+Math.Abs(sin)*OuterHeight;
+                float h=Math.Abs(cos)*OuterHeight+Math.Abs(sin)*OuterWidth;
                 return new RectangleF(X-w/2,Y-h/2,w,h);
             }
         }
         public bool Contains(PointF point) {
             float dx=point.X-X,dy=point.Y-Y;
-            return Math.Abs(dx*cos+dy*sin)<=Width/2 && Math.Abs(dy*cos-dx*sin)<=Height/2;
+            return Math.Abs(dx*cos+dy*sin)<=OuterWidth/2 && Math.Abs(dy*cos-dx*sin)<=OuterHeight/2;
         }
         public PointF Map(float x,float y) { return new PointF(X+x*cos-y*sin, Y+x*sin+y*cos); }
-        public PointF[] Corners() {
-            return new[] {Map(-Width/2,-Height/2),Map(Width/2,-Height/2),Map(Width/2,Height/2),Map(-Width/2,Height/2)};
+        public PointF[] Corners(bool outer=true) {
+            float x=(outer?OuterWidth:Width)/2,y=(outer?OuterHeight:Height)/2;
+            return new[] {Map(-x,-y),Map(x,-y),Map(x,y),Map(-x,y)};
+        }
+
+        // Selection handles, preview and PNG output all use the same transform.
+        public void Draw(Graphics g,Image image,ImageAttributes edges,float scale,float dx,float dy,bool export) {
+            var q=Corners(false);
+            for(int i=0;i<q.Length;i++)q[i]=new PointF(q[i].X*scale+dx,q[i].Y*scale+dy);
+            if(Border>0) {
+                var outer=Corners();
+                for(int i=0;i<outer.Length;i++)outer[i]=new PointF(outer[i].X*scale+dx,outer[i].Y*scale+dy);
+                // A hollow ring leaves transparent pixels transparent over lower layers.
+                using(var ring=new GraphicsPath(FillMode.Alternate))
+                using(var ink=new SolidBrush(BorderColor)) {
+                    ring.AddPolygon(outer);ring.AddPolygon(q);
+                    var old=g.SmoothingMode;
+                    g.SmoothingMode=Angle%90==0 && export?SmoothingMode.None:SmoothingMode.AntiAlias;
+                    g.FillPath(ink,ring);
+                    g.SmoothingMode=old;
+                }
+            }
+            // At native size, preserve exact pixels and ignore the source file's DPI.
+            bool native=export && Math.Abs(Width*scale-image.Width)<.001f &&
+                                  Math.Abs(Height*scale-image.Height)<.001f;
+            if(export)g.InterpolationMode=native && Angle%90==0?
+                InterpolationMode.NearestNeighbor:InterpolationMode.HighQualityBicubic;
+            if(Angle==0 && native) {
+                var dest=new Rectangle((int)Math.Round(q[0].X),(int)Math.Round(q[0].Y),image.Width,image.Height);
+                g.DrawImage(image,dest,0,0,image.Width,image.Height,GraphicsUnit.Pixel,edges);
+            } else {
+                g.DrawImage(image,new []{q[0],q[1],q[3]},new RectangleF(0,0,image.Width,image.Height),
+                            GraphicsUnit.Pixel,edges);
+            }
         }
     }
 
@@ -244,21 +292,7 @@ namespace DefuSnap
                             PictureIO.Orient(image);
                             if(image.Width!=block.Source.Width || image.Height!=block.Source.Height)
                                 throw new IOException("截图尺寸已变化，请重新选择。");
-                            PointF[] q=block.Corners();
-                            for(int i=0;i<q.Length;i++)q[i]=new PointF((q[i].X-Area.X)*Ratio,(q[i].Y-Area.Y)*Ratio);
-                            // Explicit pixel rectangles avoid source-DPI resampling. A quarter
-                            // turn at native scale is an exact permutation, not a blur filter.
-                            bool native=Math.Abs(block.Width*Ratio-image.Width)<.001f &&
-                                        Math.Abs(block.Height*Ratio-image.Height)<.001f;
-                            g.InterpolationMode=native && block.Angle%90==0?
-                                InterpolationMode.NearestNeighbor:InterpolationMode.HighQualityBicubic;
-                            if(block.Angle==0 && native) {
-                                var dest=new Rectangle((int)Math.Round(q[0].X),(int)Math.Round(q[0].Y),image.Width,image.Height);
-                                g.DrawImage(image,dest,0,0,image.Width,image.Height,GraphicsUnit.Pixel,attributes);
-                            } else {
-                                g.DrawImage(image,new []{q[0],q[1],q[3]},new RectangleF(0,0,image.Width,image.Height),
-                                            GraphicsUnit.Pixel,attributes);
-                            }
+                            block.Draw(g,image,attributes,Ratio,-Area.X*Ratio,-Area.Y*Ratio,true);
                         }
                     }
                     token.ThrowIfCancellationRequested();

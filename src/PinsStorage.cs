@@ -15,6 +15,8 @@ namespace DefuSnap
     internal sealed class PinnedPage : IDisposable
     {
         internal readonly int Id;
+        internal readonly string HistoryPath;
+        internal Rectangle? LastBounds;
         internal readonly Size Size;
         readonly object sync = new object();
         Stream source;
@@ -27,16 +29,16 @@ namespace DefuSnap
 
         public PinnedPage(int id, string path)
         {
-            Id = id;
+            Id = id; HistoryPath=path;
             source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             try {
                 using (var image = Image.FromStream(source, false, false)) Size = image.Size;
             }
             catch { source.Dispose(); throw; }
         }
-        public PinnedPage(int id, Bitmap bitmap)
+        public PinnedPage(int id, Bitmap bitmap, string historyPath=null)
         {
-            Id = id;
+            Id = id; HistoryPath=historyPath;
             Size = bitmap.Size;
             source = new MemoryStream();
             try {
@@ -62,8 +64,12 @@ namespace DefuSnap
         {
             lock (sync) {
                 if (source == null) return;
-                try { thumbnail = Read(new Size(336, 228)); }
-                catch { thumbnail = null; }
+                try {
+                    long from=PreviewTrace.Now;
+                    thumbnail = Read(new Size(336, 228));
+                    AppLog.Stage("页面钉缩略图","生成成功",PreviewTrace.Now-from,thumbnail.Width,thumbnail.Height);
+                }
+                catch(Exception ex) { AppLog.Fault("页面钉缩略图 · 生成",ex);thumbnail = null; }
                 Ready = true;
             }
         }

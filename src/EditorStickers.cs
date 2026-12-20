@@ -11,13 +11,21 @@ namespace DefuSnap
         struct Decal
         {
             public Bitmap Image;
+            public Mode Kind;
+            public int Line,Shape,Style,Value;
+            public Color Tint;
+            public PointF[] Nodes;
+            public Cutout[] Cuts;
+            public bool IsMark { get {return Nodes!=null;} }
+            public bool Permanent {get{return !IsText && (!IsMark || Kind==Mode.Mask);}}
+            public float VectorScale { get {return Size/Math.Max(1f,Math.Max(Extent.Width,Extent.Height));} }
             public string Caption;
             public TextLook Look;
             public SizeF Extent;
             public bool IsText { get { return Caption!=null; } }
             public float X,Y,Size,Angle;
-            public float Width { get { return IsText?Extent.Width:Image.Width*Size/Math.Max(Image.Width,Image.Height); } }
-            public float Height { get { return IsText?Extent.Height:Image.Height*Size/Math.Max(Image.Width,Image.Height); } }
+            public float Width { get { return IsText?Extent.Width:IsMark?Extent.Width*VectorScale:Image.Width*Size/Math.Max(Image.Width,Image.Height); } }
+            public float Height { get { return IsText?Extent.Height:IsMark?Extent.Height*VectorScale:Image.Height*Size/Math.Max(Image.Width,Image.Height); } }
             public PointF Offset(float x,float y)
             {
                 double a=Angle*Math.PI/180;
@@ -84,7 +92,9 @@ namespace DefuSnap
                 }
                 if (key=="rotateL") d.Angle-=15;
                 if (key=="rotateR") d.Angle+=15;
-                decals[active]=ClampDecal(d);
+                d=ClampDecal(d);
+                if(!SampleMark(ref d,active)){decals=prev;active=-1;Choose(Mode.Select);return;}
+                decals[active]=d;
             }
             Remember(new Change { Overlay=prev });
             LayoutTools(); RefreshHover(); Invalidate();
@@ -93,7 +103,8 @@ namespace DefuSnap
         {
             d.X=Math.Max(selection.Left,Math.Min(selection.Right,d.X));
             d.Y=Math.Max(selection.Top,Math.Min(selection.Bottom,d.Y));
-            if (!d.IsText) d.Size=Math.Min(Math.Max(selection.Width,selection.Height)*1.5f,Math.Max(5,d.Size));
+            if(d.IsMark && d.Kind==Mode.Number)d.Size=Math.Max(14,Math.Min(240,d.Size));
+            else if (!d.IsText) d.Size=Math.Min(Math.Max(selection.Width,selection.Height)*1.5f,Math.Max(5,d.Size));
             d.Angle=(d.Angle%360+360)%360;
             return d;
         }
@@ -120,8 +131,17 @@ namespace DefuSnap
             for (int i=decals.Count-1;i>=0;i--)
             {
                 Decal d=decals[i];
+                if(mode!=Mode.Select && d.IsMark && mode!=d.Kind)continue;
+                if(mode==Mode.Number && d.Kind!=Mode.Number)continue;
                 PointF rel=RelativeToDecal(d,p);
-                if (Math.Abs(rel.X)<=d.Width*scale*.5f && Math.Abs(rel.Y)<=d.Height*scale*.5f) return i;
+                rel.X/=scale;rel.Y/=scale;
+                float pad=(d.Kind==Mode.Arrow?d.Line*5:d.Line)*d.VectorScale+U(4)/scale;
+                if(Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad)continue;
+                if(d.Cuts!=null && IsCut(d,rel))continue;
+                if(!d.IsMark)return i;
+                float factor=d.Kind==Mode.Number?1:d.VectorScale;
+                using(var path=PathOf(d,true,U(5)/scale/factor))
+                    if(path.IsVisible(rel.X/factor,rel.Y/factor))return i;
             }
             return -1;
         }
@@ -130,7 +150,11 @@ namespace DefuSnap
             drag=DecalControl(mouse);
             if (drag==Drag.None) {
                 int i=DecalHit(mouse); if (i<0) return false;
-                active=i; mode=decals[i].IsText?Mode.Text:Mode.Sticker; drag=Drag.Sticker;
+                active=i;
+                Decal selected=decals[i];
+                mode=selected.IsText ? Mode.Text : selected.IsMark ? selected.Kind : Mode.Sticker;
+                if(selected.IsMark) LoadMarkStyle(selected);
+                drag=Drag.Sticker;
                 if (decals[i].IsText) textLook=decals[i].Look;
             }
             decalStart=decals[active];
@@ -154,6 +178,10 @@ namespace DefuSnap
         void CommitDecal()
         {
             if (decals[active].Equals(decalStart)) return;
+            Decal obj=decals[active];
+            if(!SampleMark(ref obj,active)){decals[active]=decalStart;return;}
+            decals[active]=obj;
+            if(obj.Kind==Mode.Number) numberSize=(int)Math.Round(obj.Size);
             List<Decal> prev=Snapshot(); prev[active]=decalStart;
             Remember(new Change { Overlay=prev });
         }
@@ -166,14 +194,22 @@ namespace DefuSnap
             for (int i=0;i<decals.Count;i++)
             {
                 if (editing==i && input!=null) continue;
-                Decal d=decals[i];
-                GraphicsState a=g.Save();
-                g.TranslateTransform(d.X,d.Y); g.RotateTransform(d.Angle);
-                if (d.IsText) DrawCaption(g,d);
-                else g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
-                g.Restore(a);
+                RenderLayer(g,decals[i]);
             }
             g.Restore(state);
+        }
+        static void RenderLayer(Graphics g,Decal d)
+        {
+            GraphicsState a=g.Save();
+            try{
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                g.TranslateTransform(d.X,d.Y); g.RotateTransform(d.Angle);
+                if(d.Cuts!=null)foreach(var cut in d.Cuts)
+                    using(var path=cut.Restore(d))g.SetClip(path,CombineMode.Exclude);
+                if(d.IsText)DrawCaption(g,d);
+                else if(d.IsMark)DrawVector(g,d);
+                else g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
+            }finally{g.Restore(a);}
         }
         void DecalFrame(Graphics g)
         {
@@ -197,6 +233,7 @@ namespace DefuSnap
                 g.DrawLine(p,0,-h-U(27),-U(2),-h-U(25));
             }
             g.Restore(a);
+            if(d.Kind==Mode.Number)PaintNumberSteps(g,d);
         }
     }
 }

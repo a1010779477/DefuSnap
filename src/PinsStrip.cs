@@ -26,13 +26,15 @@ namespace DefuSnap
         internal int First { get { return start; } set { start = Math.Max(0,value); } }
         internal int BarBottom { get { return Top + P(baseHeight); } }
         Bitmap preview;
+        bool previewPending;
+        long nextSample;
         PinnedPage large, focus;
         bool waiting, keepOpen, leaveEdge;
         internal bool Held { get { return keepOpen; } }
         internal bool CanPrev { get { return start > 0; } }
         internal bool CanNext { get { return start + count < Shelf.Pages.Count; } }
-        internal void Turn(int direction) { Shift(direction*count); }
-        internal void ToggleHold() { keepOpen=!keepOpen; Draw(); }
+        internal void Turn(int direction) { AppLog.Write("晾衣架 · 翻页"); Shift(direction*count); }
+        internal void ToggleHold() { keepOpen=!keepOpen; AppLog.Write(keepOpen?"晾衣架 · 常驻":"晾衣架 · 取消常驻"); Draw(); }
         internal void Dismiss() { keepOpen=false; Collapse(); }
         internal void UpdateHints()
         {
@@ -67,7 +69,7 @@ namespace DefuSnap
         }
         public void CancelPreview()
         {
-            large = null;
+            large = null; previewPending=false;
             if (preview != null) { preview.Dispose(); preview = null; }
             hoverAt = Now + 350;
         }
@@ -85,7 +87,7 @@ namespace DefuSnap
         }
         public void Open(bool fresh)
         {
-            if (!Shelf.Active || Shelf.Capturing) return;
+            if (!Shelf.Active || !Shelf.RackEnabled || Shelf.Capturing) return;
             RefreshScale();
             var area = Screen.PrimaryScreen.WorkingArea;
             S = Math.Max(.1f, Math.Min(S, Math.Min(area.Width/510f,area.Height/335f)));
@@ -107,7 +109,7 @@ namespace DefuSnap
         }
         public void Poll()
         {
-            if (Shelf.Capturing) return;
+            if (Shelf.Capturing || !Shelf.RackEnabled) return;
             var at = Cursor.Position;
             Rectangle monitor = Screen.PrimaryScreen.Bounds;
             if (!Visible) {
@@ -142,9 +144,12 @@ namespace DefuSnap
                     large = next.Page;
                     try {
                         int maxH = Math.Max(1, Math.Min(P(314), Screen.PrimaryScreen.WorkingArea.Bottom - Top - P(baseHeight+24)));
+                        long from=Now;
                         preview = large.Read(new Size(P(406),maxH));
+                        AppLog.Stage("晾衣架图片预览","加载成功",Now-from,preview.Width,preview.Height);
+                        previewPending=true;
                         previewX = next.Rect.X + next.Rect.Width/2;
-                    } catch { preview = null; }
+                    } catch(Exception ex) { AppLog.Fault("晾衣架图片预览 · 加载",ex);preview = null; }
                     dirty = true;
                 }
                 if (preview != null && at.Y >= Top + P(baseHeight) && next == null) {
@@ -174,7 +179,7 @@ namespace DefuSnap
         }
         public void Draw()
         {
-            if (!Shelf.Active || Shelf.Capturing) return;
+            if (!Shelf.Active || !Shelf.RackEnabled || Shelf.Capturing) return;
             Rectangle screen = Screen.PrimaryScreen.WorkingArea;
             int total = Shelf.Pages.Count;
             factor = Shelf.Percent / 100f;
@@ -193,9 +198,21 @@ namespace DefuSnap
             width = Math.Max(482,count*spacing+48);
             hits.Clear(); ready.Clear(); waiting = false;
             int extra = preview == null ? 0 : (int)Math.Ceiling(preview.Height/S)+20;
-            using (var b = Canvas(width,baseHeight+extra)) {
-                using (var g=BeginPaint(b)) PaintAll(g);
-                Display(b,new Point(screen.Left + (screen.Width-b.Width)/2,DisplayY(screen)));
+            long from=Now;
+            string module=Shelf.PreviewOnly?"晾衣架设置预览":preview==null?"晾衣架":"晾衣架图片预览";
+            try{
+                using (var b = Canvas(width,baseHeight+extra)) {
+                    using (var g=BeginPaint(b)) PaintAll(g);
+                    Display(b,new Point(screen.Left + (screen.Width-b.Width)/2,DisplayY(screen)));
+                    if(previewPending || from>=nextSample){
+                        AppLog.Stage(module,"绘制成功",Now-from,b.Width,b.Height);
+                        nextSample=Now+5000;
+                    }
+                    previewPending=false;
+                }
+            }catch{
+                AppLog.Stage(module,"绘制失败",Now-from,0,0);
+                throw;
             }
         }
         float Sag(float x)
@@ -300,10 +317,10 @@ namespace DefuSnap
             TextAt(g,Rect(x+29,y+2,88,29),text,NumberFont,Ink);
             string hint="点击编辑 · 拖出图片 · 右键复制";
             if (hover != null) {
-                if (hover.Action == Act.Clip) hint=Shelf.Floating(hover.Page) ? "收回桌面浮图" : "固定为桌面浮图";
+                if (hover.Action == Act.Clip) hint=Shelf.Floating(hover.Page) ? "收回晾衣架" : "钉到桌面";
                 if (hover.Action == Act.Close) hint="移除这一张页面钉";
                 if (hover.Action == Act.Picture)
-                    hint=hover.Page.Size.Width+" × "+hover.Page.Size.Height+"   ·   点夹子固定";
+                    hint=hover.Page.Size.Width+" × "+hover.Page.Size.Height+(Shelf.Floating(hover.Page)?"   ·   点夹子收回":"   ·   点夹子固定");
             }
             if (copiedUntil != 0) hint="✓  已复制图片";
             TextAt(g,Rect(x+142,y+1,190,30),hint,LabelFont,Ink);
@@ -392,7 +409,7 @@ namespace DefuSnap
                 case Act.Next: Turn(1); break;
                 case Act.Hold: ToggleHold(); break;
                 case Act.Collapse: Dismiss(); break;
-                case Act.HideHints: Shelf.RequestHideHints(); break;
+                case Act.HideHints: AppLog.Write("晾衣架 · 隐藏功能提示"); Shelf.RequestHideHints(); break;
             }
         }
         protected override void Dispose(bool disposing)

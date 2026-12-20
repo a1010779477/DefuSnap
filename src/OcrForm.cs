@@ -38,7 +38,7 @@ namespace DefuSnap
             ClientSize=new Size(Math.Min(area.Width-ui.P(40),ui.P(1030)),Math.Min(area.Height-ui.P(64),ui.P(625)));
             Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
 
-            preview=new SnapPreview(ui,false){AccessibleName="截图原图"};
+            preview=new SnapPreview(ui,false,"文字识别预览"){AccessibleName="截图原图"};
             preview.ZoomChanged+=delegate{Invalidate();};
             Controls.Add(preview);
             smaller=Button("","minus","flat",delegate{Zoom(.8f);}); smaller.AccessibleName="缩小原图";
@@ -137,6 +137,8 @@ namespace DefuSnap
             Loading(null);
             var cancel=new CancellationTokenSource();
             running=cancel;
+            AppLog.Stage("文字识别","开始识别",-1,source.Width,source.Height);
+            long start=PreviewTrace.Now;
             try
             {
                 // Closing the dialog may immediately dispose the borrowed image.
@@ -146,10 +148,11 @@ namespace DefuSnap
                     using(snapshot)
                     {
                         cancel.Token.ThrowIfCancellationRequested();
-                        return TextEngine.Recognize(snapshot,cancel.Token);
+                        return OcrWorker.Recognize(snapshot,cancel.Token);
                     }
                 });
                 if(disposed || cancel.IsCancellationRequested)return;
+                AppLog.Stage("文字识别",String.IsNullOrWhiteSpace(value)?"未识别出文字":"识别成功",PreviewTrace.Now-start,source.Width,source.Height);
                 if(String.IsNullOrWhiteSpace(value))
                 {
                     Loading("未找到可识别的文字。\r\n请尝试框选更清晰的文字区域。");
@@ -160,7 +163,10 @@ namespace DefuSnap
             }
             catch(Exception ex)
             {
-                if(!disposed && !cancel.IsCancellationRequested)Loading("文字识别未完成。\r\n"+ex.Message);
+                if(!disposed && !cancel.IsCancellationRequested){
+                    AppLog.Fault("文字识别 · 识别或显示",ex);
+                    Loading("文字识别未完成。\r\n"+ex.Message);
+                }
             }
             finally{running=null;cancel.Dispose();}
         }
@@ -251,7 +257,7 @@ namespace DefuSnap
                 Clipboard.SetDataObject(data,true,4,30);
                 error=false;notice=whole?"已复制全部文字":"已复制选中文字";
             }
-            catch(Exception){error=true;notice="剪贴板正忙，请再试一次";}
+            catch(Exception ex){AppLog.Fault("文字识别 · 复制",ex);error=true;notice="剪贴板正忙，请再试一次";}
             dismiss.Stop();dismiss.Start();Invalidate(StatusArea);
         }
         protected override bool ProcessCmdKey(ref Message msg,Keys key)

@@ -15,7 +15,7 @@ namespace DefuSnap
             public string Family;
             public int Pixels;
             public FontStyle Style;
-            public Color Color,Fill;
+            public Color Color,Fill,Outline;
         }
         sealed class CaptionBox : TextBox
         {
@@ -32,7 +32,7 @@ namespace DefuSnap
         PointF inputAnchor;
         int editing=-1;
         bool TextSelected { get { return active>=0 && decals[active].IsText; } }
-        bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Sticker || mode==Mode.Text; } }
+        bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Sticker || mode==Mode.Text || mode==Mode.Number || (active>=0 && decals[active].IsMark); } }
 
         static Font CaptionFont(TextLook look,float px)
         {
@@ -69,7 +69,14 @@ namespace DefuSnap
             using (StringFormat fmt=CaptionFormat())
             {
                 g.TextRenderingHint=TextRenderingHint.AntiAlias;
-                g.DrawString(d.Caption,font,brush,new PointF(x+padding,y+padding),fmt);
+                PointF location=new PointF(x+padding,y+padding);
+                if(d.Look.Outline.A!=0){
+                    using(var outline=new GraphicsPath())
+                    using(var pen=new Pen(d.Look.Outline,Math.Max(1,d.Look.Pixels*.125f)){LineJoin=LineJoin.Round}){
+                        outline.AddString(d.Caption,font.FontFamily,(int)font.Style,d.Look.Pixels,location,fmt);
+                        g.DrawPath(pen,outline);g.FillPath(brush,outline);
+                    }
+                }else g.DrawString(d.Caption,font,brush,location,fmt);
             }
         }
         void ScaleCaption(ref Decal d,float ratio)

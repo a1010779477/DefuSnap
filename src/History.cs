@@ -12,20 +12,24 @@ namespace DefuSnap
     {
         readonly SnapUi u;
         readonly bool alpha;
+        readonly PreviewTrace trace;
         public string Message = "正在打开…";
         Bitmap bitmap;
         float zoom, panX, panY;
         Point last;
         public event Action ZoomChanged;
-        public SnapPreview(SnapUi ui, bool transparent)
+        public SnapPreview(SnapUi ui, bool transparent, string module="历史预览")
         {
+            trace=new PreviewTrace(this,module);
             u = ui; alpha = transparent; DoubleBuffered = true; ResizeRedraw = true;
             BackColor = Color.FromArgb(230,236,240);
             TabStop = false;
         }
         public void Set(Bitmap b, string message)
         {
+            if(bitmap!=b)trace.Cancel();
             bitmap = b; Message = message; Fit();
+            if(b!=null)trace.Expect();
         }
         float Ratio { get { return bitmap == null ? 1f : Math.Min((Width - 12f) / bitmap.Width, (Height - 12f) / bitmap.Height); } }
         public void Fit()
@@ -74,7 +78,14 @@ namespace DefuSnap
         }
         protected override void OnPaint(PaintEventArgs e)
         {
-            Graphics g = e.Graphics;
+            long start=PreviewTrace.Now;
+            try {
+                PaintContent(e.Graphics);
+                if(bitmap!=null)trace.Painted(start,Width,Height);
+            }catch{trace.Failed(start);throw;}
+        }
+        void PaintContent(Graphics g)
+        {
             if (alpha)
             {
                 int size = u.P(10);
@@ -112,11 +123,19 @@ namespace DefuSnap
             FileStream source;
             public void Load(bool full, int width, int height)
             {
+                string module=full?"历史预览":"历史缩略图";
+                string step="读取图片";
+                if(full)AppLog.Stage(module,"开始加载",-1,0,0);
+                long start=PreviewTrace.Now;
                 try
                 {
                     source = new FileStream(File, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+                    step="解码图片";
                     Image = new Bitmap(source);
                     Size = Image.Size;
+                    if(full || PreviewTrace.Now-start>=150)
+                        AppLog.Stage(module,"加载成功",PreviewTrace.Now-start,Size.Width,Size.Height);
+                    step="生成缩略图";start=PreviewTrace.Now;
                     Thumb = new Bitmap(width, height);
                     using (var g = Graphics.FromImage(Thumb))
                     {
@@ -125,9 +144,15 @@ namespace DefuSnap
                         float w = Math.Max(1, Image.Width * scale), h = Math.Max(1,Image.Height * scale);
                         g.DrawImage(Image, (width-w)/2, (height-h)/2, w,h);
                     }
+                    if(full || PreviewTrace.Now-start>=150)
+                        AppLog.Stage(module,"缩略图生成成功",PreviewTrace.Now-start,width,height);
                     if (!full) CloseImage();
                 }
-                catch { Dispose(); Failed = true; }
+                catch(Exception ex) {
+                    Dispose(); Failed = true;
+                    AppLog.Stage(module,step+"失败",PreviewTrace.Now-start,Size.Width,Size.Height);
+                    AppLog.Fault(module+" · "+step,ex);
+                }
             }
             public void CloseImage()
             {
@@ -148,6 +173,7 @@ namespace DefuSnap
         readonly SnapButton clear, copyButton, remove, save, minus, plus, fit, allButton, batch;
         readonly SnapButton edit, pin, pinBatch, collage;
         public event Action<Bitmap> EditRequested;
+        internal string EditPath {get;private set;}
         internal bool IsCollage {get;private set;}
         internal bool SavedDirectly {get;private set;}
         public event Action<string[]> PinsRequested;
@@ -167,6 +193,8 @@ namespace DefuSnap
         Record pending;
         bool stopped;
         volatile bool loading;
+        bool loadWarning;
+        long loadStart;
         Record Selected { get { return list.Selection; } }
         public HistoryForm(HistoryStore store, Func<Bitmap, bool> copy)
         {
@@ -210,7 +238,9 @@ namespace DefuSnap
         void Reload(int index)
         {
             preview.Set(null,"");
+            long from=PreviewTrace.Now;
             string[] files = store.List();
+            AppLog.Stage("历史预览",files.Length==0?"历史为空":"列表已就绪",PreviewTrace.Now-from,0,0);
             var records = new List<Record>();
             foreach (string file in files) records.Add(new Record { File = file, Time = HistoryStore.Date(file) });
             list.Reset(records, index);
@@ -234,7 +264,7 @@ namespace DefuSnap
         {
             Record selected = Selected;
             if (selected == null || selected.Image == null || EditRequested == null) return;
-            try { OpenEditor(new Bitmap(selected.Image)); }
+            try { EditPath=selected.File; OpenEditor(new Bitmap(selected.Image)); }
             catch (Exception ex) { Problem(ex); }
         }
         void OpenEditor(Bitmap image)
@@ -254,7 +284,7 @@ namespace DefuSnap
             try {
                 using (var dialog = new CollageForm(list.Order.ToArray()) { Icon=Icon, TopMost=TopMost }) {
                     if (dialog.ShowDialog(this) == DialogResult.OK) {
-                        IsCollage=true;
+                        EditPath=null;IsCollage=true;
                         SavedDirectly=dialog.SavedDirectly;
                         OpenEditor(dialog.TakeResult());
                     }
@@ -276,6 +306,7 @@ namespace DefuSnap
         }
         void Problem(Exception ex)
         {
+            AppLog.Fault("历史图片处理",ex);
             MessageBox.Show(this,ex.Message,"无法处理图片",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         void BatchSave()
@@ -311,11 +342,22 @@ namespace DefuSnap
         // Only one decoder runs at a time. Keep only the selected full-size image and the tiny previews.
         void Pump()
         {
-            if (stopped || loading) return;
+            if(stopped)return;
+            if(loading){
+                // A stuck decoder can leave a responsive UI on "正在打开…".
+                long elapsed=PreviewTrace.Now-loadStart;
+                if(elapsed>=5000 && !loadWarning && Visible && Enabled && WindowState!=FormWindowState.Minimized){
+                    loadWarning=true;
+                    AppLog.Stage("历史预览","等待后台加载",elapsed,0,0);
+                    AppLog.Fault("历史预览 · 后台加载已超过 5 秒",null);
+                }
+                return;
+            }
             Record loaded;
             lock (guard) { loaded = pending; pending = null; }
             if (loaded != null)
             {
+                if(loadWarning)AppLog.Stage("历史预览","后台任务已返回",PreviewTrace.Now-loadStart,loaded.Size.Width,loaded.Size.Height);
                 int idx = list.Items.FindIndex(delegate(Record r) { return r.File == loaded.File; });
                 if (idx < 0) loaded.Dispose();
                 else
@@ -333,7 +375,7 @@ namespace DefuSnap
             Record target = full ? Selected : list.Next();
             if (target == null) return;
             var work = new Record { File = target.File, Time = target.Time };
-            loading = true;
+            loadStart=PreviewTrace.Now;loadWarning=false;loading = true;
             Task.Run(delegate {
                 work.Load(full, u.P(64), u.P(48));
                 lock (guard) { if (stopped) work.Dispose(); else pending = work; loading = false; }
@@ -354,7 +396,7 @@ namespace DefuSnap
                 foreach (Record r in list.Items) if (all || r == Selected) targets.Add(r.File);
                 store.Delete(targets);
             }
-            catch (Exception ex) { MessageBox.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            catch (Exception ex) { AppLog.Fault("删除历史图片",ex);MessageBox.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             Reload(list.Index);
         }
         void Save()
@@ -374,7 +416,7 @@ namespace DefuSnap
                         throw new IOException("请另选文件，以免覆盖历史记录。");
                     File.Copy(current.File, dialog.FileName, true);
                 }
-                catch (Exception ex) { MessageBox.Show(this,ex.Message,"保存失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+                catch (Exception ex) { AppLog.Fault("保存历史图片",ex);MessageBox.Show(this,ex.Message,"保存失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             }
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys data)
@@ -404,7 +446,7 @@ namespace DefuSnap
                 u.Text(g,preview.Percentage,u.Small,SnapUi.Ink,u.R(722,20,61,34),ContentAlignment.MiddleCenter);
             }
             string help = list.Checked.Count<2 ?
-                "至少勾选 2 张即可拼图。单张图片编辑完成后，会生成一条新的历史记录。" :
+                "勾选 2 张以上可拼图。重新编辑会保留新标注，打码与遮挡贴画已永久合并。" :
                 "已按勾选顺序选中 "+list.Checked.Count+" 张。拼图时可以再次调整顺序。";
             if(item!=null) u.Text(g,savedMessage ?? help,u.Mid,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(305,559,584,36));
         }

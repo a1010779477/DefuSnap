@@ -13,6 +13,8 @@ $Destination = [System.IO.Path]::GetFullPath($Destination)
 [System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($Destination)) | Out-Null
 $framework = if ($Platform -eq 'x86' -or ![Environment]::Is64BitOperatingSystem) { 'Framework' } else { 'Framework64' }
 $csc = Join-Path $env:windir "Microsoft.NET\$framework\v4.0.30319\csc.exe"
+$wpf=Join-Path (Split-Path -Parent $csc) 'WPF'
+$uia=@('UIAutomationClient','UIAutomationTypes','WindowsBase') | ForEach-Object { "/reference:$wpf\$_.dll" }
 $outDir = [IO.Path]::GetDirectoryName($Destination)
 $temp = Join-Path $outDir ('build-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
@@ -68,7 +70,8 @@ try {
         $bundle+="/resource:$packed,Defu.$name"
     }
     [IO.File]::WriteAllLines("$temp\models.txt",[string[]]$index,[Text.Encoding]::ASCII)
-    & $csc /nologo /codepage:65001 "/resource:$temp\models.txt,Defu.models" @bundle /optimize+ /unsafe+ "/platform:$Platform" /target:winexe "/win32manifest:$manifest" "/win32icon:$icon" "/out:$Destination" $sources
+    $author = Join-Path $PSScriptRoot 'Author.jpg'
+    & $csc @uia /nologo /codepage:65001 "/resource:$author,Defu.Author.jpg" "/resource:$temp\models.txt,Defu.models" @bundle /optimize+ /unsafe+ /reference:System.Security.dll "/platform:$Platform" /target:winexe "/win32manifest:$manifest" "/win32icon:$icon" "/out:$Destination" $sources
     if ($LASTEXITCODE) {throw "Build failed"}
 } finally {
     if ((Split-Path -Parent (Resolve-Path -LiteralPath $temp).Path) -eq $outDir -and [IO.Path]::GetFileName($temp) -match '^build-[0-9a-f]{32}$') {

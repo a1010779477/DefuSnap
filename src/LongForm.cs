@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 using System.Diagnostics;
+using System.Threading.Tasks;
 
 namespace DefuSnap
 {
@@ -18,21 +19,34 @@ namespace DefuSnap
         readonly string[] names={"竖向","横向","全向"};
         readonly string[] arrows={"↓ 向下","→ 向右","↑ 向上","← 向左"};
         readonly Rectangle[] boxes;
+        readonly ScrollPopup popupSnapshot;
+        readonly ScrollPopup.Popup popupTarget;
+        PopupMouseRelay relay;
+        long retryPopupAt;
+        bool popupMissing;
         Stitcher engine;
         ScrollBridge bridge;
         Outline outline;
         Bitmap preview;
+        readonly PreviewTrace previewTrace;
+        // The stitcher is single-owner even while building on a worker thread.
+        // Sample progress rather than logging every 34 ms frame.
+        long previewNext, stitchNext, grabIssueNext;
+        Size previousRequest;
         string message="正在准备第一帧…";
         bool protectedBar,drag,disposed,large,finishing,started,working,enter,esc,pauseMenu,notice;
         bool holes,refreshPreview,verticalDone,horizontalDone;
         Point offset;
         int phase,direction,hover=-1,automation,verticalDir,horizontalDir=1;
-        Size total;
+        Size total,output;
         double fill;
         long readyAt,finalAt;
         int BarHeight {get{return axis==2?108:84;}}
-        public LongForm(Rectangle selected,int mode)
+        public LongForm(Rectangle selected,int mode,ScrollPopup snapshot=null)
         {
+            previewTrace=new PreviewTrace(this,"长截图预览");
+            popupSnapshot=snapshot;
+            if(snapshot!=null)popupTarget=snapshot.Match(selected);
             axis=mode;rect=selected;total=rect.Size;work=Screen.FromRectangle(rect).WorkingArea;
             phase=axis==2?-1:axis;direction=axis==1?1:0;
             int y=axis==2?57:22;
@@ -40,7 +54,7 @@ namespace DefuSnap
                 u.R(584,y,125,39),u.R(717,(BarHeight-40)/2,38,40),
                 u.R(338,11,67,36),u.R(408,11,76,36),u.R(497,11,67,36),u.R(567,11,76,36),u.R(654,11,55,36)};
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
-            TopMost=true;AutoScaleMode=AutoScaleMode.None;
+            AutoScaleMode=AutoScaleMode.None;
             DoubleBuffered=true;BackColor=Color.White;
             Text="德芙截图工具 · "+names[axis]+"长截图";
             popup.Font=new Font("Microsoft YaHei UI",9.5f);
@@ -70,12 +84,14 @@ namespace DefuSnap
         }
         protected override bool ShowWithoutActivation {get{return true;}}
         protected override CreateParams CreateParams{
-            get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x80;return p;}
+            get{var p=base.CreateParams;p.ExStyle|=0x08000008|0x80;return p;}
         }
         protected override void OnShown(EventArgs e){
             base.OnShown(e);
             protectedBar=ScrollBridge.SetWindowDisplayAffinity(Handle,0x11);
             outline=new Outline(rect,Math.Max(2,u.P(2)));outline.Show(this);
+            if(popupSnapshot!=null && popupSnapshot.HasPopup)
+                relay=new PopupMouseRelay(this,popupSnapshot,OnMouseDown,OnMouseMove,OnMouseUp,OnMouseWheel);
             Hotkeys(true);
             readyAt=clock.ElapsedMilliseconds+145;
             timer.Start();
@@ -114,6 +130,7 @@ namespace DefuSnap
                 if(phase==2)return holes?"点全向自动，补齐橙色区域":"区域已完整，可继续或完成";
                 return phase==0?"滚到目标行，点竖向完成":"滚到目标列，点横向完成";
             }
+            if(popupTarget!=null)return "仅截下拉栏，移入列表滚动";
             return direction%2==1?"可横滚、拖动滚动条或自动截":"滚动滚轮或拖动滚动条";
         }
         string AutoLabel{
@@ -128,6 +145,7 @@ namespace DefuSnap
         void SelectPhase(int value){
             if(!started || finishing || (axis!=2 && value!=axis))return;
             Halt();
+            AppLog.Write("长截图 · 切换"+names[value]);
             phase=value;
             if(phase==0){direction=verticalDir;verticalDone=false;}
             if(phase==1){direction=horizontalDir;horizontalDone=false;}
@@ -139,7 +157,8 @@ namespace DefuSnap
             else if(phase==1){horizontalDone=true;SelectPhase(2);}
         }
         void ToggleAuto(){
-            if(!started || finishing)return;
+            if(!started || finishing || popupMissing)return;
+            AppLog.Write(repairing || automation!=0?"长截图 · 停止自动":"长截图 · 开始自动");
             if(repairing || automation!=0){
                 bool horizontal=automation==1 && phase==1 && axis==2;
                 Halt();
@@ -151,21 +170,60 @@ namespace DefuSnap
             nextStep=clock.ElapsedMilliseconds+110;
             Say(automation==2?"正在检查缺口…":"准备自动滚动…");Invalidate();
         }
-        void UpdatePreview(){
-            total=engine.Size;holes=engine.HasHoles;fill=engine.Coverage;
+        Size PreviewSize(){
+            // Keep the sampling budget bounded even on a 250% desktop.
+            return large?new Size(Math.Min(920,u.P(725)),Math.Min(305,u.P(240))):new Size(u.P(112),u.P(92));
+        }
+        Bitmap BuildPreview(Size target){
+            bool sampled=target!=previousRequest || clock.ElapsedMilliseconds>=previewNext;
+            bool resized=!previousRequest.IsEmpty && previousRequest!=target;
+            if(sampled)AppLog.Stage("长截图预览",resized?"切换尺寸后生成":"开始生成",-1,target.Width,target.Height);
+            long from=clock.ElapsedMilliseconds;
+            Bitmap ready;
+            try { ready=engine.Preview(target.Width,target.Height); }
+            catch {
+                AppLog.Stage("长截图预览","生成失败",clock.ElapsedMilliseconds-from,target.Width,target.Height);
+                throw;
+            }
+            long elapsed=clock.ElapsedMilliseconds-from;
+            if(sampled || elapsed>=150){
+                AppLog.Stage("长截图预览",elapsed>=150?"生成较慢":resized?"新尺寸已生成":"生成成功",elapsed,ready.Width,ready.Height);
+                previewNext=clock.ElapsedMilliseconds+5000;
+            }
+            previousRequest=target;
+            return ready;
+        }
+        void PreviewReady(Bitmap ready){
             if(preview!=null)preview.Dispose();
-            preview=engine.Preview(u.P(large?725:112),u.P(large?240:92));refreshPreview=false;
+            preview=ready;
+            previewTrace.Expect();
             Invalidate();
+        }
+        void UpdatePreview(Bitmap ready=null){
+            total=engine.Size;output=Stitcher.OutputSize(total);holes=engine.HasHoles;fill=engine.Coverage;
+            if(ready==null)ready=BuildPreview(PreviewSize());
+            PreviewReady(ready);
         }
         public void Finish(){
             if(!started || finishing || pauseMenu || notice || disposed)return;
+            AppLog.Write("长截图 · 请求完成");
+            if(repairing){
+                finishAfterRepair=true;automation=0;sweep=null;
+                Say("正在补齐跳过的行，稍后完成");return;
+            }
             Halt();finishing=true;finalAt=clock.ElapsedMilliseconds+230;
             Say("正在检查最后一帧…");
         }
-        void FinishFrame(){
+        async Task FinishFrame(){
             finishing=false;notice=true;
             bool pace=bridge.Pace;
             try{
+                if(incomplete!=null){
+                    Hotkeys(false);bridge.Pace=false;
+                    var result=MessageBox.Show(this,incomplete+"。\n本次结果可能缺少最后一段。\n\n选「是」仅保留已接入内容，选「否」可回滚到上一段继续补接。",
+                        "长截图尚未接全",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2);
+                    if(result!=DialogResult.Yes){Say("回滚到上一段，或手动微调");return;}
+                }
                 if(holes){
                     Hotkeys(false);bridge.Pace=false;
                     DialogResult r=MessageBox.Show(this,"预览中还有 "+Math.Max(1,Math.Ceiling((1-fill)*100))+"% 的区域尚未截到。是否自动滚动补齐？\n\n选「否」保留空白进入编辑，选「取消」可继续滚动。","全向长截图",MessageBoxButtons.YesNoCancel,MessageBoxIcon.Question);
@@ -173,12 +231,34 @@ namespace DefuSnap
                     if(r!=DialogResult.No){Say(IdleMessage());return;}
                 }
                 timer.Stop();
-                var b=engine.Render();
+                AppLog.Stage("长截图成图","开始渲染",-1,total.Width,total.Height);
+                long from=clock.ElapsedMilliseconds;
+                Say(output==total?"正在生成长图…":"正在等比缩放完整长图…");
+                Bitmap b=null;
+                int budget=64000000;
+                // Render on the stitcher's single worker while the toolbar can
+                // repaint. A failed output allocation must not drop the tiles.
+                while(b==null){
+                    try{b=await Task.Run(()=>engine.Render(budget));}
+                    catch(OutOfMemoryException ex){
+                        if(disposed)return;
+                        AppLog.Fault("长截图成图 · 内存不足",ex);
+                        Size actual=Stitcher.OutputSize(total,budget);
+                        int pixels=actual.Width*actual.Height;
+                        if(pixels<=1000000){
+                            Say("内存不足，释放内存后再点完成");timer.Start();return;
+                        }
+                        budget=pixels/2;
+                        Say("内存不足，正在缩小成图…");
+                    }
+                }
+                if(disposed){b.Dispose();return;}
+                AppLog.Stage("长截图成图",b.Size==total?"渲染成功":"等比缩放完成",clock.ElapsedMilliseconds-from,b.Width,b.Height);
                 if(Finished!=null)Finished(b);else b.Dispose();
                 Close();
             }finally{
                 notice=false;
-                if(!disposed){Hotkeys(true);bridge.Pace=pace;}
+                if(!disposed){Hotkeys(true);if(bridge!=null)bridge.Pace=pace;}
             }
         }
         void ChooseDirection(){
@@ -236,7 +316,7 @@ namespace DefuSnap
         protected override void OnMouseDown(MouseEventArgs e){
             base.OnMouseDown(e);
             if(e.Button!=MouseButtons.Left)return;
-            if(Hit(e.Location)==-1){drag=true;offset=e.Location;Capture=true;}
+            if(Hit(e.Location)==-1){drag=true;offset=e.Location;if(relay==null || !relay.Routing)Capture=true;}
         }
         protected override void OnMouseUp(MouseEventArgs e){
             base.OnMouseUp(e);
@@ -245,9 +325,13 @@ namespace DefuSnap
             int i=Hit(e.Location);
 
             if(i==4){Close();return;}
-            if(!started || finishing)return;
+            if(!started || finishing || notice)return;
+            if(popupMissing && i!=3 && i!=0)return;
             switch(i){
-                case 0: large=!large;refreshPreview=true;LayoutBar();break;
+                case 0:
+                    large=!large;refreshPreview=true;
+                    AppLog.Write(large?"长截图 · 放大预览":"长截图 · 收起预览");
+                    LayoutBar();break;
                 case 1: ChooseDirection();break;
                 case 2: ToggleAuto();break;
                 case 3: Finish();break;
@@ -267,11 +351,22 @@ namespace DefuSnap
         }
 
         protected override void OnPaint(PaintEventArgs e){
-            var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+            long from=PreviewTrace.Now;
+            try {
+                PaintToolbar(e.Graphics);
+                if(preview!=null)previewTrace.Painted(from,preview.Width,preview.Height);
+            }catch{previewTrace.Failed(from);throw;}
+        }
+        void PaintToolbar(Graphics g){
+            g.SmoothingMode=SmoothingMode.AntiAlias;
             u.Box(g,ClientRectangle,12,Color.White,Color.FromArgb(125,155,167));
             Picture(g,boxes[0]);
             int y=axis==2?12:15;
-            u.Text(g,names[axis]+"  "+total.Width+" × "+total.Height+(axis==2 && started?"   "+Math.Floor(fill*100)+"%":""),u.Strong,SnapUi.Ink,u.R(110,y,222,25));
+            bool scaled=started && !output.IsEmpty && total!=output;
+            var dimensions=scaled?output:total;
+            string title=(scaled?"等比缩放  ":names[axis]+"  ")+dimensions.Width+" × "+dimensions.Height;
+            if(axis==2 && started)title+="   "+Math.Floor(fill*100)+"%";
+            u.Text(g,title,scaled?u.Mid:u.Strong,scaled?Color.FromArgb(165,88,15):SnapUi.Ink,u.R(110,y,222,25));
             u.Text(g,message,u.Mid,SnapUi.Muted,u.R(110,y+26,224,25));
             if(axis==2){
                 var info=sheet!=null?"Excel 定位":"画面识别";
@@ -294,6 +389,7 @@ namespace DefuSnap
         protected override void Dispose(bool managed){
             if(managed && !disposed){
                 disposed=true;timer.Dispose();Hotkeys(false);
+                if(relay!=null)relay.Dispose();
                 if(bridge!=null)bridge.Dispose();
                 if(sheet!=null)sheet.Dispose();
                 if(outline!=null)outline.Dispose();

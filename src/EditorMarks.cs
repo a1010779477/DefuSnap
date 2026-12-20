@@ -12,150 +12,230 @@ namespace DefuSnap
         sealed class Change
         {
             public Rectangle Rect;
-            public Bitmap Pixels;
             public List<Decal> Overlay;
-            public long Cost { get { return Pixels==null ? 0 : (long)Rect.Width*Rect.Height*4; } }
-            public void Dispose() { if (Pixels!=null) Pixels.Dispose(); }
+            public int Next, Ratio;
         }
         readonly List<Change> undo=new List<Change>(), redo=new List<Change>();
-        static void Clear(List<Change> steps)
-        { foreach (Change c in steps) c.Dispose(); steps.Clear(); }
+        static void Clear(List<Change> steps) { steps.Clear(); }
         void Remember(Change c)
         {
-            if (c.Pixels!=null) ResetPreview();
+            c.Next=numberNext;
             Clear(redo); undo.Add(c);
+            if (undo.Count>100) undo.RemoveAt(0);
+            // Bitmap resources are shared by snapshots. Drop oldest changes when
+            // masks/lenses alone cost more than the previous pixel-undo limit.
             long bytes=0;
-            for (int i=undo.Count-1;i>=0;i--)
-            {
-                bytes+=undo[i].Cost;
-                if (i!=undo.Count-1 && (bytes>128L*1024*1024 || undo.Count-i>100)) {
-                    for (int n=0;n<=i;n++) undo[n].Dispose();
-                    undo.RemoveRange(0,i+1); break;
+            foreach (Bitmap b in assets) bytes+=(long)b.Width*b.Height*4;
+            if (bytes>128L*1024*1024 && undo.Count>1) {
+                var used=new HashSet<Bitmap>();
+                foreach (var item in decals) used.Add(item.Image);
+                long kept=0;
+                for(int i=undo.Count-1;i>=0;i--) {
+                    if(undo[i].Overlay!=null)foreach(var item in undo[i].Overlay)
+                        if(item.Image!=null && used.Add(item.Image)) kept+=(long)item.Image.Width*item.Image.Height*4;
+                    if(kept>128L*1024*1024){undo.RemoveRange(0,i+1);break;}
                 }
             }
             PruneAssets();
         }
-        void RememberSelection() { Remember(new Change { Rect=selection }); }
+        void RememberSelection() { Remember(new Change { Rect=selection, Ratio=ratio }); }
         void Undo(bool forward)
         {
             List<Change> from=forward?redo:undo;
             if (from.Count==0) return;
+            AppLog.Write(forward?"重做":"撤销");
             Change c=from[from.Count-1];
-            if (mode==Mode.Sticker || TextSelected) { active=-1; mode=Mode.Select; }
+            if(mode==Mode.Sticker || TextSelected) mode=Mode.Select;
+            active=-1;
             if (c.Overlay!=null) {
                 List<Decal> old=decals; decals=c.Overlay; c.Overlay=old;
-            }
-            else if (c.Pixels!=null) {
-                ResetPreview();
-                Bitmap prev=source.Clone(c.Rect, source.PixelFormat);
-                using (Graphics g=Graphics.FromImage(source)) {
-                    g.CompositingMode=CompositingMode.SourceCopy;
-                    g.DrawImageUnscaled(c.Pixels,c.Rect.Location);
-                }
-                c.Dispose(); c.Pixels=prev;
+                int n=numberNext; numberNext=c.Next; c.Next=n;
             } else {
                 Rectangle r=selection; selection=c.Rect; c.Rect=r;
+                int lastRatio=ratio;ratio=c.Ratio;c.Ratio=lastRatio;ratios=false;
                 if (panoramic) Fit();
             }
             from.RemoveAt(from.Count-1); (forward?undo:redo).Add(c);
             LayoutTools(); RefreshHover(); Invalidate();
         }
-
-        void ChangePixels(Rectangle r, Action<Graphics,Change> draw)
-        {
-            r=Rectangle.Intersect(selection,r);
-            if (r.Width<=0 || r.Height<=0) return;
-            Change c=new Change { Rect=r, Pixels=source.Clone(r,source.PixelFormat) };
-            try {
-                using (Graphics g=Graphics.FromImage(source)) {
-                    g.SetClip(r); g.SmoothingMode=SmoothingMode.AntiAlias; draw(g,c);
-                }
-                Remember(c);
-            }
-            catch {
-                using (Graphics g=Graphics.FromImage(source)) g.DrawImageUnscaled(c.Pixels,c.Rect.Location);
-                c.Dispose();
-                MessageBox.Show(this,"这次标记未能应用，请尝试缩小范围后再试。","德芙截图工具");
-            }
-        }
-        bool IsBrush { get { return mode==Mode.Pen || mode==Mode.Mask && shape==2; } }
+        bool IsBrush { get { return mode==Mode.Pen || mode==Mode.Mask && shape==2 || mode==Mode.Eraser && eraseType<2; } }
         void ApplyMark()
         {
+            if(mode==Mode.Eraser){Erase();return;}
             Rectangle r=Rect(start,end);
-            if (!IsBrush && (start==end || ((mode==Mode.Mask || mode==Mode.Box || mode==Mode.Oval) && (r.Width<2 || r.Height<2)))) return;
-            if (IsBrush)
-            {
-                int l=start.X,t=start.Y,x=l,y=t;
-                foreach (Point p in points) { l=Math.Min(l,p.X); t=Math.Min(t,p.Y); x=Math.Max(x,p.X); y=Math.Max(y,p.Y); }
-                r=Rectangle.FromLTRB(l,t,x,y);
+            if (!IsBrush && (start==end || ((mode==Mode.Mask || mode==Mode.Box || mode==Mode.Oval || mode==Mode.Lens) && (r.Width<2 || r.Height<2)))) return;
+            CommitVector(IsBrush?points.ToArray():new Point[]{start,end});
+        }
+        void CommitVector(Point[] coords)
+        {
+            var d=NewVector(coords);
+            if(d.Kind==Mode.Mask || d.Kind==Mode.Lens) {
+                if(!SampleMark(ref d,decals.Count))return;
             }
-            r=Expanded(r, mode==Mode.Mask ? (shape==2 ? brushes[diameter]/2+1 : 0) : (mode==Mode.Arrow ? widths[weight]*4 : widths[weight])+3);
-            ChangePixels(r,delegate(Graphics g,Change c) {
-                if (mode!=Mode.Mask) DrawMark(g);
-                else if (style==6) DrawMasked(g,Brushes.Black);
-                else
-                {
-                    using (Bitmap pixels=c.Pixels.Clone(new Rectangle(Point.Empty,c.Pixels.Size),PixelFormat.Format32bppArgb)) {
-                        MaskPixels(pixels, style);
-                        using (TextureBrush texture=new TextureBrush(pixels,WrapMode.Clamp))
-                        {
-                            texture.TranslateTransform(c.Rect.X,c.Rect.Y);
-                            g.InterpolationMode=InterpolationMode.NearestNeighbor;
-                            DrawMasked(g,texture);
+            var previous=Snapshot();
+            decals.Add(d);Remember(new Change{Overlay=previous});
+            if(mode==Mode.Lens) active=decals.Count-1;
+            AppLog.Write("添加标记 "+mode);
+        }
+        Decal NewVector(Point[] coords)
+        {
+            int l=coords[0].X,t=coords[0].Y,r=l,b=t;
+            foreach(Point p in coords){ l=Math.Min(l,p.X);t=Math.Min(t,p.Y);r=Math.Max(r,p.X);b=Math.Max(b,p.Y); }
+            float cx=(l+r)*.5f,cy=(t+b)*.5f;
+            PointF[] v=new PointF[coords.Length];
+            for(int i=0;i<coords.Length;i++)v[i]=new PointF(coords[i].X-cx,coords[i].Y-cy);
+            var d=new Decal{Kind=mode,X=cx,Y=cy,Tint=ink,Nodes=v,Line=stroke,Shape=shape,Style=style,Value=lensZoom};
+            float w=Math.Max(1,r-l),h=Math.Max(1,b-t);
+            if(mode==Mode.Mask) {
+                d.Line=brushes[diameter];
+                if(shape==2){w+=d.Line+2;h+=d.Line+2;}
+            }
+            if(mode==Mode.Lens)d.Shape=lensShape;
+            if(mode==Mode.Number){ w=h=numberSize;d.Value=numberNext;d.Style=numberFormat; }
+            d.Extent=new SizeF(w,h);d.Size=Math.Max(w,h);
+            return d;
+        }
+        // Re-sample the underlying source after moving a mask or lens. No
+        // sampled bitmap ever enters the saved editable-layer stream.
+        bool SampleMark(ref Decal d,int below)
+        {
+            if(d.Kind!=Mode.Mask && d.Kind!=Mode.Lens)return true;
+            if(d.Kind==Mode.Mask && d.Style==6){d.Image=null;return true;}
+            float zoom=d.Kind==Mode.Lens ? lensLevels[d.Value] : 1;
+            int w=Bound((int)Math.Ceiling(d.Width/zoom),1,Math.Max(1,source.Width));
+            int h=Bound((int)Math.Ceiling(d.Height/zoom),1,Math.Max(1,source.Height));
+            Rectangle sample=new Rectangle((int)Math.Round(d.X-w*.5f),(int)Math.Round(d.Y-h*.5f),w,h);
+            Rectangle clipped=Rectangle.Intersect(selection,sample);
+            Bitmap image=null;
+            try {
+                image=new Bitmap(w,h,PixelFormat.Format32bppArgb);
+                using(Graphics g=Graphics.FromImage(image)){
+                    g.Clear(Color.White);
+                    if(clipped.Width>0 && clipped.Height>0){
+                        g.TranslateTransform(-sample.Left,-sample.Top);
+                        g.SetClip(clipped);
+                        g.DrawImage(source,clipped,clipped,GraphicsUnit.Pixel);
+                        // Never copy a clear crop through an earlier privacy cover.
+                        for(int i=0;i<below;i++){
+                            var obj=decals[i];
+                            if((obj.Permanent || d.Kind==Mode.Lens) && PlacedBounds(obj).IntersectsWith(clipped))
+                                RenderLayer(g,obj);
                         }
                     }
                 }
-            });
+                if(d.Kind==Mode.Mask) MaskPixels(image,d.Style);
+                d.Image=image;assets.Add(image);return true;
+            }catch(Exception){
+                if(image!=null)image.Dispose();
+                MessageBox.Show(this,"没有足够的空间生成此标注，请缩小范围后再试。","德芙截图工具");
+                return false;
+            }
         }
-        void DrawMasked(Graphics g,Brush b)
+        static RectangleF NodeBox(Decal d)
         {
-            if (shape==0) g.FillRectangle(b,Rect(start,end));
-            else if (shape==1) g.FillEllipse(b,Rect(start,end));
-            else Stroke(g,b,brushes[diameter]);
+            PointF a=d.Nodes[0],b=d.Nodes[d.Nodes.Length-1];
+            return new RectangleF(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Abs(a.X-b.X),Math.Abs(a.Y-b.Y));
         }
-        void Stroke(Graphics g,Brush b,float width)
+        static PointF[] ArrowHead(PointF a, PointF b,float width,out PointF shaft)
         {
-            if (points.Count==1) { g.FillEllipse(b,start.X-width/2,start.Y-width/2,width,width); return; }
-            using (Pen p=new Pen(b,width)) {
-                p.StartCap=p.EndCap=LineCap.Round; p.LineJoin=LineJoin.Round;
-                g.DrawLines(p,points.ToArray());
+            float x=b.X-a.X,y=b.Y-a.Y,len=(float)Math.Sqrt(x*x+y*y);
+            if(len<.001f){shaft=b;return null;}
+            x/=len;y/=len;
+            // Solid triangular arrowhead, square base and narrow round-ended stem.
+            float length=Math.Min(len*.72f,Math.Min(12*width,5*width+len*.036f));
+            float wing=length*.32f;
+            shaft=new PointF(b.X-x*length,b.Y-y*length);
+            return new[]{b,new PointF(shaft.X-y*wing,shaft.Y+x*wing),new PointF(shaft.X+y*wing,shaft.Y-x*wing)};
+        }
+        static Pen MarkPen(Decal d,Color c,float extra=0)
+        {
+            Pen p=new Pen(c,d.Line+extra){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round};
+            if(d.Kind==Mode.Dash){p.DashPattern=new float[]{3.3f,2.05f};p.DashCap=DashCap.Round;}
+            return p;
+        }
+        static GraphicsPath PathOf(Decal d,bool areaOnly,float extra)
+        {
+            var path=new GraphicsPath(FillMode.Winding);
+            bool filled=true;
+            if(!d.IsMark || d.Kind==Mode.Number){
+                RectangleF rect=new RectangleF(-d.Width/2,-d.Height/2,d.Width,d.Height);
+                if(d.Kind==Mode.Number && d.Style<2)path.AddEllipse(rect);else path.AddRectangle(rect);
+                return path;
+            }
+            RectangleF r=NodeBox(d);
+            if(d.Kind==Mode.Mask && d.Shape!=2 || d.Kind==Mode.Lens){
+                if(d.Shape==1)path.AddEllipse(r);else path.AddRectangle(r);
+            } else if(d.Nodes.Length<2) {
+                float width=d.Line+extra;
+                path.AddEllipse(-width/2,-width/2,width,width);
+            } else {
+                filled=false;
+                if(d.Kind==Mode.Box) path.AddRectangle(r);
+                else if(d.Kind==Mode.Oval)path.AddEllipse(r);
+                else path.AddLines(d.Nodes);
+            }
+            if(!filled && areaOnly){
+                using(var pen=MarkPen(d,Color.Black,extra))path.Widen(pen);
+                if(d.Kind==Mode.Arrow) {
+                    PointF tail;
+                    var head=ArrowHead(d.Nodes[0],d.Nodes[1],d.Line,out tail);
+                    if(head!=null)path.AddPolygon(head);
+                }
+            }
+            return path;
+        }
+        static void DrawVector(Graphics g,Decal d)
+        {
+            if(d.Kind==Mode.Number){PaintNumber(g,d);return;}
+            g.ScaleTransform(d.VectorScale,d.VectorScale);
+            if(d.Kind==Mode.Mask || d.Kind==Mode.Lens){
+                if(d.Kind==Mode.Lens && d.Nodes[0]==d.Nodes[1])return;
+                using(var clip=PathOf(d,true,0)) {
+                    if(d.Image!=null){
+                        var s=g.Save();g.SetClip(clip,CombineMode.Intersect);
+                        g.InterpolationMode=d.Kind==Mode.Lens?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
+                        g.PixelOffsetMode=PixelOffsetMode.Half;
+                        g.DrawImage(d.Image,-d.Extent.Width/2,-d.Extent.Height/2,d.Extent.Width,d.Extent.Height);
+                        g.Restore(s);
+                    } else if(d.Kind==Mode.Mask){
+                        if(d.Style==6)g.FillPath(Brushes.Black,clip);
+                        else using(var hatch=new HatchBrush(HatchStyle.LargeCheckerBoard,Color.FromArgb(197,dark),Color.FromArgb(161,Color.White)))
+                            g.FillPath(hatch,clip);
+                    }
+                    if(d.Kind==Mode.Lens)using(Pen pen=MarkPen(d,d.Tint))g.DrawPath(pen,clip);
+                }
+                return;
+            }
+            using(Pen pen=MarkPen(d,d.Tint))
+            using(Brush brush=new SolidBrush(d.Tint)){
+                if(d.Kind==Mode.Arrow){
+                    PointF tail;
+                    var head=ArrowHead(d.Nodes[0],d.Nodes[1],d.Line,out tail);
+                    if(head!=null){g.DrawLine(pen,d.Nodes[0],tail);g.FillPolygon(brush,head);}
+                } else using(var path=PathOf(d,false,0)){
+                    if(d.Nodes.Length==1)g.FillPath(brush,path);else g.DrawPath(pen,path);
+                }
             }
         }
         void DrawMark(Graphics g)
         {
-            Rectangle r=Rect(start,end);
-            int w=widths[weight];
-            if (mode==Mode.Mask) {
-                using (Brush b=new HatchBrush(HatchStyle.LargeCheckerBoard,Color.FromArgb(197,dark),Color.FromArgb(161,Color.White)))
-                    DrawMasked(g,b);
-                if (shape!=2 && r.Width>0 && r.Height>0)
-                using (Pen frame=new Pen(accent,Math.Max(1,1/scale))) {
-                    if (shape==0) g.DrawRectangle(frame,r); else g.DrawEllipse(frame,r);
+            if(mode==Mode.Eraser){PaintErase(g);return;}
+            if(!IsBrush && (start==end || ((mode==Mode.Oval || mode==Mode.Box || mode==Mode.Mask || mode==Mode.Lens)
+                && (start.X==end.X || start.Y==end.Y))))return;
+            var d=NewVector(IsBrush?points.ToArray():new[]{start,end});
+            if(mode==Mode.Lens){
+                Rectangle r=Rect(start,end);
+                if(r.Width<2 || r.Height<2)return;
+                float k=lensLevels[lensZoom];
+                var s=g.Save();
+                using(var path=new GraphicsPath()){
+                    if(lensShape==1)path.AddEllipse(r);else path.AddRectangle(r);
+                    g.SetClip(path,CombineMode.Intersect);
+                    g.DrawImage(source,r,d.X-r.Width/k/2,d.Y-r.Height/k/2,r.Width/k,r.Height/k,GraphicsUnit.Pixel);
                 }
-                return;
+                g.Restore(s);
             }
-            using (Pen p=new Pen(ink,w))
-            using (Brush b=new SolidBrush(ink))
-            {
-                p.LineJoin=LineJoin.Round;
-                p.StartCap=p.EndCap=LineCap.Round;
-                if (mode==Mode.Pen) Stroke(g,b,w);
-                else if (mode==Mode.Box) g.DrawRectangle(p,r);
-                else if (mode==Mode.Oval && r.Width>0 && r.Height>0) g.DrawEllipse(p,r);
-                else if (mode==Mode.Line || mode==Mode.Dash) {
-                    if (mode==Mode.Dash) { p.DashPattern=new float[] { 3.3f,2.05f }; p.DashCap=DashCap.Round; }
-                    g.DrawLine(p,start,end);
-                } else if (mode==Mode.Arrow && start!=end)
-                {
-                    float dx=end.X-start.X,dy=end.Y-start.Y, len=(float)Math.Sqrt(dx*dx+dy*dy);
-                    dx/=len; dy/=len;
-                    float back=Math.Min(len*.64f,w*4+6), wing=back*.48f;
-                    PointF c=new PointF(end.X-dx*back*.8f,end.Y-dy*back*.8f);
-                    g.DrawLine(p,start,c);
-                    g.FillPolygon(b,new PointF[] { end, new PointF(end.X-dx*back-dy*wing,end.Y-dy*back+dx*wing),
-                        c, new PointF(end.X-dx*back+dy*wing,end.Y-dy*back-dx*wing) });
-                }
-            }
+            RenderLayer(g,d);
         }
         // Work on a cropped 32-bit copy. Blur has bounded scratch space even for tall captures.
         static unsafe void BlurPass(byte* first, int jump,int lines,int count,int lineStep,int radius)

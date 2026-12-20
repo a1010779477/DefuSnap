@@ -35,6 +35,8 @@ namespace DefuSnap
             top = Math.Max(0, Math.Min(200,top));
             percent = Math.Max(55, Math.Min(180,percent));
             if (previewShelf == null) {
+                AppLog.Stage("晾衣架设置预览","开始生成",-1,0,0);
+                long from=PreviewTrace.Now;
                 var demo = new PinShelf(true);
                 try {
                     demo.style = style;
@@ -51,6 +53,7 @@ namespace DefuSnap
                     if (strip.Visible || beforeSuspend) resume = true;
                     previewShelf = demo;
                     RefreshVisibility();
+                    AppLog.Stage("晾衣架设置预览","布局就绪",PreviewTrace.Now-from,0,0);
                     demo.strip.Open(false);
                     demo.clock.Start();
                 } catch {

@@ -10,7 +10,7 @@ namespace DefuSnap
 {
     internal sealed class CollageForm : Form
     {
-        const int BaseWidth=1020, BaseHeight=654;
+        const int BaseWidth=1020, BaseHeight=674;
         readonly SnapUi u=new SnapUi(BaseWidth,BaseHeight);
         readonly string[] paths;
         readonly CollagePreview preview;
@@ -18,7 +18,9 @@ namespace DefuSnap
         readonly SnapButton horizontal,vertical,free,undo,reset,before,after,finish,cancel,equal,trim;
         readonly SnapButton quality,crop,restore,save;
         public bool SavedDirectly { get; private set; }
-        readonly Panel sidebar,linearTools,freeTools;
+        readonly Panel sidebar,linearTools,freeTools,borderTools;
+        readonly SnapButton noBorder,whiteBorder,blackBorder,customBorder,applyBorder,thinner,thicker;
+        const int MaxBorder=128;
         readonly CancellationTokenSource cancelWork=new CancellationTokenSource();
         readonly List<CollageSheet> history=new List<CollageSheet>();
         List<CollageSource> photos;
@@ -44,7 +46,7 @@ namespace DefuSnap
             reset=u.Button(this,"重置布局","","normal",u.R(901,18,99,38),ResetLayout);
             undo.Anchor=reset.Anchor=AnchorStyles.Right|AnchorStyles.Top;
             preview=new CollagePreview(u,Remember,RefreshTransform,Choose) {
-                Bounds=u.R(20,74,724,496),Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right
+                Bounds=u.R(20,74,724,516),Anchor=AnchorStyles.Top|AnchorStyles.Bottom|AnchorStyles.Left|AnchorStyles.Right
             };
             Controls.Add(preview);
             preview.CropChanged+=RefreshPage;
@@ -57,49 +59,64 @@ namespace DefuSnap
             restore=u.Button(this,"恢复画布","","normal",u.R(715,18,88,38),delegate{
                 Remember();sheet.Crop=RectangleF.Empty;preview.SetCropping(false);
             });
-            sidebar=new Panel {BackColor=Color.White,Bounds=u.R(764,78,232,488),
+            sidebar=new Panel {BackColor=Color.White,Bounds=u.R(764,78,232,508),
                 Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
             Controls.Add(sidebar);
             sidebar.Paint+=PaintSidebar;
-            strip=new CollageStrip(u,Choose) {Bounds=u.R(10,42,212,196), Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Bottom};
+            strip=new CollageStrip(u,Choose) {Bounds=new Rectangle(u.P(10),u.P(42),u.P(212),3*u.P(49)), Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Bottom};
             sidebar.Controls.Add(strip);
-            before=u.Button(sidebar,"前移","","normal",u.R(10,249,101,33),delegate { Shift(-1); });
-            after=u.Button(sidebar,"后移","","normal",u.R(120,249,102,33),delegate { Shift(1); });
+            before=u.Button(sidebar,"前移","","normal",u.R(10,198,101,33),delegate { Shift(-1); });
+            after=u.Button(sidebar,"后移","","normal",u.R(120,198,102,33),delegate { Shift(1); });
             before.Anchor=after.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
 
             linearTools=AddTools();
             linearTools.Paint+=PaintLinear;
-            u.Button(linearTools,"","minus","normal",u.R(95,15,34,32),delegate{StepGap(-1);}).AccessibleName="减小间距";
-            u.Button(linearTools,"","plus","normal",u.R(188,15,34,32),delegate{StepGap(1);}).AccessibleName="增大间距";
-            u.Button(linearTools,"无间距","","normal",u.R(10,56,67,31),delegate{SetGap(0);});
-            u.Button(linearTools,"8 px","","normal",u.R(83,56,67,31),delegate{SetGap(8);});
-            u.Button(linearTools,"16 px","","normal",u.R(156,56,66,31),delegate{SetGap(16);});
-            equal=u.Button(linearTools,"统一高度","","normal",u.R(10,102,212,35),delegate{
+            u.Button(linearTools,"","minus","normal",u.R(95,4,34,32),delegate{StepGap(-1);}).AccessibleName="减小间距";
+            u.Button(linearTools,"","plus","normal",u.R(188,4,34,32),delegate{StepGap(1);}).AccessibleName="增大间距";
+            u.Button(linearTools,"无间距","","normal",u.R(10,43,67,31),delegate{SetGap(0);});
+            u.Button(linearTools,"8 px","","normal",u.R(83,43,67,31),delegate{SetGap(8);});
+            u.Button(linearTools,"16 px","","normal",u.R(156,43,66,31),delegate{SetGap(16);});
+            equal=u.Button(linearTools,"自动等高","","normal",u.R(10,81,212,32),delegate{
                 Remember();sheet.EqualSize=!sheet.EqualSize;RefreshPage();
             });
 
             freeTools=AddTools();
             freeTools.Paint+=PaintFree;
-            u.Button(freeTools,"","minus","normal",u.R(83,13,34,32),delegate{ScaleItem(1/1.1f);}).AccessibleName="缩小图片";
-            u.Button(freeTools,"","plus","normal",u.R(188,13,34,32),delegate{ScaleItem(1.1f);}).AccessibleName="放大图片";
-            u.Button(freeTools,"−15°","","normal",u.R(70,54,48,32),delegate{Rotate(-15);});
-            u.Button(freeTools,"+15°","","normal",u.R(174,54,48,32),delegate{Rotate(15);});
-            u.Button(freeTools,"还原尺寸和角度","","normal",u.R(10,98,212,35),delegate{
+            u.Button(freeTools,"","minus","normal",u.R(83,4,34,32),delegate{ScaleItem(1/1.1f);}).AccessibleName="缩小图片";
+            u.Button(freeTools,"","plus","normal",u.R(188,4,34,32),delegate{ScaleItem(1.1f);}).AccessibleName="放大图片";
+            u.Button(freeTools,"−15°","","normal",u.R(70,43,48,32),delegate{Rotate(-15);});
+            u.Button(freeTools,"+15°","","normal",u.R(174,43,48,32),delegate{Rotate(15);});
+            u.Button(freeTools,"还原大小/角度","","normal",u.R(10,81,101,32),delegate{
                 Remember(); sheet.Current.Scale=1; sheet.Current.Angle=0; RefreshPage();
             });
-            trim=u.Button(freeTools,"收紧画布","","normal",u.R(10,142,212,35),delegate{
+            trim=u.Button(freeTools,"收紧画布","","normal",u.R(120,81,102,32),delegate{
                 Remember();sheet.Trim=!sheet.Trim;RefreshPage();
             });
-            cancel=u.Button(this,"取消","","normal",u.R(649,592,82,41),delegate{Close();});
-            save=u.Button(this,"保存 PNG","save","normal",u.R(740,592,106,41),delegate{Export(true);});
-            finish=u.Button(this,"下一步 · 编辑","","primary",u.R(855,592,145,41),Complete);
+            borderTools=AddTools(385,122);
+            borderTools.Paint+=PaintBorder;
+            applyBorder=u.Button(borderTools,"应用到全部","","normal",u.R(120,3,102,32),ApplyBorder);
+            noBorder=u.Button(borderTools,"无边框","","normal",u.R(10,43,56,32),delegate{SetBorder(0,sheet.Current.BorderColor);});
+            whiteBorder=u.Button(borderTools,"白色","","normal",u.R(71,43,43,32),delegate{PickBorder(Color.White);});
+            blackBorder=u.Button(borderTools,"黑色","","normal",u.R(119,43,43,32),delegate{PickBorder(Color.Black);});
+            customBorder=u.Button(borderTools,"自定义","","normal",u.R(167,43,55,32),delegate{
+                using(var dialog=new ColorDialog{FullOpen=true,Color=sheet.Current.BorderColor}) {
+                    if(dialog.ShowDialog(this)==DialogResult.OK)PickBorder(dialog.Color);
+                }
+            });
+            thinner=u.Button(borderTools,"","minus","normal",u.R(95,83,34,32),delegate{StepBorder(-1);});
+            thicker=u.Button(borderTools,"","plus","normal",u.R(188,83,34,32),delegate{StepBorder(1);});
+            thinner.AccessibleName="减小边框线宽";
+            thicker.AccessibleName="增大边框线宽";
+            cancel=u.Button(this,"取消","","normal",u.R(649,612,82,41),delegate{Close();});
+            save=u.Button(this,"保存 PNG","save","normal",u.R(740,612,106,41),delegate{Export(true);});
+            finish=u.Button(this,"下一步 · 编辑","","primary",u.R(855,612,145,41),Complete);
             finish.Anchor=save.Anchor=cancel.Anchor=AnchorStyles.Right|AnchorStyles.Bottom;
             SetBusy(true);
         }
 
-        Panel AddTools() {
+        Panel AddTools(int top=241,int height=139) {
             var panel=new Panel {
-                Bounds=u.R(0,295,232,191),BackColor=Color.White,
+                Bounds=u.R(0,top,232,height),BackColor=Color.White,
                 Anchor=AnchorStyles.Left|AnchorStyles.Bottom,Visible=false
             };
             sidebar.Controls.Add(panel); return panel;
@@ -122,15 +139,20 @@ namespace DefuSnap
 
         protected override async void OnShown(EventArgs e) {
             base.OnShown(e);
+            AppLog.Stage("拼图预览","开始加载",-1,0,0);
+            long start=PreviewTrace.Now;
             try {
                 var token=cancelWork.Token;
                 var loaded=await Task.Run(delegate{return CollageSource.Load(paths,token);});
                 if(disposed){foreach(var source in loaded)source.Dispose();return;}
                 photos=loaded;
                 sheet=new CollageSheet(photos); RefreshPage(); preview.Focus();
+                AppLog.Stage("拼图预览","加载并生成布局",PreviewTrace.Now-start,layout.Output.Width,layout.Output.Height);
             }
-            catch(OperationCanceledException) {}
+            catch(OperationCanceledException) {AppLog.Stage("拼图预览","取消加载",PreviewTrace.Now-start,0,0);}
             catch(Exception ex){
+                AppLog.Stage("拼图预览","加载失败",PreviewTrace.Now-start,0,0);
+                AppLog.Fault("拼图预览 · 加载或生成",ex);
                 if(!disposed)MessageBox.Show(this,ex.Message,"无法拼图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
             finally{
@@ -149,7 +171,10 @@ namespace DefuSnap
             try {
                 var token=cancelWork.Token;
                 var frame=layout;
+                AppLog.Stage("拼图成图","开始渲染",-1,frame.Output.Width,frame.Output.Height);
+                long start=PreviewTrace.Now;
                 var bitmap=await Task.Run(delegate{return frame.Render(token);});
+                AppLog.Stage("拼图成图","渲染成功",PreviewTrace.Now-start,bitmap.Width,bitmap.Height);
                 try {
                     if(disposed || token.IsCancellationRequested)return;
                     if(savePng) {
@@ -161,8 +186,9 @@ namespace DefuSnap
                 }
                 finally { if(bitmap!=null)bitmap.Dispose(); }
             }
-            catch(OperationCanceledException) {}
+            catch(OperationCanceledException) {AppLog.Write("拼图 · 取消成图");}
             catch(Exception ex) {
+                AppLog.Fault("拼图成图 · 生成或保存",ex);
                 if(!disposed)MessageBox.Show(this,"拼图未能生成。请减少图片数量或缩小图片后再试。"+
                     Environment.NewLine+ex.Message,"无法拼图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
@@ -196,7 +222,7 @@ namespace DefuSnap
 
         void SetMode(CollageMode mode) {
             if(busy || sheet.Mode==mode)return;
-            preview.EndDrag(); Remember(); sheet.Mode=mode; sheet.Crop=RectangleF.Empty; RefreshPage();
+            preview.EndDrag(); Remember(); sheet.Mode=mode; sheet.EqualSize=true; sheet.Crop=RectangleF.Empty; RefreshPage();
         }
         void Remember() {
             if(history.Count>=60)history.RemoveAt(0);
@@ -230,6 +256,48 @@ namespace DefuSnap
             Remember();sheet.Current.Angle=CollageSheet.Wrap(sheet.Current.Angle+step);RefreshPage();
         }
 
+        void PickBorder(Color color) {
+            SetBorder(sheet.Current.BorderWidth==0?4:sheet.Current.BorderWidth,color);
+        }
+        void StepBorder(int direction) {
+            var p=sheet.Current;
+            SetBorder(p.BorderWidth+direction*((ModifierKeys&Keys.Shift)!=0?10:1),p.BorderColor);
+        }
+        void SetBorder(int width,Color color) {
+            var p=sheet.Current;
+            width=Math.Max(0,Math.Min(MaxBorder,width));
+            if(p.BorderWidth==width && p.BorderColor.ToArgb()==color.ToArgb())return;
+            Remember();
+            p.BorderWidth=width;p.BorderColor=color;
+            RefreshPage();
+        }
+        bool SameBorder(CollageSheet.Piece p) {
+            var current=sheet.Current;
+            return p.BorderWidth==current.BorderWidth &&
+                   (p.BorderWidth==0 || p.BorderColor.ToArgb()==current.BorderColor.ToArgb());
+        }
+        void ApplyBorder() {
+            Remember();
+            var current=sheet.Current;
+            foreach(var p in sheet.Pieces) {
+                p.BorderWidth=current.BorderWidth;
+                p.BorderColor=current.BorderColor;
+            }
+            RefreshPage();
+        }
+        void RefreshBorder() {
+            var p=sheet.Current;
+            bool frame=p.BorderWidth>0;
+            int color=p.BorderColor.ToArgb();
+            noBorder.Highlight(!frame);
+            whiteBorder.Highlight(frame && color==Color.White.ToArgb());
+            blackBorder.Highlight(frame && color==Color.Black.ToArgb());
+            customBorder.Highlight(frame && color!=Color.White.ToArgb() && color!=Color.Black.ToArgb());
+            applyBorder.Enabled=!sheet.Pieces.TrueForAll(SameBorder);
+            thinner.Enabled=frame;thicker.Enabled=p.BorderWidth<MaxBorder;
+            borderTools.Invalidate();
+        }
+
         void RefreshTransform() {
             layout=sheet.Layout();
             preview.ShowLayout(sheet,layout);
@@ -253,7 +321,9 @@ namespace DefuSnap
             after.Text=sheet.Free?"置于顶层":"后移";
             before.Enabled=sheet.Selected>0;
             after.Enabled=sheet.Selected<sheet.Pieces.Count-1;
-            equal.Text=sheet.Horizontal?"统一高度":"统一宽度";
+            equal.Text=sheet.Horizontal?"自动等高":"自动等宽";
+            borderTools.Visible=true;
+            RefreshBorder();
             strip.Bind(sheet);
             linearTools.Invalidate();freeTools.Invalidate();sidebar.Invalidate();Invalidate();
         }
@@ -293,28 +363,44 @@ namespace DefuSnap
             if(sheet==null)return;
             string item=(sheet.Selected+1)+" / "+paths.Length;
             u.Text(g,item,u.Mid,SnapUi.Muted,u.R(128,1,91,39),ContentAlignment.MiddleRight);
-            using(var line=new Pen(SnapUi.Line))
-                g.DrawLine(line,u.P(10),linearTools.Top,u.P(222),linearTools.Top);
+            using(var line=new Pen(SnapUi.Line)) {
+                foreach(int y in new[]{linearTools.Top-u.P(5),borderTools.Top-u.P(3)})
+                    g.DrawLine(line,u.P(10),y,u.P(222),y);
+            }
+        }
+
+        void PaintBorder(object sender,PaintEventArgs e) {
+            if(sheet==null)return;
+            var g=e.Graphics;
+            var p=sheet.Current;
+            u.Text(g,"第 "+(sheet.Selected+1)+" 张边框",u.Mid,SnapUi.Ink,u.R(11,3,84,32));
+            if(p.BorderWidth>0) {
+                g.SmoothingMode=SmoothingMode.AntiAlias;
+                u.Box(g,u.R(95,11,16,16),4,p.BorderColor,SnapUi.Muted);
+            }
+            u.Text(g,"边框线宽",u.Mid,SnapUi.Ink,u.R(11,83,78,32));
+            u.Text(g,p.BorderWidth+" px",u.Mid,SnapUi.Ink,u.R(130,83,58,32),ContentAlignment.MiddleCenter);
         }
 
         void PaintLinear(object sender,PaintEventArgs e) {
             if(sheet==null)return;
             Graphics g=e.Graphics;
-            u.Text(g,"图片间距",u.Mid,SnapUi.Ink,u.R(11,15,78,32));
-            u.Text(g,sheet.Gap+" px",u.Mid,SnapUi.Ink,u.R(130,15,58,32),ContentAlignment.MiddleCenter);
-            u.Text(g,sheet.EqualSize?(sheet.Horizontal?"等比缩小到最矮一张的高度":"等比缩小到最窄一张的宽度"):
-                "保留图片原尺寸，居中对齐",u.Small,SnapUi.Muted,u.R(5,142,222,35),ContentAlignment.MiddleCenter);
+            u.Text(g,"图片间距",u.Mid,SnapUi.Ink,u.R(11,4,78,32));
+            u.Text(g,sheet.Gap+" px",u.Mid,SnapUi.Ink,u.R(130,4,58,32),ContentAlignment.MiddleCenter);
+            u.Text(g,sheet.EqualSize?(sheet.Horizontal?"按含边框的最大高度等比缩放":"按含边框的最大宽度等比缩放"):
+                "保留图片原尺寸，居中对齐",u.Small,SnapUi.Muted,u.R(5,114,222,24),ContentAlignment.MiddleCenter);
         }
 
         void PaintFree(object sender,PaintEventArgs e) {
             if(sheet==null)return;
             Graphics g=e.Graphics;
             var p=sheet.Current;
-            u.Text(g,"缩放",u.Mid,SnapUi.Ink,u.R(11,13,60,32));
+            u.Text(g,"缩放",u.Mid,SnapUi.Ink,u.R(11,4,60,32));
             string scale=(p.Scale*100f).ToString(p.Scale<.1f?"0.#":"0")+"%";
-            u.Text(g,scale,u.Mid,SnapUi.Ink,u.R(117,13,71,32),ContentAlignment.MiddleCenter);
-            u.Text(g,"旋转",u.Mid,SnapUi.Ink,u.R(11,54,58,32));
-            u.Text(g,p.Angle.ToString("0")+"°",u.Mid,SnapUi.Ink,u.R(119,54,54,32),ContentAlignment.MiddleCenter);
+            u.Text(g,scale,u.Mid,SnapUi.Ink,u.R(117,4,71,32),ContentAlignment.MiddleCenter);
+            u.Text(g,"旋转",u.Mid,SnapUi.Ink,u.R(11,43,58,32));
+            u.Text(g,p.Angle.ToString("0")+"°",u.Mid,SnapUi.Ink,u.R(119,43,54,32),ContentAlignment.MiddleCenter);
+            u.Text(g,"Shift + 滚轮微调角度",u.Small,SnapUi.Muted,u.R(5,114,222,24),ContentAlignment.MiddleCenter);
         }
 
         protected override void OnPaint(PaintEventArgs e) {

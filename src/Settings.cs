@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class SettingsForm : Form
+    internal sealed partial class SettingsForm : Form
     {
         readonly Bitmap logo = Brand.DrawIcon(128);
         readonly SnapUi u = new SnapUi(564, 654);
@@ -24,9 +24,11 @@ namespace DefuSnap
         internal int PinPercent {get;private set;}
         internal int PinStyle {get{return pinStyle;}}
         public event Action PinSettingsRequested;
-        internal void Appearance(int style,int offset,int percent,bool hints){
+        internal void Appearance(int style,int offset,int percent,bool hints,bool rack){
+            Rack=rack;
             PinHints=hints;
             pinStyle=style;PinOffset=offset;PinPercent=percent;
+            pinToggle.Checked=true;
             pinToggle.Parent.Invalidate();
             Changed();
         }
@@ -40,6 +42,19 @@ namespace DefuSnap
         Keys savedKey;
         bool savedAuto;
         string notice = "";
+        public event Action DelayRequested;
+        public event Action DelaySettingsRequested;
+        int seconds=3;
+        bool useDelay;
+        readonly SnapButton timed;
+        SnapButton delaySettings;
+        internal void ReflectDelay(int value,bool hotkey){
+            seconds=value;useDelay=hotkey;
+            timed.AccessibleDescription="立即开始 "+seconds+" 秒倒计时，结束后选择截图区域。";
+            delaySettings.Text="延时设置  "+seconds+" 秒";
+            delaySettings.AccessibleName="延时设置，当前 "+seconds+" 秒";
+            key.Parent.Invalidate();
+        }
         public event Action StickersRequested;
         public event Action ContactRequested;
         public event Action<string[]> PicturesRequested;
@@ -52,7 +67,7 @@ namespace DefuSnap
             savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "德芙截图工具 · 1.2.0 正式版";
+            Text = "德芙截图工具 · 1.3.0 正式版";
             AutoScaleMode = AutoScaleMode.None;
             Font = u.Normal;
             BackColor = SnapUi.Background;
@@ -62,11 +77,12 @@ namespace DefuSnap
             MinimizeBox = true;
             ClientSize = new Size(u.P(564), u.P(654));
             DoubleBuffered = true;
-            u.Button(this, "开始截图", "snap", "primary", u.R(28, 83, 121, 51), capture);
-            u.Button(this, "历史截图", "history", "secondary", u.R(157, 83, 121, 51), history);
-            var pictures=u.Button(this,"图片功能","picture","secondary",u.R(286,83,121,51),delegate{Pictures(null);});
+            u.Button(this, "开始截图", "snap", "primary", u.R(28, 83, 96, 51), capture);
+            timed=u.Button(this,"延时截图","timer","secondary",u.R(131,83,96,51),delegate{if(DelayRequested!=null)DelayRequested();});
+            u.Button(this, "历史截图", "history", "secondary", u.R(234, 83, 96, 51), history);
+            var pictures=u.Button(this,"图片功能","picture","secondary",u.R(337,83,96,51),delegate{Pictures(null);});
             pictures.AccessibleName="图片功能，导入图片、编辑或拼图";
-            u.Button(this, "管理贴画", "sticker", "secondary", u.R(415, 83, 121, 51), delegate { if (StickersRequested != null) StickersRequested(); });
+            u.Button(this, "管理贴画", "sticker", "secondary", u.R(440, 83, 96, 51), delegate { if (StickersRequested != null) StickersRequested(); });
             AllowDrop=true;
             DragEnter+=delegate(object sender,DragEventArgs e){
                 bool files=e.Data.GetDataPresent(DataFormats.FileDrop);
@@ -126,6 +142,8 @@ namespace DefuSnap
             summary = new Label { AutoSize = false, Font = u.Mid, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, AutoEllipsis = true,
                 Bounds = u.R(28,576,369,65), ForeColor = SnapUi.Muted };
             Controls.Add(summary);
+            CreateMore(card);
+            ReflectDelay(seconds,useDelay);
             UpdateState();
         }
 
@@ -133,9 +151,11 @@ namespace DefuSnap
         {
             Graphics g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias;
             string[] labels = { "截图快捷键", "开机自启动", "保留历史截图", "图像质量", "页面钉" };
-            string[] descriptions = { "点击右侧按键，按下新的组合键", "登录 Windows 后自动在后台运行", "保留最近 1–100 张，超出后删除最早的截图",
+            string keyboardCaption=useDelay?"倒计时 "+seconds+" 秒 · 在「延时设置」中可更改":
+                (key.Value&Keys.Alt)!=0?"截下拉菜单建议用延时或不带 Alt 的键":"点击右侧按键，按下新的组合键";
+            string[] descriptions = { keyboardCaption, "登录 Windows 后自动在后台运行", "保留最近 1–100 张，超出后删除最早的截图",
                 quality == 0 ? "保留原始像素，PNG 无损" : quality == 1 ? "PNG / JPEG 择小，轻压缩" : "优化色板或 JPEG，强压缩",
-                pinToggle.Checked ? PinShelf.Styles[pinStyle]+"  ·  挂图 "+PinPercent+"%  ·  下移 "+PinOffset+" px" : "已关闭，开启后可从截图和历史钉图" };
+                pinToggle.Checked ? (Rack?"桌面置顶  ·  "+PinShelf.Styles[pinStyle]+"  ·  "+PinPercent+"%":"原位钉在桌面  ·  拖动或缩放") : "已关闭，开启后可从截图和历史钉图" };
             for (int i = 0; i < labels.Length; i++)
             {
                 int y = i * 72;
@@ -155,27 +175,26 @@ namespace DefuSnap
             g.DrawImage(logo,u.R(26,18,48,48));
             u.Text(g, "德芙截图工具", u.Title, SnapUi.Ink, u.R(84,19,139,44));
             u.Box(g, u.R(228,30,107,23), 7, Color.FromArgb(230,237,242), Color.Empty);
-            u.Text(g, "1.2.0 正式版", u.Small, SnapUi.Muted, u.R(228,30,107,23), ContentAlignment.MiddleCenter);
-            u.Text(g, "偏好设置", u.Strong, SnapUi.Ink, u.R(28,154,244,30));
-            if (Dirty) u.Text(g, "修改未保存", u.Small, Color.FromArgb(151,99,26), u.R(281,154,254,30), ContentAlignment.MiddleRight);
+            u.Text(g, "1.3.0 正式版", u.Small, SnapUi.Muted, u.R(228,30,107,23), ContentAlignment.MiddleCenter);
             u.Box(g, u.R(28,194,508,370), 13, Color.White, SnapUi.Line);
         }
 
-        void Changed() { notice = ""; UpdateState(); }
+        void Changed() { notice = ""; if(key!=null && key.Parent!=null)key.Parent.Invalidate();UpdateState(); }
         void UpdateState()
         {
             if (summary == null) return;
             if (RecordingHotkey) { summary.ForeColor = SnapUi.Dark; summary.Text = "按组合键或功能键，按 Esc 取消录入。"; }
+            else if (Dirty) { summary.ForeColor = Color.FromArgb(151,99,26); summary.Text = "修改未保存，请点击右侧「保存设置」。"; }
             else if (!String.IsNullOrEmpty(warning) && !Dirty) { summary.ForeColor = SnapUi.Danger; summary.Text = warning; }
             else if (!String.IsNullOrEmpty(notice)) { summary.ForeColor = SnapUi.Dark; summary.Text = notice; }
-            else { summary.ForeColor = SnapUi.Muted; summary.Text = "截图时保留主窗口和挂图。需要时可先最小化。"; }
+            else { summary.ForeColor = SnapUi.Muted; summary.Text = "左键点托盘图标截图，右键进入设置或历史。"; }
             Invalidate();
         }
         int Limit
         {
             get { int n; return Int32.TryParse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0; }
         }
-        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints); } }
+        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty); } }
         void Step(int d) { number.Text = Math.Min(100, Math.Max(1, Limit + d)).ToString(); }
         bool Save()
         {
@@ -195,6 +214,7 @@ namespace DefuSnap
                 MessageBox.Show(this, error, "设置未保存", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
+            SaveMoreState();
             savedPins=pinToggle.Checked; savedStyle=pinStyle;savedOffset=PinOffset;savedPercent=PinPercent;savedHints=PinHints;
             savedLimit = n; savedAuto = auto.Checked; savedKey = key.Value; savedQuality = quality;
             number.Text = n.ToString(); warning = ""; notice = "设置已保存。"; UpdateState(); return true;

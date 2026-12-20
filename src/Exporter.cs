@@ -210,6 +210,7 @@ namespace DefuSnap
             }
             catch(Exception error)
             {
+                AppLog.Fault("另存图片",error);
                 MessageBox.Show(owner,"未能保存截图。\r\n"+error.Message,"德芙截图工具",
                     MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 return false;

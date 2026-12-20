@@ -13,8 +13,48 @@ namespace DefuSnap
         Bitmap previous;
         ExcelViewport sheet;
         SheetView accepted,observed,repairTarget;
+        ScrollBridge.NativeView nativeView;
         Sweep sweep;
-        bool alignRequested,repairing,unavailable;
+        bool alignRequested,repairing,unavailable,finishAfterRepair;
+        string incomplete;
+        int blockedDirection=-1;
+        long lastPoll, tickStart;
+        bool pendingWarning,limited,resumePace;
+        void ResumeIfBack(){
+            if(!limited)return;
+            limited=false;
+            if(resumePace && bridge!=null)bridge.Pace=true;
+            resumePace=false;incomplete=null;
+            if(!finishing)Say(IdleMessage());
+        }
+        bool PopupAvailable(long now){
+            if(popupTarget==null)return true;
+            if(popupMissing && now<retryPopupAt)return false;
+            bool gone=!popupTarget.Present();
+            if(gone && !popupTarget.TryRestore()){
+                if(!popupMissing){
+                    Halt();
+                    if(bridge!=null)bridge.Pace=false;
+                    while(frames.Count>0)frames.Dequeue().Dispose();
+                    incomplete="原下拉栏已关闭或移位";
+                    AppLog.Write("长截图：下拉栏已关闭，暂停接图");
+                }
+                popupMissing=true;retryPopupAt=now+200;
+                Say("请原位重开下拉栏后继续");return false;
+            }
+            if(popupMissing || gone){
+                popupMissing=false;incomplete=null;
+                if(bridge!=null)bridge.Dispose();
+                bridge=null;
+                if(relay!=null)relay.Dispose();
+                relay=new PopupMouseRelay(this,popupSnapshot,OnMouseDown,OnMouseMove,OnMouseUp,OnMouseWheel);
+                if(started)bridge=new ScrollBridge(rect,Handle,axis,popupTarget.window);
+                nativeView=new ScrollBridge.NativeView();
+                readyAt=now+150;Say(started?IdleMessage():"正在准备第一帧…");
+                return false;
+            }
+            return true;
+        }
         int minCol,maxCol,minRow,maxRow,across,down;
         int attempts,ticks,lastDir=-1,repairCount;
         long nextStep,stableSince,missSince,lastMoved;
@@ -25,21 +65,27 @@ namespace DefuSnap
             while(frames.Count>0)frames.Dequeue().Dispose();
         }
         void BeginCapture(){
-            bridge=new ScrollBridge(rect,Handle,axis);
-            sheet=ExcelViewport.TryAttach(rect,Handle);
+            bridge=new ScrollBridge(rect,Handle,axis,popupTarget==null?IntPtr.Zero:popupTarget.window);
+            if(popupTarget==null)sheet=ExcelViewport.TryAttach(rect,Handle);
+            AppLog.Write("长截图开始 "+names[axis]+" "+rect.Width+"×"+rect.Height+(popupTarget==null?"":" 下拉栏"));
             if(sheet!=null && !sheet.Read(out accepted)){sheet.Dispose();sheet=null;}
             if(sheet!=null){
                 observed=accepted;minCol=maxCol=accepted.Column;minRow=maxRow=accepted.Row;
                 across=sheet.Across;down=sheet.Down;
             }
             ScrollBridge.DwmFlush();
-            previous=Grab();engine=new Stitcher(previous,axis);
+            if(sheet==null)nativeView=bridge.ReadView();
+            long start=clock.ElapsedMilliseconds;
+            previous=Grab();
+            AppLog.Stage("长截图","首帧采集成功",clock.ElapsedMilliseconds-start,previous.Width,previous.Height);
+            engine=new Stitcher(previous,axis);
             started=true;
             UpdatePreview();Say(IdleMessage());
         }
         void Halt(){
             automation=attempts=ticks=0;lastDir=-1;sweep=null;
-            repairing=false;repairCount=0;missSince=0;
+            if(repairing && !accepted.SameCell(repairTarget))incomplete="跳过的表格未全部补齐";
+            repairing=false;repairCount=0;missSince=0;finishAfterRepair=false;
             if(bridge!=null)bridge.ClearQueue();
             Invalidate();
         }
@@ -47,9 +93,11 @@ namespace DefuSnap
             bool advance=axis==2 && phase==1 && automation==1;
             Halt();if(advance)CompletePhase();Say(text);
         }
-        void Record(Bitmap image,SheetView current){
+        void Record(Bitmap image,SheetView current,Bitmap ready=null){
             if(previous!=null)previous.Dispose();
             previous=image;
+            ResumeIfBack();
+            incomplete=null;blockedDirection=-1;
             if(current.Valid){
                 accepted=current;
                 minCol=Math.Min(minCol,current.Column);maxCol=Math.Max(maxCol,current.Column);
@@ -59,9 +107,24 @@ namespace DefuSnap
             if(finishing)finalAt=lastMoved+125;
             attempts=0;missSince=0;
             nextStep=lastMoved+(sheet!=null?30:100);
-            UpdatePreview();
+            UpdatePreview(ready);
+            if(repairing && accepted.SameCell(repairTarget) && finishAfterRepair){
+                repairing=false;finishAfterRepair=false;Finish();return;
+            }
             if(automation==2 && sweep!=null && !holes){Stop("已补齐，点完成截图检查长图");return;}
             if(!finishing && automation==0 && !repairing)Say(IdleMessage());
+        }
+        void LimitReached(string reason,Size requested){
+            bool first=incomplete!=reason;
+            Halt();limited=true;
+            // Stop swallowing wheel input while the view is outside the
+            // accepted canvas. Otherwise Halt clears even reverse wheel steps.
+            if(bridge!=null && bridge.Pace){resumePace=true;bridge.Pace=false;}
+            if(!finishing)readyAt=clock.ElapsedMilliseconds+145;
+            while(frames.Count>0)frames.Dequeue().Dispose();
+            if(first)AppLog.Write("长截图 · "+reason+"，已有 "+engine.Size.Width+"×"+engine.Size.Height+
+                                  "，请求 "+requested.Width+"×"+requested.Height);
+            incomplete=reason;Say(reason);
         }
         void Adjust(){
             alignRequested=false;Halt();
@@ -75,7 +138,11 @@ namespace DefuSnap
                 using(var dlg=new AlignDialog(previous,image,axis,direction)){
                     if(dlg.ShowDialog(this)!=DialogResult.OK || disposed)return;
                     engine.LockBounds=false;
-                    if(engine.AddAt(image,dlg.Offset)){Record(image,current);image=null;}
+                    if(engine.AddAt(image,dlg.Offset)){
+                        nativeView=new ScrollBridge.NativeView();
+                        Record(image,current);image=null;
+                    }
+                    else if(engine.AtLimit)LimitReached(engine.Status,engine.RequestedSize);
                     else Say("保留已有画面，可继续滚动");
                 }
             }finally{
@@ -90,12 +157,13 @@ namespace DefuSnap
             delta=Point.Empty;
             if(!sheet.Read(out current)){
                 if(!unavailable || bridge.Pending>0 || automation!=0 || repairing){
-                    Halt();unavailable=true;Say("请回到原表格，保持原缩放");
+                    Halt();unavailable=true;incomplete="原表格不可见或缩放已改变";Say("请回到原表格，保持原缩放");
                 }
                 return false;
             }
-            if(unavailable){unavailable=false;Say(IdleMessage());}
+            if(unavailable){unavailable=false;incomplete=null;Say(IdleMessage());}
             if(current.Same(accepted)){
+                ResumeIfBack();
                 if(!observed.Same(accepted) && !finishing && automation==0 && !repairing)Say(IdleMessage());
                 observed=current;
                 return false;
@@ -104,104 +172,191 @@ namespace DefuSnap
                 observed=current;stableSince=now;return false;
             }
             if(now-stableSince<100)return false;
-            delta=current.Since(accepted);
+            delta=sheet.Displacement(accepted,current);
             if((axis==0 && delta.X!=0) || (axis==1 && delta.Y!=0)){
-                Halt();Say("另一方向也有移动，可改用全向");return false;
+                Halt();incomplete="另一方向也有移动，可改用全向";Say(incomplete);return false;
             }
             if(delta.IsEmpty){
-                accepted=current;return false;
+                // Never advance the reference cell without a saved frame.
+                Halt();incomplete="未能定位新行，请回滚或切换画面识别";Say(incomplete);return false;
             }
             bool farX=Math.Abs(delta.X)>.74*rect.Width,farY=Math.Abs(delta.Y)>.74*rect.Height;
             if(!farX && !farY)return true;
-            if(Control.MouseButtons==MouseButtons.Left || finishing)return false;
+            if(Control.MouseButtons==MouseButtons.Left)return false;
             if((farX && Math.Abs(current.Column-accepted.Column)<=1) ||
                (farY && Math.Abs(current.Row-accepted.Row)<=1)){
-                Halt();Say("单格跨度较大，请扩大选区");return false;
+                Halt();incomplete="单格跨度较大，请扩大选区";Say(incomplete);return false;
             }
             Rectangle span=Rectangle.Union(engine.Bounds,new Rectangle(engine.Position.X+delta.X,engine.Position.Y+delta.Y,rect.Width,rect.Height));
-            if(span.Width>60000 || span.Height>60000 || (long)span.Width*span.Height>64000000 ||
-               Math.Abs(current.Row-accepted.Row)>down*500 || Math.Abs(current.Column-accepted.Column)>across*500){
-                Halt();Say("跨度过大，请缩短范围或分段截");return false;
+            if(!Stitcher.FitsCanvas(span.Size)){
+                LimitReached("已达长图上限，可完成已截部分",span.Size);return false;
+            }
+            if(Math.Abs(current.Row-accepted.Row)>down*500 || Math.Abs(current.Column-accepted.Column)>across*500){
+                Halt();incomplete="跨度过大，请缩短范围或分段截";Say(incomplete);return false;
             }
             if(automation!=0 || repairing){
                 if(farX)across=Math.Max(1,Math.Min(across/2,Math.Abs(current.Column-accepted.Column)/2));
                 if(farY)down=Math.Max(1,Math.Min(down/2,Math.Abs(current.Row-accepted.Row)/2));
             }
-            if(!repairing){repairTarget=current;repairing=true;repairCount=0;bridge.ClearQueue();}
-            if(++repairCount>600 || !sheet.Go(accepted)){Halt();Say("请返回上一段表格继续滚动");return false;}
+            if(!repairing){
+                repairTarget=current;repairing=true;repairCount=0;bridge.ClearQueue();
+                AppLog.Write("长截图：Excel 跳跃，分步补接 "+Math.Abs(current.Row-accepted.Row)+" 行 "+Math.Abs(current.Column-accepted.Column)+" 列");
+            }
+            if(finishing){finishAfterRepair=true;finishing=false;}
+            if(++repairCount>600 || !sheet.Go(accepted)){Halt();incomplete="未能补接，请回到上一段表格";Say(incomplete);return false;}
             observed=accepted;attempts=0;nextStep=now+170;
             Say("跨度较大，正在分段补接…");Invalidate();
             return false;
+        }
+        // Keep the last accepted reference until overlap is restored.
+        // A queued burst must not advance again across an unjoined span.
+        void RecoverWheel(long now){
+            if(bridge.Pending==0 || now<nextStep || Control.MouseButtons==MouseButtons.Left)return;
+            int d=bridge.Dequeue();
+            if(d<0)return;
+            if(d==blockedDirection){Say("请先反向滚动，找回重叠区域");return;}
+            if(bridge.Step(d%2==1,d<2?1:-1)){
+                lastDir=d;nextStep=now+235;
+            }
         }
         async void OnTick(object sender,EventArgs e){
             long now=clock.ElapsedMilliseconds;
             if(disposed || notice || pauseMenu || now<readyAt)return;
             if(working){
-                // Stay bounded, but keep intermediate frames during a fast
-                // scrollbar drag even when the previous comparison is busy.
-                if(sheet==null && !finishing && started && frames.Count<2 &&
-                   (Control.MouseButtons==MouseButtons.Left || !bridge.Pace)){
-                    try{frames.Enqueue(Grab());}catch(ExternalException){}
+                // The UI can keep responding while the stitching worker stalls.
+                if(now-tickStart>=5000 && !pendingWarning && Visible && Enabled && WindowState!=FormWindowState.Minimized){
+                    pendingWarning=true;
+                    AppLog.Stage("长截图预览","等待后台拼接或生成",now-tickStart,total.Width,total.Height);
+                    AppLog.Fault("长截图预览 · 后台处理已超过 5 秒",null);
+                }
+                // A bounded queue captures intermediate positions while dragging.
+                long queuedBytes=(long)rect.Width*rect.Height*4*(frames.Count+1);
+                if(sheet==null && !finishing && started && frames.Count<4 && queuedBytes<=56*1024*1024 &&
+                   (Control.MouseButtons==MouseButtons.Left || !bridge.Pace) && !drag &&
+                   (popupTarget==null || popupTarget.Present())){
+                    try{frames.Enqueue(Grab());}
+                    catch(OutOfMemoryException){
+                        // This is only a speculative queue. Free it and let
+                        // the normal capture path keep the committed image.
+                        while(frames.Count>0)frames.Dequeue().Dispose();
+                    }
+                    catch(ExternalException ex){
+                        if(now>=grabIssueNext){
+                            grabIssueNext=now+10000;
+                            AppLog.Fault("长截图 · 缓冲帧采集失败",ex);
+                        }
+                    }
                 }
                 return;
             }
-            working=true;
-            Bitmap image=null;
+            tickStart=now;pendingWarning=false;working=true;
+            Bitmap image=null,ready=null;
             try{
+                // The last complete canvas is already available. Do not
+                // allocate yet another full screen just to confirm a limit.
+                if(finishing && limited){await FinishFrame();return;}
+                if(!PopupAvailable(now)){
+                    if(finishing && now>=finalAt)await FinishFrame();
+                    return;
+                }
                 if(!started){BeginCapture();return;}
-                if(refreshPreview)UpdatePreview();
+                if(refreshPreview){
+                    refreshPreview=false;
+                    var px=PreviewSize();
+                    ready=await Task.Run(()=>BuildPreview(px));
+                    if(disposed)return;
+                    PreviewReady(ready);ready=null;
+                }
                 if(alignRequested){Adjust();return;}
                 SheetView current=new SheetView();
                 Point delta=Point.Empty;
-                if(sheet!=null && !PrepareSheet(now,out current,out delta)){
-                    if(finishing && now>=finalAt)FinishFrame();
-                    else if(!finishing && !unavailable && current.Same(accepted))Advance();
-                    return;
+                if(sheet!=null){
+                    // Avoid hammering Excel's UI thread via COM while idle.
+                    if(!finishing && now-lastPoll<70 && bridge.Pending==0 && automation==0 && !repairing)return;
+                    lastPoll=now;
+                    if(!PrepareSheet(now,out current,out delta)){
+                        // A changed, unsettled view is not a completed last frame.
+                        if(finishing && now>=finalAt && (unavailable || current.Same(accepted) ||
+                           (incomplete!=null && now-stableSince>=100)))await FinishFrame();
+                        else if(!finishing && !unavailable && current.Same(accepted))Advance();
+                        return;
+                    }
                 }
-                image=frames.Count>0?frames.Dequeue():Grab();
-                // The last movement may still be painting when the user clicks
-                // 全向自动. Finish it before freezing the mosaic bounds.
+                bool queued=frames.Count>0;
+                bool useNative=!queued && sheet==null && Control.MouseButtons!=MouseButtons.Left;
+                var currentView=useNative?bridge.ReadView():new ScrollBridge.NativeView();
+                image=queued?frames.Dequeue():Grab();
+                if(useNative && !bridge.ReadView().Since(currentView).IsEmpty)currentView=new ScrollBridge.NativeView();
+                var nativeDelta=currentView.Since(nativeView);
+                if(popupTarget!=null && !popupTarget.Present())return;
+                if(sheet!=null){
+                    // A scrollbar drag can move the grid between the COM sample
+                    // and the screen copy. Do not pin these pixels to stale rows.
+                    SheetView check;
+                    if(!sheet.Read(out check) || !current.Same(check)){stableSince=now;return;}
+                }
                 engine.LockBounds=automation==2 && sweep!=null;
-                engine.DirectionHint=lastDir;
+                engine.DirectionHint=lastDir>=0 && (automation!=0 || attempts>0) && Control.MouseButtons!=MouseButtons.Left?lastDir:-1;
                 engine.ExpectedOffset=sheet!=null?(Point?)delta:null;
+                engine.NativeHint=nativeDelta;
+                var previewSize=PreviewSize();
                 bool good=await Task.Run(delegate{
-                    // Excel can report a real scroll across visually identical
-                    // cells. A stable, bounded grid offset resolves that case.
-                    if(engine.Add(image))return true;
-                    return current.Valid && !delta.IsEmpty && engine.AddAt(image,delta);
+                    long begin=clock.ElapsedMilliseconds;
+                    bool ok=engine.Add(image);
+                    if(!ok && !engine.AtLimit && current.Valid && !delta.IsEmpty)ok=engine.AddAt(image,delta);
+                    long elapsed=clock.ElapsedMilliseconds-begin;
+                    if((ok || elapsed>=150) && clock.ElapsedMilliseconds>=stitchNext){
+                        AppLog.Stage("长截图",ok?"拼接成功":"拼接等待",elapsed,engine.Size.Width,engine.Size.Height);
+                        stitchNext=clock.ElapsedMilliseconds+5000;
+                    }
+                    if(ok)ready=BuildPreview(previewSize);
+                    return ok;
                 });
                 if(disposed)return;
                 now=clock.ElapsedMilliseconds;
-                if(good){Record(image,current);image=null;}
-                else if(engine.Status.Contains("上限")){
-                    Halt();Say(engine.Status);
-                }else if(!engine.Unchanged){
+                if(good){nativeView=currentView; Record(image,current,ready);image=null;ready=null;}
+                else if(engine.AtLimit){
+                    LimitReached(engine.Status,engine.RequestedSize);
+                }else if(!engine.Unchanged || !nativeDelta.IsEmpty){
                     if(missSince==0)missSince=now;
-                    if(now-missSince>550){
-                        if(automation!=0 && bridge.Pending==0)Stop("已暂停，保留上一段");
-                        Say("已保留上一段，继续滚动可接图");
+                    if(now-missSince>=400 || finishing){
+                        if(incomplete==null){
+                            blockedDirection=attempts>0?lastDir:-1;
+                            bridge.ClearQueue();
+                            AppLog.Write("长截图：暂停未确认位移 "+engine.Status);
+                        }
+                        if(automation!=0 || repairing)Stop("已暂停，保留上一段");
+                        incomplete="当前画面未与上一段可靠重叠";
+                        Say("未接入，请回滚一点或手动微调");
+                        if(!finishing && frames.Count==0)RecoverWheel(now);
                     }
-                }else if(missSince!=0){
-                    missSince=0;
+                }else if(missSince!=0 || limited){
+                    ResumeIfBack();
+                    missSince=0;blockedDirection=-1;
+                    if(incomplete=="当前画面未与上一段可靠重叠")incomplete=null;
                     if(!finishing && automation==0)Say(IdleMessage());
                 }
                 if(finishing){
-                    if(now>=finalAt && frames.Count==0)FinishFrame();
+                    if(!queued && now>=finalAt && frames.Count==0)await FinishFrame();
                 }else if(!notice && !pauseMenu && frames.Count==0){
-                    // Rejecting a frame must never swallow the next manual
-                    // wheel event, especially the step back into overlap.
-                    if(good || engine.Unchanged || bridge.Pending>0 ||
-                       (automation!=0 && lastDir<0))Advance();
+                    if(good || engine.Unchanged)Advance();
                 }
             }catch(Exception ex){
-                if(!disposed){timer.Stop();Close();Program.Error("无法继续长截图。\n"+ex.Message);}
+                if(!disposed){
+                    AppLog.Fault("长截图 · 采集或拼接处理",ex);
+                    if(started && engine!=null && ex is OutOfMemoryException){
+                        LimitReached("可用内存不足，可完成已截部分",engine.Size);
+                        readyAt=clock.ElapsedMilliseconds+800;
+                    }else{timer.Stop();Close();Program.Error("无法继续长截图。\n"+ex.Message);}
+                }
             }finally{
                 if(image!=null)image.Dispose();
+                if(ready!=null)ready.Dispose();
+                if(!disposed && pendingWarning)AppLog.Stage("长截图预览","后台任务已返回",clock.ElapsedMilliseconds-tickStart,total.Width,total.Height);
                 working=false;
                 if(disposed)ReleaseCapture();
             }
         }
-
         void BeginSweep(){
             var b=engine.Bounds;
             Point p=engine.Position;
@@ -278,6 +433,10 @@ namespace DefuSnap
             if(attempts>=2 && (automation!=0 || repairing)){
                 if(automation==2 && sheet==null && sweep!=null && attempts==2){
                     sweep.Boundary(d,engine.Position);attempts++;
+                    return;
+                }
+                if(sheet==null && lastMoved==0){
+                    Stop(popupTarget!=null?"未检测到移动，请在列表内滚动":"未检测到移动，可框入行号再试");
                     return;
                 }
                 Stop(d%2==1?"已到边界或未继续横移":"已到边界或页面未继续滚动");return;

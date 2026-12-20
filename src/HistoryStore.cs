@@ -13,9 +13,11 @@ namespace DefuSnap
         const string Format = "yyyyMMddHHmmssfffffff";
         readonly string path;
         readonly object gate = new object();
-        public HistoryStore(string folder) { path = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar); }
+        internal string Folder {get{return path;}}
+        public HistoryStore(string folder) { string full = Path.GetFullPath(folder);
+            path = full.Length == Path.GetPathRoot(full).Length ? full : full.TrimEnd(Path.DirectorySeparatorChar); }
         static void CheckLimit(int limit) { if (limit < 1 || limit > 100) throw new ArgumentOutOfRangeException("limit"); }
-        public void Add(byte[] bytes, int limit)
+        public string Add(byte[] bytes, int limit)
         {
             CheckLimit(limit);
             if (bytes == null || bytes.Length < 8) throw new InvalidDataException("截图数据不完整。");
@@ -40,6 +42,7 @@ namespace DefuSnap
                 }
                 finally { if (File.Exists(partial)) File.Delete(partial); }
                 Trim(limit);
+                return file;
             }
         }
         internal static DateTime Date(string file)
@@ -65,6 +68,18 @@ namespace DefuSnap
                 return items.ToArray();
             }
         }
+        internal void ClearOrphanEdits(){
+            // A user or the stable build may have removed an image independently.
+            try{
+                string dir=Path.Combine(path,".defu-edits");
+                if(!Directory.Exists(dir)||(File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0)return;
+                foreach(string dfe in Directory.EnumerateFiles(dir,"DefuSnap_*.dfe")){
+                    string file=Path.GetFileNameWithoutExtension(dfe);
+                    if(Pattern.IsMatch(file)&&!File.Exists(Path.Combine(path,file))&&(File.GetAttributes(dfe)&FileAttributes.ReparsePoint)==0)
+                        File.Delete(dfe);
+                }
+            }catch(Exception ex){AppLog.Fault("清理孤立图层",ex);}
+        }
         public void Trim(int limit)
         {
             CheckLimit(limit);
@@ -84,7 +99,7 @@ namespace DefuSnap
                 foreach (string file in files)
                 {
                     if (!valid.Contains(file)) continue;
-                    try { File.Delete(file); }
+                    try { var project=EditArchive.FileFor(file);if(EditArchive.LocalFile(project))File.Delete(project);File.Delete(file); }
                     catch (IOException) { failures++; }
                     catch (UnauthorizedAccessException) { failures++; }
                 }

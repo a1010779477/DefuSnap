@@ -1,0 +1,64 @@
+﻿#requires -Version 5.1
+<#
+.SYNOPSIS
+    用 .NET Framework 编译并运行核心回归测试。默认测试本机可运行的所有架构。
+.DESCRIPTION
+    使用合成图片和独立的临时设置文件，不启动截图程序，不访问桌面或剪贴板。
+    需要 Windows、.NET Framework 4.8，以及 tests 目录的写入权限。
+.EXAMPLE
+    .\tests\TestCore.ps1
+.EXAMPLE
+    .\tests\TestCore.ps1 -Platform x86
+#>
+[CmdletBinding()]
+param([ValidateSet('all','x64','x86')][string]$Platform='all')
+
+Set-StrictMode -Version 2
+$ErrorActionPreference = 'Stop'
+$platforms = if ($Platform -ne 'all') {
+    if ($Platform -eq 'x64' -and ![Environment]::Is64BitOperatingSystem) { throw '需要 64 位 Windows 才能运行 x64 测试。' }
+    $Platform.ToLowerInvariant()
+} elseif ([Environment]::Is64BitOperatingSystem) { 'x64','x86' } else { 'x86' }
+
+$src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
+$sources = (Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName
+$test = Join-Path $PSScriptRoot 'TestCore.cs'
+$manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
+if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
+
+foreach ($arch in $platforms) {
+    $framework = if ($arch -eq 'x64') { 'Framework64' } else { 'Framework' }
+    $runtime = Join-Path $env:windir "Microsoft.NET\$framework\v4.0.30319"
+    $compiler = Join-Path $runtime 'csc.exe'
+    $refs = 'UIAutomationClient','UIAutomationTypes','WindowsBase' | ForEach-Object {
+        "/reference:$runtime\WPF\$_.dll"
+    }
+    $name = 'core-' + [Guid]::NewGuid().ToString('N')
+    $stage = Join-Path $PSScriptRoot $name
+    $oldTemp = $env:TEMP
+    $oldTmp = $env:TMP
+    New-Item -Path $stage -ItemType Directory | Out-Null
+    try {
+        $env:TEMP = $env:TMP = $stage
+        $xml = if ($arch -eq 'x86') {
+            $manifest.Replace('processorArchitecture="amd64"','processorArchitecture="x86"')
+        } else { $manifest }
+        $exe = Join-Path $stage 'TestCore.exe'
+        $appManifest = Join-Path $stage 'TestCore.manifest'
+        [IO.File]::WriteAllText($appManifest,$xml,[Text.UTF8Encoding]::new($false))
+        & $compiler /nologo /codepage:65001 /unsafe+ /optimize+ /target:exe /main:DefuSnap.TestCore "/platform:$arch" "/out:$exe" "/win32manifest:$appManifest" "/resource:$src\Author.jpg,Defu.Author.jpg" /reference:System.Security.dll @refs $sources $test
+        if ($LASTEXITCODE) { throw "$arch 编译失败。" }
+        & $exe $arch
+        if ($LASTEXITCODE) { throw "$arch 测试失败。" }
+    } finally {
+        $env:TEMP = $oldTemp
+        $env:TMP = $oldTmp
+        $resolved = (Resolve-Path -LiteralPath $stage).Path
+        if ($resolved -ne $stage -or (Split-Path -Parent $resolved) -ne $PSScriptRoot -or
+            ((Get-Item -LiteralPath $resolved -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            @(Get-ChildItem -LiteralPath $resolved -Force -Recurse -Attributes ReparsePoint).Count) {
+            throw "临时目录路径异常，已跳过清理。$stage"
+        }
+        Remove-Item -LiteralPath $resolved -Force -Recurse
+    }
+}

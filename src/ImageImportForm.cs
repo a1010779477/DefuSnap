@@ -30,6 +30,7 @@ namespace DefuSnap
             public readonly CheckBox Check;
             public readonly SnapButton Up,Down,Edit,Remove;
             readonly Bitmap thumb;
+            bool rendered;
             readonly string detail;
             readonly SnapUi u;
             public int Index;
@@ -62,7 +63,15 @@ namespace DefuSnap
                 u.Text(g,(Index+1).ToString("00"),u.Small,Check.Checked?SnapUi.Dark:SnapUi.Muted,u.R(36,10,32,57),ContentAlignment.MiddleCenter);
                 var box=u.R(78,10,90,57);
                 u.Box(g,box,7,SnapUi.Background,SnapUi.Line);
-                g.DrawImageUnscaled(thumb,box.Left+(box.Width-thumb.Width)/2,box.Top+(box.Height-thumb.Height)/2);
+                long from=PreviewTrace.Now;
+                try{
+                    g.DrawImageUnscaled(thumb,box.Left+(box.Width-thumb.Width)/2,box.Top+(box.Height-thumb.Height)/2);
+                    if(!rendered)AppLog.Stage("图片导入预览","绘制成功",PreviewTrace.Now-from,thumb.Width,thumb.Height);
+                    rendered=true;
+                }catch{
+                    AppLog.Stage("图片导入预览","绘制失败",PreviewTrace.Now-from,box.Width,box.Height);
+                    throw;
+                }
                 u.Text(g,Path.GetFileName(PathName),u.Strong,SnapUi.Ink,u.R(183,10,298,30));
                 u.Text(g,detail,u.Mid,SnapUi.Muted,u.R(183,39,298,25));
             }
@@ -248,6 +257,7 @@ namespace DefuSnap
             if(busy || disposed || files==null || files.Length==0)return;
             SetBusy(true);
             int skipped=0,failed=0;
+            AppLog.Stage("图片导入预览","开始加载",-1,0,0);
             var existing=new HashSet<string>(items.ConvertAll(x=>x.PathName),StringComparer.OrdinalIgnoreCase);
             try{
                 int count=0;
@@ -261,9 +271,14 @@ namespace DefuSnap
                         path=Path.GetFullPath(file);
                         if(!existing.Add(path)){skipped++;continue;}
                         int width=u.P(84),height=u.P(51);
+                        long from=PreviewTrace.Now;
                         thumb=await Task.Run(delegate{return Decode(path,width,height,out size);});
-                    }catch(InvalidDataException ex){message=ex.Message;failed++;continue;}
-                    catch(Exception){failed++;continue;}
+                        AppLog.Stage("图片导入预览","加载并生成缩略图",PreviewTrace.Now-from,size.Width,size.Height);
+                    }catch(Exception ex){
+                        if(ex is InvalidDataException)message=ex.Message;
+                        if(failed==0)AppLog.Fault("图片导入预览 · 读取或生成",ex);
+                        failed++;continue;
+                    }
                     if(disposed){thumb.Dispose();return;}
                     var item=new Entry(this,path,thumb,size);
                     items.Add(item);list.Controls.Add(item);LayoutRows();
@@ -284,10 +299,12 @@ namespace DefuSnap
             Bitmap image=null;
             try{
                 string path=item.PathName;
+                long from=PreviewTrace.Now;
                 image=await Task.Run(delegate{Size size;return Decode(path,0,0,out size);});
+                AppLog.Stage("图片导入","加载原图",PreviewTrace.Now-from,image.Width,image.Height);
                 if(disposed)return;
                 EditRequested(image);image=null;DialogResult=DialogResult.OK;Close();
-            }catch(Exception){message="无法打开图片，请确认文件仍然存在且未被占用。";warning=true;}
+            }catch(Exception ex){AppLog.Fault("图片导入 · 打开原图",ex);message="无法打开图片，请确认文件仍然存在且未被占用。";warning=true;}
             finally{if(image!=null)image.Dispose();if(!disposed)SetBusy(false);}
         }
         void Combine()
