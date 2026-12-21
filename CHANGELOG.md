@@ -1,4 +1,4 @@
-# 德芙截图工具更新记录
+# 一得截图工具更新记录
 
 ## [1.3.0 正式版](https://github.com/a1010779477/DefuSnap/releases/tag/v1.3.0)
 
