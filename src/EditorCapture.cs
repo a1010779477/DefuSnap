@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace DefuSnap {
@@ -17,14 +16,13 @@ namespace DefuSnap {
         int ratio;
         static readonly string[] ratioLabels={"自由","1:1","4:3","3:4","16:9","9:16"};
         static readonly int[] rx={1,1,4,3,16,9},ry={1,1,3,4,9,16};
-        static readonly Keys[] captureKeys={
+        List<Keys> captureKeys=new List<Keys>();
+        static readonly Keys[] defaultCaptureKeys={
             Keys.Escape,Keys.Enter,Keys.Tab,Keys.Shift|Keys.Tab,Keys.Control|Keys.A,Keys.Control|Keys.C,Keys.Control|Keys.S,
             Keys.Control|Keys.Z,Keys.Control|Keys.Y,Keys.O,Keys.I,Keys.R,Keys.E,Keys.A,Keys.L,Keys.D,Keys.T,Keys.P,Keys.M,
             Keys.C,Keys.G,Keys.J,Keys.B,Keys.X
         };
         const int FirstShortcut=13200;
-        [DllImport("user32.dll")]static extern bool RegisterHotKey(IntPtr h,int id,uint mod,uint key);
-        [DllImport("user32.dll")]static extern bool UnregisterHotKey(IntPtr h,int id);
         internal void PrepareCapture(ScrollPopup popup){
             popupSnapshot=popup;protecting=true;
             targets=new WindowTargets(area,source);
@@ -42,17 +40,17 @@ namespace DefuSnap {
                 if(e.Location!=mouse)OnMouseMove(e);
             },OnMouseUp,OnMouseWheel,true);
             // Only the tool shortcuts are bound, and only until selection ends.
-            for(int i=0;i<captureKeys.Length;i++){
-                Keys k=captureKeys[i];uint mods=0x4000;
-                if((k&Keys.Control)!=0)mods|=2;if((k&Keys.Shift)!=0)mods|=4;
-                RegisterHotKey(Handle,FirstShortcut+i,mods,(uint)(k&Keys.KeyCode));
+            captureKeys=ScopedCaptureKeys(defaultCaptureKeys);
+            for(int i=0;i<captureKeys.Count;i++){
+                Keys k=captureKeys[i];
+                ScrollBridge.RegisterHotKey(Handle,FirstShortcut+i,KeyWindow.Modifiers(k),(uint)(k&Keys.KeyCode));
             }
         }
         void StopCaptureKeys(){
             if(!protecting)return;
             protecting=false;
             if(relay!=null){relay.Dispose();relay=null;}
-            if(IsHandleCreated)for(int i=0;i<captureKeys.Length;i++)UnregisterHotKey(Handle,FirstShortcut+i);
+            if(IsHandleCreated)for(int i=0;i<captureKeys.Count;i++)ScrollBridge.UnregisterHotKey(Handle,FirstShortcut+i);
         }
         void EnableEditing(){
             if(!protecting)return;
@@ -67,17 +65,17 @@ namespace DefuSnap {
             if(protecting && m.Msg==0x21){m.Result=(IntPtr)3;return;}
             if(protecting && m.Msg==0x312){
                 int i=m.WParam.ToInt32()-FirstShortcut;
-                if(i>=0&&i<captureKeys.Length&&Visible&&Enabled){
+                if(i>=0&&i<captureKeys.Count&&Visible&&Enabled){
                     var key=captureKeys[i];
                     if((key&Keys.KeyCode)!=Keys.Tab && key!=Keys.Escape && key!=Keys.Enter &&
-                        !(AutoText && key==Keys.O) && key!=(Keys.Control|Keys.A) && key!=(Keys.Control|Keys.C) && !selection.IsEmpty)EnableEditing();
+                        !(AutoText && key==Shortcuts.Actual(Keys.O)) && key!=(Keys.Control|Keys.A) && key!=(Keys.Control|Keys.C) && !selection.IsEmpty)EnableEditing();
                     ProcessCmdKey(ref m,key);return;
                 }
             }
             base.WndProc(ref m);
         }
         void UpdateTarget(bool force){
-            if(targets==null||panoramic||drag!=Drag.None||!selection.IsEmpty||RatioBox().Contains(mouse))return;
+            if(targets==null||panoramic||drag!=Drag.None||!selection.IsEmpty||NeedsTrace||OverProfiles(mouse))return;
             if(!force && Math.Abs(mouse.X-lastSample.X)<4 && Math.Abs(mouse.Y-lastSample.Y)<4 && candidate.Contains(mouse))return;
             lastSample=mouse;
             // Tab selects a candidate at the current point. Moving to another
@@ -109,10 +107,14 @@ namespace DefuSnap {
         }
         void PaintCandidate(Graphics g){
             if(panoramic)return;
-            if(candidate.Width>0 && candidate.Height>0 && !RatioBox().Contains(mouse)){
+            if(!NeedsTrace && candidate.Width>0 && candidate.Height>0 && !OverProfiles(mouse)){
                 var c=InsideRatio(candidate,ratio);
-                g.DrawImage(source,c,c,GraphicsUnit.Pixel);
-                using(var p=new Pen(accent,Math.Max(2,U(2))))g.DrawRectangle(p,c.X,c.Y,c.Width-1,c.Height-1);
+                if(c.Width>0 && c.Height>0)using(var path=OutlineAt(c)){
+                    var previous=g.Save();
+                    g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);
+                    g.DrawImage(source,c,c,GraphicsUnit.Pixel);g.Restore(previous);
+                    using(var p=new Pen(accent,Math.Max(2,U(2))))g.DrawPath(p,path);
+                }
                 var visible=Rectangle.Intersect(c,monitor);
                 Badge(g,c.Width+" × "+c.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:""),
                     new Point(visible.Left+U(8),visible.Top+U(8)));
@@ -120,12 +122,12 @@ namespace DefuSnap {
             PaintRatios(g);
         }
         Rectangle RatioBox(){
-            int w=U(412),h=U(42);
+            int w=U(618),h=U(42);
             int x=monitor.Left+(monitor.Width-w)/2,y=monitor.Bottom-h-U(50);
             if(!selection.IsEmpty){
                 x=bar.Left+(bar.Width-w)/2;
                 foreach(var b in buttons)if(b.Key=="ratio"){x=b.R.Left+b.R.Width/2-w/2;break;}
-                y=bar.Bottom+U(8);if(y+h>monitor.Bottom-U(6))y=bar.Top-h-U(8);
+                y=bar.Bottom+U(8);if(y+h*2+U(9)>monitor.Bottom-U(6))y=bar.Top-h-U(8);
             }
             return new Rectangle(Bound(x,monitor.Left+U(6),monitor.Right-w-U(6)),Bound(y,monitor.Top+U(4),monitor.Bottom-h-U(4)),w,h);
         }
@@ -135,30 +137,39 @@ namespace DefuSnap {
             Label(g,"比例",new Rectangle(panel.Left+U(10),panel.Top,U(58),panel.Height),dim,14,true);
             for(int i=0;i<ratioLabels.Length;i++){
                 Rectangle r=RatioButton(panel,i);
-                if(i==ratio||r.Contains(mouse))FillRound(g,r,U(6),i==ratio?accent:pale);
-                Label(g,ratioLabels[i],r,i==ratio?Color.White:dark,14,i==ratio);
+                Color text=ChoiceFace(g,r,i==ratio,r.Contains(mouse)?1:0);
+                Label(g,ratioLabels[i],r,text,14,i==ratio);
             }
+            DrawProfileOptions(g,panel);
         }
         void ShowRatios(){
-            bool open=!ratios;Choose(Mode.Select);ratios=open;
+            bool open=!ratios;profileMenu=false;Choose(Mode.Select);ratios=open;
             tip=hovered=null;tipTimer.Stop();Invalidate();
         }
         bool RatioPointer(MouseEventArgs e){
             if(panoramic||drag!=Drag.None||input!=null||PickingColor)return false;
-            if(e.Button==MouseButtons.Right&&ratios){ratios=false;Invalidate();return true;}
+            if(trace.Count>0)return false;
+            if(e.Button==MouseButtons.Right && !OverTool(mouse) && !(ratios&&OverProfiles(mouse))){
+                int corner=CoordinateCorner(mouse);
+                if(corner!=0){EditCoordinates(corner);return true;}
+            }
+            if(e.Button==MouseButtons.Right&&(ratios||profileMenu)){ratios=profileMenu=false;Invalidate();return true;}
             if(e.Button!=MouseButtons.Left)return false;
             var rect=RatioBox();
-            if((selection.IsEmpty||ratios)&&rect.Contains(mouse)){
+            if((selection.IsEmpty||ratios)&&OverProfiles(mouse)){
+                if(CoordinateButton(rect).Contains(mouse)){EditCoordinates(0);return true;}
+                if(ProfilePress(rect))return true;
                 for(int i=0;i<ratioLabels.Length;i++)if(RatioButton(rect,i).Contains(mouse)){
                     if(!selection.IsEmpty){
                         Rectangle next=InsideRatio(selection,i);
                         if(i>0&&(next.Width<rx[i]||next.Height<ry[i])){BadgeNote("选区太小，请先拉大选区");return true;}
-                        if(next!=selection || ratio!=i){RememberSelection();selection=next;}
+                        if(next!=selection || ratio!=i || IsShaped){RememberSelection();selection=next;}
                     }
-                    ratio=i;ratios=false;AppLog.Write("固定比例 "+ratioLabels[i]);LayoutTools();RefreshHover();Invalidate();break;
+                    outline=Outline.Rect;contour=null;pendingShape=null;ratio=i;ratios=profileMenu=false;AppLog.Write("固定比例 "+ratioLabels[i]);LayoutTools();RefreshHover();Invalidate();break;
                 }
                 return true;
             }
+            if(profileMenu){profileMenu=false;Invalidate();}
             if(ratios){ratios=false;Invalidate();if(!bar.Contains(mouse))return true;}
             if(selection.IsEmpty){UpdateTarget(false);downTarget=candidate;}
             return false;
@@ -197,7 +208,8 @@ namespace DefuSnap {
             if(ratios&&!selection.IsEmpty&&drag==Drag.None)PaintRatios(g);
             if(!string.IsNullOrEmpty(status)){
                 var r=new Rectangle(monitor.Left+(monitor.Width-U(308))/2,monitor.Top+U(64),U(308),U(40));
-                FillRound(g,r,U(9),Color.FromArgb(245,24,40,52));
+                pointerObstacles.Add(r);
+                FillRound(g,r,U(9),badgeInk);
                 Label(g,status,r,Color.White,14,true);
             }
         }

@@ -8,9 +8,10 @@ namespace DefuSnap
 {
     internal sealed class ContactForm : Form
     {
-        const string Id = "152366112";
+        readonly bool group;
+        readonly string Id,ActionText,subject,caption;
+        const string Invitation="欢迎加入AI工具分享交流群，有任何想法可以在群内随时沟通，也可在群内了解到最新消息。";
         const string Note = "有软件修改建议可以联系作者，如果其他方面的合作请说明来意。";
-        const string ActionText = "一键复制抖音号";
         readonly SnapUi u = new SnapUi(606, 370);
         readonly Bitmap logo = Brand.DrawIcon(128);
         readonly SnapButton copy;
@@ -19,9 +20,14 @@ namespace DefuSnap
         readonly Image card;
         readonly Timer reset = new Timer { Interval=2000 };
 
-        public ContactForm()
+        public ContactForm(bool joinGroup=false)
         {
-            Text = "联系作者";
+            group=joinGroup;
+            subject=group?"群聊":"一得";
+            caption=group?"群号":"抖音号";
+            ActionText="一键复制"+caption;
+            Id=group?"621808125040":"152366112";
+            Text = group?"加入群聊":"联系作者";
             StartPosition = FormStartPosition.CenterParent;
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -29,8 +35,8 @@ namespace DefuSnap
             BackColor = Color.White;
             DoubleBuffered = true;
             ClientSize = u.R(0,0,606,370).Size;
-            AccessibleDescription = "作者抖音号："+Id+"。"+Note;
-            source=typeof(ContactForm).Assembly.GetManifestResourceStream("Defu.Author.jpg");
+            AccessibleDescription = (group?"群号":"作者抖音号")+Id+"。"+(group?Invitation:Note);
+            source=typeof(ContactForm).Assembly.GetManifestResourceStream(group?"Defu.Group.jpg":"Defu.Author.jpg");
             if(source!=null)card=Image.FromStream(source);
             copy=u.Button(this,ActionText,"copy","primary",u.R(334,281,244,46),CopyNumber);
             copy.AccessibleName=ActionText;
@@ -39,13 +45,13 @@ namespace DefuSnap
             number=new TextBox {
                 ReadOnly=true, Text=Id, BackColor=Color.White, ForeColor=SnapUi.Ink,
                 BorderStyle=BorderStyle.None, Font=u.Title, Width=u.P(215), Left=u.P(334),
-                AccessibleName="作者抖音号", ShortcutsEnabled=true
+                AccessibleName=group?"群号":"作者抖音号", ShortcutsEnabled=true
             };
             number.Top=u.P(241)-number.Height/2;
             Controls.Add(number);
             if(card!=null){
                 var code=new PictureBox{Bounds=u.R(20,20,280,308),Image=card,SizeMode=PictureBoxSizeMode.Zoom,
-                    Cursor=Cursors.Hand,AccessibleName="放大作者的抖音码",AccessibleRole=AccessibleRole.PushButton};
+                    Cursor=Cursors.Hand,AccessibleName="放大"+subject+"的抖音码",AccessibleRole=AccessibleRole.PushButton};
                 code.Click+=delegate{Enlarge();};
                 Controls.Add(code);
             }
@@ -67,7 +73,7 @@ namespace DefuSnap
                 preview.Location=new Point(work.Left+(work.Width-preview.Width)/2,
                                            work.Top+(work.Height-preview.Height)/2);
                 var image=new PictureBox{Dock=DockStyle.Fill,Image=card,SizeMode=PictureBoxSizeMode.Zoom,
-                    Cursor=Cursors.Hand,AccessibleName="德芙的抖音码"};
+                    Cursor=Cursors.Hand,AccessibleName=subject+"的抖音码"};
                 image.Click+=delegate{preview.Close();};
                 preview.Controls.Add(image);
                 preview.KeyDown+=delegate(object sender,KeyEventArgs e){
@@ -82,7 +88,7 @@ namespace DefuSnap
             reset.Stop();
             try {
                 Clipboard.SetDataObject(Id,true,5,60);
-                copy.Text="抖音号已复制";
+                copy.Text=caption+"已复制";
                 reset.Start();
             } catch (System.Runtime.InteropServices.ExternalException) {
                 number.Focus();number.SelectAll();
@@ -109,13 +115,13 @@ namespace DefuSnap
                 u.Text(g,"抖音扫一扫  ·  点击图片放大",u.Small,SnapUi.Muted,u.R(20,333,280,24),ContentAlignment.MiddleCenter);
             else g.DrawImage(logo,u.R(103,120,106,106));
             g.DrawImage(logo,u.R(333,38,48,48));
-            u.Text(g,"德芙",u.Title,SnapUi.Ink,u.R(394,34,180,30));
-            u.Text(g,"德芙截图工具作者",u.Mid,SnapUi.Muted,u.R(395,64,182,25));
-            int split=Note.IndexOf('，')+1;
-            u.Text(g,Note.Substring(0,split),u.Normal,SnapUi.Ink,u.R(334,108,252,26));
-            u.Text(g,Note.Substring(split),u.Normal,SnapUi.Ink,u.R(334,134,252,26));
+            u.Text(g,group?"加入群聊":"一得",u.Title,SnapUi.Ink,u.R(394,34,180,30));
+            u.Text(g,group?"抖音 · AI工具交流分享":"一得截图工具作者",u.Mid,SnapUi.Muted,u.R(395,64,182,25));
+            var lines=(group?Invitation:Note).Split('，');
+            for(int i=0;i<lines.Length;i++)
+                u.Text(g,lines[i]+(i+1<lines.Length?"，":""),u.Normal,SnapUi.Ink,u.R(334,(group?96:108)+i*25,254,25));
             using(var line=new Pen(SnapUi.Line))g.DrawLine(line,u.P(334),u.P(180),u.P(578),u.P(180));
-            u.Text(g,"作者抖音号",u.Mid,SnapUi.Muted,u.R(334,195,228,24));
+            u.Text(g,group?"群号":"作者抖音号",u.Mid,SnapUi.Muted,u.R(334,195,228,24));
         }
 
         protected override void Dispose(bool disposing) {

@@ -32,7 +32,7 @@ namespace DefuSnap
         public CollageForm(string[] files)
         {
             paths=files;
-            Text="拼图 · 德芙截图工具";
+            Text="拼图 · 一得截图工具";
             AutoScaleMode=AutoScaleMode.None;
             BackColor=SnapUi.Background; DoubleBuffered=ResizeRedraw=true;
             ShowInTaskbar=false; StartPosition=FormStartPosition.CenterParent;
@@ -109,7 +109,7 @@ namespace DefuSnap
             thicker.AccessibleName="增大边框线宽";
             cancel=u.Button(this,"取消","","normal",u.R(649,612,82,41),delegate{Close();});
             save=u.Button(this,"保存 PNG","save","normal",u.R(740,612,106,41),delegate{Export(true);});
-            finish=u.Button(this,"下一步 · 编辑","","primary",u.R(855,612,145,41),Complete);
+            finish=u.Button(this,"下一步 · 编辑","edit","primary",u.R(855,612,145,41),Complete);
             finish.Anchor=save.Anchor=cancel.Anchor=AnchorStyles.Right|AnchorStyles.Bottom;
             SetBusy(true);
         }
@@ -362,7 +362,10 @@ namespace DefuSnap
             u.Text(g,sheet!=null && sheet.Free?"图片图层":"图片顺序",u.Strong,SnapUi.Ink,u.R(12,1,116,39));
             if(sheet==null)return;
             string item=(sheet.Selected+1)+" / "+paths.Length;
-            u.Text(g,item,u.Mid,SnapUi.Muted,u.R(128,1,91,39),ContentAlignment.MiddleRight);
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            var counter=u.R(140,8,79,25);
+            u.Box(g,counter,10,SnapUi.Hover,Color.Empty);
+            u.Text(g,item,u.Small,SnapUi.Dark,counter,ContentAlignment.MiddleCenter);
             using(var line=new Pen(SnapUi.Line)) {
                 foreach(int y in new[]{linearTools.Top-u.P(5),borderTools.Top-u.P(3)})
                     g.DrawLine(line,u.P(10),y,u.P(222),y);
@@ -379,14 +382,14 @@ namespace DefuSnap
                 u.Box(g,u.R(95,11,16,16),4,p.BorderColor,SnapUi.Muted);
             }
             u.Text(g,"边框线宽",u.Mid,SnapUi.Ink,u.R(11,83,78,32));
-            u.Text(g,p.BorderWidth+" px",u.Mid,SnapUi.Ink,u.R(130,83,58,32),ContentAlignment.MiddleCenter);
+            u.Text(g,p.BorderWidth+" px",u.Mid,SnapUi.Dark,u.R(130,83,58,32),ContentAlignment.MiddleCenter);
         }
 
         void PaintLinear(object sender,PaintEventArgs e) {
             if(sheet==null)return;
             Graphics g=e.Graphics;
             u.Text(g,"图片间距",u.Mid,SnapUi.Ink,u.R(11,4,78,32));
-            u.Text(g,sheet.Gap+" px",u.Mid,SnapUi.Ink,u.R(130,4,58,32),ContentAlignment.MiddleCenter);
+            u.Text(g,sheet.Gap+" px",u.Mid,SnapUi.Dark,u.R(130,4,58,32),ContentAlignment.MiddleCenter);
             u.Text(g,sheet.EqualSize?(sheet.Horizontal?"按含边框的最大高度等比缩放":"按含边框的最大宽度等比缩放"):
                 "保留图片原尺寸，居中对齐",u.Small,SnapUi.Muted,u.R(5,114,222,24),ContentAlignment.MiddleCenter);
         }
@@ -397,9 +400,9 @@ namespace DefuSnap
             var p=sheet.Current;
             u.Text(g,"缩放",u.Mid,SnapUi.Ink,u.R(11,4,60,32));
             string scale=(p.Scale*100f).ToString(p.Scale<.1f?"0.#":"0")+"%";
-            u.Text(g,scale,u.Mid,SnapUi.Ink,u.R(117,4,71,32),ContentAlignment.MiddleCenter);
+            u.Text(g,scale,u.Mid,SnapUi.Dark,u.R(117,4,71,32),ContentAlignment.MiddleCenter);
             u.Text(g,"旋转",u.Mid,SnapUi.Ink,u.R(11,43,58,32));
-            u.Text(g,p.Angle.ToString("0")+"°",u.Mid,SnapUi.Ink,u.R(119,43,54,32),ContentAlignment.MiddleCenter);
+            u.Text(g,p.Angle.ToString("0")+"°",u.Mid,SnapUi.Dark,u.R(119,43,54,32),ContentAlignment.MiddleCenter);
             u.Text(g,"Shift + 滚轮微调角度",u.Small,SnapUi.Muted,u.R(5,114,222,24),ContentAlignment.MiddleCenter);
         }
 
@@ -408,7 +411,8 @@ namespace DefuSnap
             u.Text(g,"拼图",u.Title,SnapUi.Ink,u.R(22,16,60,43));
             u.Box(g,u.R(79,25,62,24),10,SnapUi.Mint,Color.Empty);
             u.Text(g,paths.Length+" 张",u.Mid,SnapUi.Dark,u.R(79,25,62,24),ContentAlignment.MiddleCenter);
-            u.Box(g,Rectangle.Inflate(sidebar.Bounds,u.P(4),u.P(4)),10,Color.White,SnapUi.Line);
+            u.Box(g,Rectangle.Inflate(preview.Bounds,u.P(4),u.P(4)),9,Color.White,SnapUi.Line);
+            u.Box(g,Rectangle.Inflate(sidebar.Bounds,u.P(4),u.P(4)),12,Color.White,SnapUi.Line);
             int y=cancel.Top-u.P(7),width=cancel.Left-u.P(38);
             if(busy) {
                 string wait=cancelWork.IsCancellationRequested?"正在取消…":sheet==null?"正在加载截图…":"正在生成拼图…";

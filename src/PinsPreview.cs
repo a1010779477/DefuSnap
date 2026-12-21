@@ -11,7 +11,6 @@ namespace DefuSnap
         bool borrowed, previewPending;
         internal readonly bool PreviewOnly;
         internal int TopOffset, Percent = 100;
-        internal int StripBottom { get { return strip.Visible ? strip.BarBottom : 0; } }
 
         public void SetLayout(int top, int percent)
         {

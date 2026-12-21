@@ -64,15 +64,11 @@ function New-DefuSetup {
         }
         [IO.File]::WriteAllLines("$stage\list.txt",[string[]]$lines,[Text.Encoding]::ASCII)
         $csc=Join-Path $env:windir 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
-        & $csc /nologo /codepage:65001 /define:ICONBUILD "/out:$stage\brand.exe" "$src\Brand.cs"
-        if ($LASTEXITCODE) { throw 'Icon build failed' }
-        & "$stage\brand.exe" "$stage\app.ico"
-        if ($LASTEXITCODE) { throw 'Icon generation failed' }
         $manifest=[IO.File]::ReadAllText("$src\DefuSnap.manifest").Replace('name="DefuSnap"','name="DefuSnap.Setup"')
         if ($Platform -eq 'x86') { $manifest=$manifest.Replace('processorArchitecture="amd64"','processorArchitecture="x86"') }
         [IO.File]::WriteAllText("$stage\Setup.manifest",$manifest)
         [IO.File]::WriteAllText("$stage\Version.cs",('[assembly:System.Reflection.AssemblyVersion("'+$version+'.0")]'))
-        & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/platform:$Platform" "/win32manifest:$stage\Setup.manifest" "/win32icon:$stage\app.ico" "/out:$stage\Setup.exe" "/resource:$stage\list.txt,packages" @resources "$stage\Version.cs" "$PSScriptRoot\Setup.cs"
+        & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/platform:$Platform" "/win32manifest:$stage\Setup.manifest" "/win32icon:$src\Brand.ico" "/resource:$src\Brand.png,Defu.Brand.png" "/out:$stage\Setup.exe" "/resource:$stage\list.txt,packages" @resources "$src\Brand.cs" "$stage\Version.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\InstallLocation.cs"
         if ($LASTEXITCODE) { throw 'Setup build failed' }
         [IO.File]::Copy("$stage\Setup.exe",$target,$true)
         $target

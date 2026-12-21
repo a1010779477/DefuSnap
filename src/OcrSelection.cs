@@ -116,10 +116,6 @@ namespace DefuSnap
         {
             End();
             var next=new OcrSelection(value);
-            int front=0,limit=Math.Min(Count,next.Count);
-            while(front<limit && symbols[front]==next[front])front++;
-            int back=0;
-            while(back<limit-front && symbols[Count-back-1]==next[next.Count-back-1])back++;
             if(Count==next.Count)
             {
                 next.inverted=inverted;next.total=total;
@@ -127,6 +123,9 @@ namespace DefuSnap
             }
             else
             {
+                int front=0,back=0,limit=Math.Min(Count,next.Count);
+                while(front<limit && symbols[front]==next[front])front++;
+                while(back<limit-front && symbols[Count-back-1]==next[next.Count-back-1])back++;
                 // Inserted text starts unselected, including after an inversion.
                 for(int j=0;j<front;j++)next.chosen[j]=Selected(j);
                 for(int j=0;j<back;j++)next.chosen[next.Count-1-j]=Selected(Count-1-j);

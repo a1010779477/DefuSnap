@@ -21,7 +21,11 @@ namespace DefuSnap
         internal void SaveProject(string file,byte[] flat)
         {
             if(decals.Count==0)return;
-            using(var background=source.Clone(selection,PixelFormat.Format32bppArgb)){
+            using(var background=IsShaped?new Bitmap(selection.Width,selection.Height,PixelFormat.Format32bppArgb):source.Clone(selection,PixelFormat.Format32bppArgb)){
+                if(IsShaped)using(var g=Graphics.FromImage(background)){
+                    g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
+                    g.DrawImageUnscaled(source,-selection.X,-selection.Y);
+                }
                 if(!BakeForHistory(background,selection))return;
                 byte[] png=Exporter.Png(background);
                 using(var buffer=new MemoryStream())

@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace DefuSnap
@@ -20,18 +19,18 @@ namespace DefuSnap
         ButtonItem tip,hovered;
         Rectangle bar,pop;
         static ButtonItem Tool(string key,int width,string name,string help,bool lit=false,bool off=false)
-        { return new ButtonItem { Key=key, Width=width, Label=name, Help=help, Lit=lit, Off=off }; }
+        { return new ButtonItem { Key=key, Width=width, Label=name, Help=Shortcuts.Hint(help), Lit=lit, Off=off }; }
         static ButtonItem Divider() { return Tool("|",10,"",""); }
         void Choose(Mode next)
         {
             CommitPolyline();
             if (next!=Mode.Sticker) active=-1;
-            if(next==Mode.Text){textLook.Color=preferredText;textLook.Fill=preferredFill;textLook.Outline=preferredOutline;}
-            else{ink=preferredInk;stroke=preferredStroke;}
+            RestoreToolStyle(next);
             mode=next; LayoutTools(); RefreshHover(); Invalidate();
         }
         void InvokeTool(string key)
         {
+            if (key=="customize") { CustomizeToolbar(); return; }
             if (key=="ratio") { CommitPolyline(); ShowRatios(); return; }
             if (key.StartsWith("ui")) { ExtraOption(key); return; }
             if(key=="undo" && bends.Count>0){bends.RemoveAt(bends.Count-1);LayoutTools();Invalidate();return;}
@@ -43,7 +42,7 @@ namespace DefuSnap
             if (key=="cancel") { Close(); return; }
             if (key=="undo" || key=="redo") { Undo(key=="redo"); return; }
             if (key=="pick") { PickSticker(); return; }
-            if (key=="history") { tip=null; tipTimer.Stop(); if (HistoryRequested!=null) HistoryRequested(); return; }
+            if (key=="history") { tip=null; tipTimer.Stop(); if (HistoryRequested!=null) HistoryRequested(); LayoutTools(); Invalidate(); return; }
             if (key=="fit") Fit();
             else if (key=="one") Zoom(1,Point.Empty);
             else if (key=="in" || key=="out") Zoom(scale*(key=="in"?1.25f:.8f),Point.Empty);
@@ -56,7 +55,7 @@ namespace DefuSnap
             else if(key.StartsWith("style") || key.StartsWith("shape") || key.StartsWith("diam")) {
                 if(key.StartsWith("style"))style=int.Parse(key.Substring(5));
                 if(key.StartsWith("shape"))shape=int.Parse(key.Substring(5));
-                if(key.StartsWith("diam"))diameter=int.Parse(key.Substring(4));
+                if(key.StartsWith("diam")){diameter=int.Parse(key.Substring(4));SaveToolSize();}
                 if(MarkSelected && mode==Mode.Mask){
                     var d=decals[active];d.Style=style;
                     if(d.Shape!=2 && shape!=2)d.Shape=shape;
@@ -85,37 +84,105 @@ namespace DefuSnap
                 buttons.Add(b); n+=b.Width;
             }
         }
+        internal static ToolbarLayout Toolbar=new ToolbarLayout();
+        static string ToolbarPath { get{return System.IO.Path.Combine(Program.DataFolder,"toolbar.ini");} }
+        internal static void LoadToolbar(){Toolbar=ToolbarLayout.Load(ToolbarPath);}
+
+        bool ShowEditorDialog(Form dialog,Point anchor)
+        {
+            var work=Screen.FromPoint(PointToScreen(anchor)).WorkingArea;
+            dialog.Location=new Point(work.Left+Math.Max(0,(work.Width-dialog.Width)/2),
+                work.Top+Math.Max(0,(work.Height-dialog.Height)/2));
+            return dialog.ShowDialog(this)==DialogResult.OK;
+        }
+        void CustomizeToolbar()
+        {
+            tipTimer.Stop();tip=null;Invalidate();
+            var draft=new ToolbarLayout(Toolbar);
+            using(var dialog=new ToolbarDialog(draft))
+                if(!ShowEditorDialog(dialog,new Point(bar.Right-1,bar.Top)))return;
+            if(!draft.Save(ToolbarPath)){
+                BadgeNote("工具栏未保存，请检查目录权限");return;
+            }
+            ApplyToolbar(draft);
+        }
+
+        void ApplyToolbar(ToolbarLayout draft)
+        {
+            bool exitTool=primary.Exists(b=>b.Lit && draft.IsHidden(b.Key));
+            Toolbar=draft;
+            if(exitTool)Choose(Mode.Select);
+            else {LayoutTools();RefreshHover();Invalidate();}
+        }
+
+        internal static string ToolbarName(string key){
+            switch(key){
+                case "Box":return "方框"; case "Oval":return "圆框"; case "Arrow":return "箭头";
+                case "Line":return "直线"; case "Dash":return "虚线"; case "Polyline":return "多段折线";
+                case "Pen":return "画笔"; case "Text":return "文字"; case "Number":return "序号";
+                case "Lens":return "局部放大"; case "Eraser":return "橡皮擦"; case "Mask":return "马赛克贴画";
+                case "Long":return "长截图"; case "ratio":return "比例与形状"; case "Crop":return "裁剪";
+                case "ocr":return "文字识别"; case "pin":return "钉图"; case "history":return "历史截图";
+                case "undo":return "撤销"; case "redo":return "重做"; case "save":return "另存为";
+                case "cancel":return "取消截图"; case "confirm":return "完成"; default:return key;
+            }
+        }
+
+        ButtonItem MainTool(string key)
+        {
+            switch(key){
+                case "Box": return Tool(key,34,"","方框  R",mode==Mode.Box);
+                case "Oval": return Tool(key,34,"","圆框  E",mode==Mode.Oval);
+                case "Arrow": return Tool(key,34,"","箭头  A",mode==Mode.Arrow);
+                case "Line": return Tool(key,34,"","直线  L    按住 Shift 画水平或竖直线",mode==Mode.Line);
+                case "Dash": return Tool(key,34,"","虚线  D",mode==Mode.Dash);
+                case "Polyline": return Tool(key,34,"","多段折线  B    逐点单击，双击结束",mode==Mode.Polyline);
+                case "Pen": return Tool(key,34,"","画笔  P",mode==Mode.Pen);
+                case "Text": return Tool(key,34,"","文字  T    单击添加，双击文字重新编辑",mode==Mode.Text);
+                case "Number": return Tool(key,34,"","逐个标序号  J",mode==Mode.Number);
+                case "Lens": return Tool(key,34,"","局部放大  G    拖动圈出放大范围",mode==Mode.Lens);
+                case "Eraser": return Tool(key,34,"","橡皮擦  X    可用整笔、痕迹、矩形和圆形擦除",mode==Mode.Eraser);
+                case "Mask": return Tool(key,78,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker);
+                case "Long": return !panoramic && !IsShaped?Tool(key,78,"长截图","竖向、横向或全向长截图",mode==Mode.Long):null;
+                case "ratio": return !panoramic?Tool(key,84,"比例 / 形状","坐标截图、固定比例、圆角矩形、正圆、椭圆、三角形、手绘套索和多边形"):null;
+                case "Crop": return panoramic?Tool(key,34,"","裁剪图片  C",mode==Mode.Crop):null;
+                case "ocr": return Tool(key,36,"","文字识别  O");
+                case "pin": return PinEnabled?Tool(key,36,"","钉在桌面并保存历史  I"):null;
+                case "history": return Tool(key,34,"","历史截图、二次编辑与拼图");
+                case "undo": return Tool(key,34,"","撤销  Ctrl+Z",false,undo.Count==0 && bends.Count==0);
+                case "redo": return Tool(key,34,"","重做  Ctrl+Y",false,redo.Count==0);
+                case "save": return Tool(key,34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S");
+                case "cancel": return Tool(key,34,"","取消截图  Esc");
+                case "confirm": return Tool(key,74,"完成","复制到剪贴板并保存到历史  Enter");
+                default:return null;
+            }
+        }
+
+        void MainTools()
+        {
+            primary.Add(Tool("grip",18,"","拖动工具栏"));
+            bool grouped=Toolbar.DefaultOrder,divider=false;
+            for(int i=0;i<Toolbar.Count;i++){
+                string key=Toolbar.KeyAt(i);
+                if(grouped && (key=="Mask" || key=="undo"))divider=primary.Count>1;
+                if(!Toolbar.IsVisible(i))continue;
+                var item=MainTool(key);
+                if(item==null)continue;
+                if(divider){primary.Add(Divider());divider=false;}
+                primary.Add(item);
+            }
+            primary.Add(Tool("customize",34,"","自定义工具栏 · 排序或隐藏工具"));
+            if(BarWidth(primary)+2*U(9)>monitor.Width)
+                foreach(var button in primary)if(button.Width==34)button.Width=32;
+        }
+
         void LayoutTools()
         {
             hovered=tip=null; tipTimer.Stop();
+            if(buttonHover!=null)buttonHover.Reset();
             buttons.Clear(); primary.Clear(); secondary.Clear(); pop=Rectangle.Empty;
             if (selection.IsEmpty) { bar=Rectangle.Empty; return; }
-            primary.Add(Tool("grip",18,"","拖动工具栏"));
-            primary.Add(Tool("Box",34,"","方框  R",mode==Mode.Box));
-            primary.Add(Tool("Oval",34,"","圆框  E",mode==Mode.Oval));
-            primary.Add(Tool("Arrow",34,"","箭头  A",mode==Mode.Arrow));
-            primary.Add(Tool("Line",34,"","直线  L    按住 Shift 画水平或竖直线",mode==Mode.Line));
-            primary.Add(Tool("Dash",34,"","虚线  D",mode==Mode.Dash));
-            primary.Add(Tool("Polyline",34,"","多段折线  B    逐点单击，双击结束",mode==Mode.Polyline));
-            primary.Add(Tool("Pen",34,"","画笔  P",mode==Mode.Pen));
-            primary.Add(Tool("Text",34,"","文字  T    单击添加，双击文字重新编辑",mode==Mode.Text));
-            primary.Add(Tool("Number",34,"","逐个标序号  J",mode==Mode.Number));
-            primary.Add(Tool("Lens",34,"","局部放大  G    拖动圈出放大范围",mode==Mode.Lens));
-            primary.Add(Tool("Eraser",34,"","橡皮擦  X    可用整笔、痕迹、矩形和圆形擦除",mode==Mode.Eraser));
-            primary.Add(Divider());
-            primary.Add(Tool("Mask",78,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker));
-            if (!panoramic) primary.Add(Tool("Long",78,"长截图","竖向、横向或全向长截图",mode==Mode.Long));
-            if(!panoramic)primary.Add(Tool("ratio",56,"比例","使用固定比例选区"));
-            primary.Add(Tool("Crop",34,"","在选区内拖动裁剪  C",mode==Mode.Crop));
-            primary.Add(Tool("ocr",36,"","文字识别  O"));
-            if(PinEnabled)primary.Add(Tool("pin",36,"","钉在桌面并保存历史  I"));
-            primary.Add(Tool("history",34,"","历史截图、二次编辑与拼图"));
-            primary.Add(Divider());
-            primary.Add(Tool("undo",34,"","撤销  Ctrl+Z",false,undo.Count==0 && bends.Count==0));
-            primary.Add(Tool("redo",34,"","重做  Ctrl+Y",false,redo.Count==0));
-            primary.Add(Tool("save",34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S"));
-            primary.Add(Tool("cancel",34,"","取消截图  Esc"));
-            primary.Add(Tool("confirm",74,"完成","复制到剪贴板并保存到历史  Enter"));
+            MainTools();
             if (mode==Mode.Text) TextTools();
             else if ((mode>=Mode.Box && mode<=Mode.Pen) || mode==Mode.Number || mode==Mode.Eraser || mode==Mode.Lens || mode==Mode.Polyline)
                 ExtraTools();

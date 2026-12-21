@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -15,7 +15,7 @@ namespace DefuSnap
         public string Source, Name, Output, Error;
         public string DefaultName
         {
-            get { return "截图_"+HistoryStore.Date(Source).ToString("yyyyMMdd_HHmmss", CultureInfo.InvariantCulture); }
+            get { return HistoryStore.ExportName(Source); }
         }
     }
 

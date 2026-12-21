@@ -15,6 +15,10 @@ if (!$AppPath) { $AppPath = Join-Path $PSScriptRoot "..\dist\$exeName" }
 $app = Get-Item -LiteralPath $AppPath
 $versionInfo = $app.VersionInfo
 $version = '{0}.{1}.{2}' -f $versionInfo.FileMajorPart,$versionInfo.FileMinorPart,$versionInfo.FileBuildPart
+# A stale 1.4 executable must never be installed into the stable product family.
+if ([version]$version -lt [version]'2.0.0' -or $versionInfo.IsPreRelease -or $versionInfo.ProductName -ne '一得截图工具') {
+    throw '请先编译 2.0.0 或更高版本的一得截图工具正式版。'
+}
 if (!$OutputPath) { $OutputPath = Join-Path $PSScriptRoot "..\dist\DefuSnap-$version-$Platform.msi" }
 
 # Check the PE header even under PowerShell 7 where ProcessorArchitecture is not reliable.
@@ -30,7 +34,7 @@ try {
 
 # Keep separate component identities, installation paths and shortcuts for each platform.
 if ($isX86) {
-    $title = '德芙截图工具 (32 位)'
+    $title = '一得截图工具 (32 位)'
     $upgrade = '{4A5695BE-4D16-4BEF-BA72-19AF4CE25DFF}'
     $component = '{B590DEC1-D2D2-4C49-8868-1987F6FEC169}'
     $componentFlags = 4
@@ -41,7 +45,7 @@ if ($isX86) {
     $appDirectory = 'DefuX86|DefuSnap-x86'
     $shortcut = 'DefuX86'
 } else {
-    $title = '德芙截图工具'
+    $title = '一得截图工具'
     $upgrade = '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}'
     $component = '{9522B936-9B4F-40BC-8A22-BE304F1F57EB}'
     $componentFlags = 260
@@ -144,8 +148,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $stage 'codepage.idt'), ($crlf+$crlf+'936'+[char]9+'_ForceCodepage'+$crlf),[Text.Encoding]::ASCII)
     $db.Import($stage,'codepage.idt')
     $fileVersion = "$version.$($versionInfo.FilePrivatePart)"
-    # Preserve existing x64 product codes and only upgrade within each architecture.
-    if ([version]$version -lt [version]'1.1.1') { throw '请先构建 1.1.1 或更高版本的德芙截图工具。' }
+    # Product codes are stable for a given family, platform and MSI version.
     $hash = [Security.Cryptography.SHA256]::Create()
     try { $bytes = $hash.ComputeHash([Text.Encoding]::UTF8.GetBytes("$upgrade/$Platform/$version")) }
     finally { $hash.Dispose() }
@@ -174,7 +177,7 @@ try {
         ProductCode=$product; UpgradeCode=$upgrade; ProductName=$title; ProductLanguage='2052'
         ProductVersion=$version; Manufacturer=$title; INSTALLLEVEL='1'; ARPNOMODIFY='1'
         ARPPRODUCTICON='DefuSnap.ico'; ARPCOMMENTS='截图、标注和长图拼接'
-        SecureCustomProperties='OLDERPRODUCTS;NEWERPRODUCTS'
+        SecureCustomProperties='OLDERPRODUCTS;NEWERPRODUCTS;APPDIR;SAVEDINSTALLDIR'
         DefaultUIFont='NormalText'
     }
     foreach ($p in $properties.GetEnumerator()) { Add-MsiRow Property @($p.Key,$p.Value) }
@@ -194,6 +197,15 @@ try {
     Add-MsiRow FeatureComponents @('Main','MainFiles')
     New-MsiTable Registry 'Registry:72* Root:i! Key:l255! Name:l255 Value:l0 Component_:72!'
     Add-MsiRow Registry @('UserInstall',1,$registryKey,'InstallPath','[APPDIR]','MainFiles')
+    # Maintenance from Windows Settings must resolve a non-default path even
+    # without the EXE bootstrapper. RegLocator reads the raw REG_SZ. Keep the
+    # Signature table present but empty for directory/value searches (MSI 2228).
+    New-MsiTable Signature 'Signature:72* FileName:255! MinVersion:20 MaxVersion:20 MinSize:j MaxSize:j MinDate:j MaxDate:j Languages:255'
+    New-MsiTable RegLocator 'Signature_:72* Root:i! Key:255! Name:255 Type:i'
+    $locatorType=if ($isX86) { 2 } else { 18 }
+    Add-MsiRow RegLocator @('InstalledFolder',1,$registryKey,'InstallPath',$locatorType)
+    New-MsiTable AppSearch 'Property:72* Signature_:72*'
+    Add-MsiRow AppSearch @('SAVEDINSTALLDIR','InstalledFolder')
     New-MsiTable File 'File:72* Component_:72! FileName:l255! FileSize:j! Version:72 Language:20 Attributes:i Sequence:i!'
     Add-MsiRow File @('DefuSnap.exe','MainFiles','DefuSnap.exe',$app.Length,$fileVersion,$null,512,1)
     New-MsiTable Media 'DiskId:i* LastSequence:i! DiskPrompt:l64 Cabinet:255 VolumeLabel:32 Source:72'
@@ -202,13 +214,7 @@ try {
     Add-MsiRow '_Streams' @('payload.cab',(Get-Item -LiteralPath $cab))
     New-MsiTable Icon 'Name:72* Data:b!'
     # A separate multi-size icon keeps the OCR models out of the MSI icon cache.
-    $icon = Join-Path $stage 'DefuSnap.ico'
-    $generator = Join-Path $stage 'Brand.exe'
-    $compiler = Join-Path $env:windir 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
-    & $compiler /nologo /codepage:65001 /define:ICONBUILD "/out:$generator" "$PSScriptRoot\..\src\Brand.cs"
-    if ($LASTEXITCODE) { throw 'Icon build failed' }
-    & $generator $icon
-    if ($LASTEXITCODE) { throw 'Icon generation failed' }
+    $icon = Join-Path $PSScriptRoot '..\src\Brand.ico'
     Add-MsiRow Icon @('DefuSnap.ico',(Get-Item -LiteralPath $icon))
     New-MsiTable Shortcut 'Shortcut:72* Directory_:72! Name:l128! Component_:72! Target:72! Arguments:255 Description:l255 Hotkey:i Icon_:72 IconIndex:i ShowCmd:i WkDir:72 DisplayResourceDLL:255 DisplayResourceId:i DescriptionResourceDLL:255 DescriptionResourceId:i'
     foreach ($d in @('ProgramMenuFolder','DesktopFolder')) {
@@ -224,7 +230,7 @@ try {
     Add-MsiRow Upgrade @($upgrade,'0.0.0',$version,$null,256,'ALL','OLDERPRODUCTS')
     Add-MsiRow Upgrade @($upgrade,$version,$null,$null,2,$null,'NEWERPRODUCTS')
     New-MsiTable LaunchCondition 'Condition:255* Description:l255!'
-    Add-MsiRow LaunchCondition @('Installed OR NOT NEWERPRODUCTS','已安装更高版本，请直接使用已安装的德芙截图工具。')
+    Add-MsiRow LaunchCondition @('Installed OR NOT NEWERPRODUCTS','已安装更高版本，请直接使用已安装的一得截图工具。')
     Add-MsiRow LaunchCondition @('Installed OR NOT ALLUSERS','本安装包仅支持当前用户安装。')
     if ($isX86) {
         Add-MsiRow LaunchCondition @('Installed OR VersionNT >= 603','此安装包需要更新的 Windows 版本。')
@@ -243,8 +249,9 @@ try {
     New-MsiTable CustomAction 'Action:72* Type:i! Source:72 Target:l0 ExtendedType:j'
     # Binary EXE (2), non-fatal (64), commit (512), in script (1024).
     Add-MsiRow CustomAction @('CleanupStartup',1602,'StartupCleanup','"[APPDIR]DefuSnap.exe" "DefuSnap"',$null)
+    Add-MsiRow CustomAction @('UseSavedFolder',51,'APPDIR','[SAVEDINSTALLDIR]',$null)
     Add-MsiSequence InstallExecuteSequence @(
-        'FindRelatedProducts|25','LaunchConditions|100',
+        'FindRelatedProducts|25','AppSearch|50','UseSavedFolder|75|SAVEDINSTALLDIR AND (Installed OR NOT APPDIR)','LaunchConditions|100',
         'CostInitialize|800','FileCost|900','CostFinalize|1000',
         'InstallValidate|1400','InstallInitialize|1500','RemoveExistingProducts|1501|OLDERPRODUCTS',
         'ProcessComponents|1600','UnpublishFeatures|1800','RemoveShortcuts|3200',
@@ -255,8 +262,9 @@ try {
     )
 
     New-MsiTable TextStyle 'TextStyle:72* FaceName:l32! Size:i! Color:j StyleBits:i'
-    Add-MsiRow TextStyle @('NormalText','Microsoft YaHei UI',9,4071965,0)
-    Add-MsiRow TextStyle @('Heading','Microsoft YaHei UI',15,6119424,1)
+    # Windows Installer uses COLORREF (BGR) for the app's #101724 and #005ABA.
+    Add-MsiRow TextStyle @('NormalText','Microsoft YaHei UI',9,0x241710,0)
+    Add-MsiRow TextStyle @('Heading','Microsoft YaHei UI',15,0xBA5A00,1)
     New-MsiTable Dialog 'Dialog:72* HCentering:i! VCentering:i! Width:i! Height:i! Attributes:j Title:l128 Control_First:50! Control_Default:50 Control_Cancel:50'
     New-MsiTable Control 'Dialog_:72* Control:50* Type:20! X:i! Y:i! Width:i! Height:i! Attributes:j Property:72 Text:l0 Control_Next:50 Help:l50'
     New-MsiTable ControlEvent 'Dialog_:72* Control_:50* Event:50* Argument:255* Condition:255? Ordering:i'
@@ -272,23 +280,23 @@ try {
         Add-MsiRow Control @($id,$control,'PushButton',$x,139,70,22,3,$null,$caption,$next,$null)
         Add-MsiRow ControlEvent @($id,$control,'EndDialog',$outcome,'1',3)
     }
-    Add-MsiDialog 'InstallDlg' "安装$title" "版本 $version    ·    Windows $Platform    ·    仅当前用户`r`n`r`n安装后，可从桌面或开始菜单打开$title。`r`n如程序正在运行，请先从托盘菜单退出。" 'Install' 'Cancel'
+    Add-MsiDialog 'InstallDlg' "安装$title" "版本 $version    ·    Windows $Platform    ·    仅当前用户`r`n安装位置  [APPDIR]`r`n如需选择其他文件夹，请取消并打开 EXE 安装程序。" 'Install' 'Cancel'
     Add-MsiButton InstallDlg Install '安装' 183 Cancel Return
     Add-MsiButton InstallDlg Cancel '取消' 261 Install Exit
-    Add-MsiDialog 'MaintainDlg' "管理$title" '可修复程序和快捷方式，也可以卸载德芙截图工具。卸载前请从系统托盘退出程序。已保存的历史截图、自定义贴画和个人设置将保留在本机。' 'Repair' 'Cancel'
+    Add-MsiDialog 'MaintainDlg' "管理$title" '可修复程序和快捷方式，也可以卸载一得截图工具。卸载前请从系统托盘退出程序。已保存的历史截图、自定义贴画和个人设置将保留在本机。' 'Repair' 'Cancel'
     Add-MsiButton MaintainDlg Repair '修复' 105 Remove Return
     Add-MsiButton MaintainDlg Remove '卸载' 183 Cancel Return
     Add-MsiButton MaintainDlg Cancel '取消' 261 Repair Exit
     Add-MsiRow ControlEvent @('MaintainDlg','Repair','[REINSTALL]','ALL','1',1)
     Add-MsiRow ControlEvent @('MaintainDlg','Remove','[REMOVE]','ALL','1',1)
-    Add-MsiDialog 'ProgressDlg' '正在处理德芙截图工具' 'Windows 正在更新程序和快捷方式，请稍候。' 'Heading' $null
+    Add-MsiDialog 'ProgressDlg' '正在处理一得截图工具' 'Windows 正在更新程序和快捷方式，请稍候。' 'Heading' $null
     Add-MsiRow Control @('ProgressDlg','Bar','ProgressBar',21,137,310,14,1,$null,$null,$null,$null)
     Add-MsiRow EventMapping @('ProgressDlg','Bar','SetProgress','Progress')
-    Add-MsiDialog 'FinishDlg' "${title}已就绪" "打开桌面或开始菜单中的「$title」即可开始。初始快捷键为 Ctrl + Alt + S。你可以在设置里修改快捷键，或开启登录后自动在后台运行。" 'Finish' 'Finish'
+    Add-MsiDialog 'FinishDlg' "${title}已就绪" "从桌面或开始菜单打开「$title」。首次使用可按 Ctrl + Alt + F8 截图，升级后沿用已保存的快捷键。可在设置中更改快捷键或开启自动启动。" 'Finish' 'Finish'
     Add-MsiButton FinishDlg Finish '完成' 261 Finish Return
     Add-MsiSequence InstallUISequence @(
-        'FindRelatedProducts|25','LaunchConditions|100','CostInitialize|800','FileCost|900','CostFinalize|1000',
-        'InstallDlg|1200|NOT Installed AND NOT REMOVE','MaintainDlg|1210|Installed AND NOT REMOVE AND NOT REINSTALL',
+        'FindRelatedProducts|25','AppSearch|50','UseSavedFolder|75|SAVEDINSTALLDIR AND (Installed OR NOT APPDIR)','LaunchConditions|100','CostInitialize|800','FileCost|900','CostFinalize|1000',
+        'InstallDlg|1200|NOT Installed AND NOT REMOVE AND NOT YIDESELECTED','MaintainDlg|1210|Installed AND NOT REMOVE AND NOT REINSTALL',
         'ProgressDlg|1280','ExecuteAction|1300','FinishDlg|-1|NOT REMOVE'
     )
 

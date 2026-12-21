@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
 using System.IO;
 using System.Windows.Forms;
 
@@ -14,45 +13,94 @@ namespace DefuSnap
         static readonly string[] numberStyles={"实心圆","圆圈","(1)","a b c","A B C","1 2 3"};
         static readonly float[] lensLevels={1.5f,2,3,4,6,8};
         readonly List<Point> bends=new List<Point>();
-        Color preferredInk,preferredText,preferredFill,preferredOutline;
-        int preferredStroke;
+        Color preferredInk=palette[0],preferredText,preferredFill,preferredOutline;
+        int preferredStroke=4;
+        string drawingPath;
+        readonly Dictionary<string,int> toolDefaults=new Dictionary<string,int>();
         string sampleTool;
         bool PickingColor { get{return sampleTool!=null;} }
         bool ExtraHover { get{return PickingColor || mode==Mode.Eraser || (mode==Mode.Number && MarkSelected) || bends.Count>0;} }
         bool MarkSelected { get{return active>=0 && decals[active].IsMark;} }
 
         static string DrawingFile(){
-            return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DefuSnap","drawing.ini");
+            return Path.Combine(Program.DataFolder,"drawing.ini");
         }
-        void LoadDrawingStyle()
+        void LoadDrawingStyle(string path=null)
         {
+            drawingPath=path??DrawingFile();
+            toolDefaults.Clear();
             preferredInk=ink;preferredText=textLook.Color;preferredStroke=stroke;
             preferredFill=textLook.Fill;preferredOutline=textLook.Outline;
             numberSize=Math.Max(32,U(42));
+            arrowStyle=preferredArrow=0;
             try{
-                if(!File.Exists(DrawingFile()))return;
-                string[] values=File.ReadAllLines(DrawingFile());
+                if(!File.Exists(drawingPath))return;
+                string[] values=File.ReadAllLines(drawingPath);
                 if(values.Length<5)return;
-                int[] styleData=new int[5];
-                for(int i=0;i<5;i++)if(!int.TryParse(values[i],out styleData[i]))return;
-                stroke=preferredStroke=Bound(styleData[0],1,32);
-                ink=preferredInk=Color.FromArgb(styleData[1]);
-                textLook.Color=preferredText=Color.FromArgb(styleData[2]);
-                textLook.Fill=preferredFill=Color.FromArgb(styleData[3]);
-                textLook.Outline=preferredOutline=Color.FromArgb(styleData[4]);
+                int n;
+                if(int.TryParse(values[0],out n))stroke=preferredStroke=Bound(n,1,32);
+                if(int.TryParse(values[1],out n))ink=preferredInk=Color.FromArgb(n);
+                if(int.TryParse(values[2],out n))textLook.Color=preferredText=Color.FromArgb(n);
+                if(int.TryParse(values[3],out n))textLook.Fill=preferredFill=Color.FromArgb(n);
+                if(int.TryParse(values[4],out n))textLook.Outline=preferredOutline=Color.FromArgb(n);
+                if(values.Length>5 && int.TryParse(values[5],out n) && n>=0 && n<arrowNames.Length)
+                    arrowStyle=preferredArrow=n;
+                for(int i=6;i<values.Length;i++){
+                    int split=values[i].IndexOf('='),value;
+                    if(split>0 && int.TryParse(values[i].Substring(split+1),out value))
+                        toolDefaults[values[i].Substring(0,split)]=value;
+                }
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
-        void StoreDrawingStyle()
+        // Lines 1–6 retain the legacy pen, text and arrow settings. Patch only
+        // the edited field: another editor opened from history may have saved
+        // a different tool while this one was open.
+        void StoreDrawingStyle(string path=null,int header=-1,string key=null)
         {
+            string name=path??drawingPath;
+            if(name==null)return;
             try{
-                var name=DrawingFile();
                 Directory.CreateDirectory(Path.GetDirectoryName(name));
-                File.WriteAllLines(name+".new",new[]{
+                var defaults=new[]{
                     preferredStroke.ToString(),preferredInk.ToArgb().ToString(),preferredText.ToArgb().ToString(),
-                    preferredFill.ToArgb().ToString(),preferredOutline.ToArgb().ToString()});
+                    preferredFill.ToArgb().ToString(),preferredOutline.ToArgb().ToString(),preferredArrow.ToString()};
+                var lines=File.Exists(name)?new List<string>(File.ReadAllLines(name)):new List<string>();
+                while(lines.Count<defaults.Length)lines.Add(defaults[lines.Count]);
+                for(int i=0;i<defaults.Length;i++){
+                    int n;
+                    if(i==header || !int.TryParse(lines[i],out n))lines[i]=defaults[i];
+                }
+                if(key!=null){
+                    string prefix=key+"=";
+                    lines.RemoveAll(line=>line.StartsWith(prefix,StringComparison.Ordinal));
+                    lines.Add(prefix+toolDefaults[key]);
+                }
+                File.WriteAllLines(name+".new",lines);
                 if(File.Exists(name))File.Replace(name+".new",name,null);
                 else File.Move(name+".new",name);
             }catch(IOException){AppLog.Write("保存标注偏好失败");}catch(UnauthorizedAccessException){AppLog.Write("无法写入标注偏好");}
+        }
+        void SaveToolValue(string field,int value)
+        {
+            string key=mode+"."+field;
+            toolDefaults[key]=value;
+            StoreDrawingStyle(key:key);
+        }
+        void SaveToolSize(){SaveToolValue("Size",mode==Mode.Mask?brushes[diameter]:SliderValue);}
+        void RestoreToolStyle(Mode tool)
+        {
+            if(tool==Mode.Text){
+                textLook.Color=preferredText;textLook.Fill=preferredFill;textLook.Outline=preferredOutline;
+                return;
+            }
+            int color,size;
+            ink=toolDefaults.TryGetValue(tool+".Ink",out color)?Color.FromArgb(color):preferredInk;
+            toolDefaults.TryGetValue(tool+".Size",out size);
+            if(tool==Mode.Number)numberSize=size>=14 && size<=240?size:Math.Max(32,U(42));
+            else if(tool==Mode.Eraser)eraseSize=size>=4 && size<=180?size:32;
+            else if(tool==Mode.Mask){int index=Array.IndexOf(brushes,size);diameter=index<0?1:index;}
+            else stroke=size>=1 && size<=32?size:preferredStroke;
+            if(tool==Mode.Arrow)arrowStyle=preferredArrow;
         }
         void BeginSample(string kind)
         {
@@ -77,10 +125,13 @@ namespace DefuSnap
             Color c=SampleColor(mouse);
             string hex=c.IsEmpty?"图像以外":String.Format("#{0:X2}{1:X2}{2:X2}",c.R,c.G,c.B);
             int w=U(196),h=U(66),x=mouse.X+U(24),y=mouse.Y+U(24);
-            if(x+w>monitor.Right)x=mouse.X-w-U(18);
-            if(y+h>monitor.Bottom)y=mouse.Y-h-U(18);
-            x=Bound(x,monitor.X,monitor.Right-w);y=Bound(y,monitor.Y,monitor.Bottom-h);
-            FillRound(g,new Rectangle(x,y,w,h),U(9),dark);
+            var bounds=PointerMonitor();
+            if(x+w>bounds.Right)x=mouse.X-w-U(18);
+            if(y+h>bounds.Bottom)y=mouse.Y-h-U(18);
+            x=Bound(x,bounds.X,bounds.Right-w);y=PreviewTop(bounds,x,y,w,h,0);
+            var preview=new Rectangle(x,y,w,h);
+            pointerObstacles.Add(preview);
+            FillRound(g,preview,U(9),dark);
             FillRound(g,new Rectangle(x+U(10),y+U(10),U(46),U(46)),U(6),Color.White);
             FillRound(g,new Rectangle(x+U(12),y+U(12),U(42),U(42)),U(5),c);
             Label(g,hex,new Rectangle(x+U(62),y+U(6),U(126),U(27)),Color.White,16,true);
@@ -94,13 +145,15 @@ namespace DefuSnap
                 if(key=="txtFill")next.Fill=preferredFill=color;
                 if(key=="txtOutline")next.Outline=preferredOutline=color;
                 SetLook(next);
+                StoreDrawingStyle(header:key=="txtInk"?2:key=="txtFill"?3:4);
             }else{
-                ink=preferredInk=color;
+                ink=color;
+                SaveToolValue("Ink",color.ToArgb());
                 if(MarkSelected) {
                     Decal d=decals[active];d.Tint=ink;ModifyMark(d);
                 }
             }
-            StoreDrawingStyle();LayoutTools();RefreshHover();Invalidate();
+            LayoutTools();RefreshHover();Invalidate();
         }
         void LoadMarkStyle(Decal d)
         {
@@ -108,6 +161,7 @@ namespace DefuSnap
             if(d.Kind==Mode.Mask){style=d.Style;shape=d.Shape;diameter=Math.Max(0,Array.IndexOf(brushes,d.Line));}
             else if(d.Kind==Mode.Number){numberSize=Bound((int)Math.Round(d.Size),14,240);numberFormat=d.Style;}
             else if(d.Kind==Mode.Lens){lensShape=d.Shape;lensZoom=d.Value;stroke=d.Line;}
+            else if(d.Kind==Mode.Arrow){arrowStyle=ArrowStyle(d);stroke=d.Line;}
             else stroke=d.Line;
         }
         void ModifyMark(Decal d)
@@ -137,6 +191,8 @@ namespace DefuSnap
         }
         bool ExtraMarkDown(MouseEventArgs e)
         {
+            // Inspecting an existing mark changes its controls, not the next mark.
+            RestoreToolStyle(mode);
             if(mode==Mode.Number){
                 Decal d=NewVector(new[]{start});
                 d=ClampDecal(d);
@@ -160,6 +216,7 @@ namespace DefuSnap
                 return true;
             }
             if(selection.IsEmpty)return false;
+            if(key==Shortcuts.ClearAllKey){ClearAllMarks();return true;}
             if(bends.Count>0){
                 if(key==Keys.Escape)bends.Clear();
                 else if(key==Keys.Enter)CommitPolyline();
@@ -207,7 +264,7 @@ namespace DefuSnap
             string value=SequenceText(d.Value,d.Style);
             if(d.Style==0) {
                 using(var b=new SolidBrush(color))g.FillEllipse(b,-r,-r,d.Size,d.Size);
-                color=(color.R*299+color.G*587+color.B*114)>163000 ? dark:Color.White;
+                color=(color.R*299+color.G*587+color.B*114)>163000 ? annotationInk:Color.White;
             }else if(d.Style==1){
                 float w=Math.Max(1,d.Size*.055f);
                 using(var p=new Pen(color,w))g.DrawEllipse(p,-r+w/2,-r+w/2,d.Size-w,d.Size-w);
@@ -230,7 +287,7 @@ namespace DefuSnap
         {
             for(int i=0;i<2;i++){
                 var bounds=StepBox(d,i);
-                FillRound(g,bounds,U(4),bounds.Contains(mouse)?sea:accent);
+                FillRound(g,bounds,U(6),bounds.Contains(mouse)?sea:SnapUi.Primary);
                 Label(g,i==0?"+":"−",bounds,Color.White,16,true);
             }
         }

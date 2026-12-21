@@ -48,6 +48,7 @@ namespace DefuSnap
                 Extend(pointer);
             };
             menu.Font=ui.Normal;
+            LightMenu.Style(menu);
         }
 
         public void SetText(string value)
@@ -259,19 +260,25 @@ namespace DefuSnap
             {
                 var row=rows[r];
                 int y=(r-top)*pitch+(pitch-side)/2;
+                bool hotRow=hover>=row.First && hover<row.First+row.Count;
                 if(row.Number>0)
-                    ui.Text(g,row.Number.ToString(),ui.Small,SnapUi.Muted,new Rectangle(0,y,margin-ui.P(10),side),ContentAlignment.MiddleRight);
+                    ui.Text(g,row.Number.ToString(),ui.Small,hotRow?SnapUi.Dark:SnapUi.Muted,new Rectangle(0,y,margin-ui.P(10),side),ContentAlignment.MiddleRight);
                 for(int c=0;c<row.Count;c++)
                 {
                     int i=row.First+c;
                     bool sel=Model.Selected(i),hot=hover==i || (caret==i && Focused && ShowFocusCues);
                     var cell=new Rectangle(margin+c*step,y,side,side);
-                    ui.Box(g,cell,5,sel ? SnapUi.Dark : hot ? SnapUi.Mint : Color.White,
-                        hot ? SnapUi.Accent : sel ? SnapUi.Dark : SnapUi.Line);
+                    if(hot){
+                        // Leave the hit rectangle in the fixed grid, even while dragging.
+                        ui.Box(g,cell,6,SnapUi.Mint,Color.Empty);
+                        cell.Offset(0,-Math.Max(1,ui.P(1)));
+                    }
+                    ui.Box(g,cell,6,sel ? (hot?SnapUi.Dark:SnapUi.Primary) : hot ? SnapUi.Hover : Color.White,
+                        hot ? SnapUi.Accent : sel ? SnapUi.Primary : SnapUi.Line);
                     string label=Model[i];
                     bool blank=String.IsNullOrWhiteSpace(label);
                     if(blank)label=label=="\t" ? "→" : "·";
-                    ui.Text(g,label,label[0]<128 ? latin : glyph,sel ? Color.White : blank ? SnapUi.Muted : SnapUi.Ink,cell,ContentAlignment.MiddleCenter);
+                    ui.Text(g,label,label[0]<128 ? latin : glyph,sel ? Color.White : hot ? SnapUi.Dark : blank ? SnapUi.Muted : SnapUi.Ink,cell,ContentAlignment.MiddleCenter);
                 }
             }
         }

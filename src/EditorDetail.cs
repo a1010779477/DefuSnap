@@ -9,7 +9,7 @@ namespace DefuSnap
     {
         static readonly int[] DetailScales={10,20,30,50};
         int detailIndex=1;
-        bool ShowingDetail { get { return drag==Drag.Resize || drag==Drag.New || drag==Drag.Crop; } }
+        bool ShowingDetail { get { return drag==Drag.Resize || drag==Drag.New || drag==Drag.Crop || drag==Drag.Vertex; } }
         bool ChangeDetail(int delta)
         {
             if(!ShowingDetail)return false;
@@ -20,11 +20,7 @@ namespace DefuSnap
         // so center the crosshair on the boundary, not a half-pixel past it.
         void PaintDetail(Graphics g)
         {
-            Rectangle bounds=monitor;
-            if(!panoramic && !bounds.Contains(mouse)){
-                bounds=Screen.FromPoint(new Point(area.X+mouse.X,area.Y+mouse.Y)).Bounds;
-                bounds.Offset(-area.X,-area.Y);
-            }
+            Rectangle bounds=PointerMonitor();
             int zoom=DetailScales[detailIndex], margin=U(10), gap=U(23);
             int side=Math.Min(Math.Min(bounds.Width,bounds.Height-U(63))-2*margin,U(200));
             if(side<90)return;
@@ -34,12 +30,13 @@ namespace DefuSnap
             if(x+width+margin>bounds.Right)x=mouse.X-gap-width;
             if(y+height+margin>bounds.Bottom)y=mouse.Y-gap-height;
             x=Bound(x,bounds.Left+margin,bounds.Right-width-margin);
-            y=Bound(y,bounds.Top+margin,bounds.Bottom-height-margin);
+            y=PreviewTop(bounds,x,y,width,height,margin);
             Rectangle frame=new Rectangle(x,y,width,height);
+            pointerObstacles.Add(frame);
             Rectangle glass=new Rectangle(x+U(4),y+U(4),side,side);
             int cx=glass.Left+side/2,cy=glass.Top+side/2;
             FillRound(g,Expanded(frame,U(2)),U(11),Color.FromArgb(65,0,0,0));
-            FillRound(g,frame,U(9),Color.FromArgb(21,37,51));
+            FillRound(g,frame,U(9),dark);
             var selected=drag==Drag.Crop?Rect(start,end):selection;
             Point focus=end;
             if(drag==Drag.Resize){
@@ -66,38 +63,56 @@ namespace DefuSnap
                     g.DrawLine(grid,glass.Left,cy+i*zoom,glass.Right,cy+i*zoom);
                 }
             }
-            var v=g.Save();g.ExcludeClip(inside);
-            using(Brush veil=new SolidBrush(Color.FromArgb(69,23,38,58)))g.FillRectangle(veil,glass);
-            g.Restore(v);
-            using(var cross=new Pen(Color.FromArgb(215,255,112,57),Math.Max(1,U(1)))) {
-                g.DrawLine(cross,glass.Left,cy,glass.Right,cy);
-                g.DrawLine(cross,cx,glass.Top,cx,glass.Bottom);
+            using(var path=drag==Drag.Vertex?OutlineAt(inside):null){
+                var v=g.Save();
+                if(path!=null)g.SetClip(path,CombineMode.Exclude);
+                else g.ExcludeClip(inside);
+                using(Brush veil=new SolidBrush(Color.FromArgb(69,23,38,58)))g.FillRectangle(veil,glass);
+                g.Restore(v);
+                using(var cross=new Pen(Color.FromArgb(210,dark),Math.Max(1,U(1)))) {
+                    cross.DashStyle=DashStyle.Dash;
+                    using(var guide=new Pen(Color.FromArgb(205,Color.White),cross.Width)){
+                        g.DrawLine(guide,glass.Left,cy,glass.Right,cy);
+                        g.DrawLine(guide,cx,glass.Top,cx,glass.Bottom);
+                    }
+                    g.DrawLine(cross,glass.Left,cy,glass.Right,cy);
+                    g.DrawLine(cross,cx,glass.Top,cx,glass.Bottom);
+                }
+                using(var border=new Pen(accent,Math.Max(2,U(2)))){
+                    if(path!=null)g.DrawPath(border,path);
+                    else g.DrawRectangle(border,inside);
+                }
             }
-            using(var outline=new Pen(Color.FromArgb(0,202,152),Math.Max(2,U(2))))g.DrawRectangle(outline,inside);
             g.Restore(state);
-            Label(g,zoom+"×",new Rectangle(x+U(8),glass.Bottom+U(2),U(46),U(21)),Color.FromArgb(100,239,200),13,true);
+            Label(g,zoom+"×",new Rectangle(x+U(8),glass.Bottom+U(2),U(46),U(21)),Color.FromArgb(133,192,255),13,true);
             Label(g,selected.Width+" × "+selected.Height+" px",new Rectangle(x+U(53),glass.Bottom+U(2),width-U(60),U(21)),Color.White,13,true);
-            Label(g,"绿线为选区边缘 · 滚轮调倍数",new Rectangle(x,glass.Bottom+U(22),width,U(21)),Color.FromArgb(205,218,228),11);
+            Label(g,drag==Drag.Vertex?"拖动调整顶点 · 滚轮调倍数":"蓝线为选区边缘 · 滚轮调倍数",new Rectangle(x,glass.Bottom+U(22),width,U(21)),edge,11);
         }
 
         internal event Action<Bitmap> PinRequested;
         internal bool PinEnabled {get;private set;}
         internal string EditLabel {get;private set;}
-        internal bool Lossless {get;private set;}
+        bool keepLossless;
+        internal bool Lossless {get{return keepLossless || IsShaped;}}
         internal void Configure(bool pinEnabled,string label,bool lossless=false)
         {
-            PinEnabled=pinEnabled;Lossless=lossless;
+            PinEnabled=pinEnabled;keepLossless=lossless;
             EditLabel=label;
-            if(!String.IsNullOrEmpty(label))Text="德芙截图工具 · "+label;
+            if(!String.IsNullOrEmpty(label))Text="一得截图工具 · "+label;
             LayoutTools();
         }
         Bitmap FlattenSelection()
         {
-            var result=source.Clone(selection,source.PixelFormat);
+            var result=IsShaped?new Bitmap(selection.Width,selection.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb):source.Clone(selection,source.PixelFormat);
             try {
+                if(IsShaped)using(var g=Graphics.FromImage(result)){
+                    g.CompositingMode=CompositingMode.SourceCopy;
+                    g.DrawImageUnscaled(source,-selection.X,-selection.Y);
+                }
                 if (decals.Count>0) using (Graphics g=Graphics.FromImage(result)) {
                     g.TranslateTransform(-selection.X,-selection.Y); RenderDecals(g);
                 }
+                MaskShape(result);
                 return result;
             }catch{result.Dispose();throw;}
         }
@@ -145,6 +160,7 @@ namespace DefuSnap
                     dialog.ShowDialog(this);
                 }
             }catch(Exception ex){AppLog.Fault("OCR",ex);Program.Error("无法识别此选区。\r\n"+ex.Message);}
+            if(!IsDisposed && DirectAction=="ocr"){Close();return;}
             if(!IsDisposed){Activate();RefreshHover();Invalidate();}
         }
     }

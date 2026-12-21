@@ -23,7 +23,7 @@ namespace DefuSnap
             var prefs = new QuickPreferences(Folder);
             Check(prefs.Seconds == 3 && !prefs.DelayHotkey, "First run countdown");
             Check(string.Join(",", prefs.Slots) == "snap,delay,history", "Default shortcuts");
-            for (int seconds = 1; seconds <= 10; seconds++) {
+            foreach (int seconds in new[]{1,2,3,4,5,6,7,8,9,10,11,37,60,100,600,999}) {
                 var slots = new[]{"images", "pins", seconds % 2 == 1 ? "delay" : "settings"};
                 bool useKey = seconds % 2 == 0;
                 Check(prefs.Save(seconds, useKey, slots), "Save delay " + seconds);
@@ -36,8 +36,8 @@ namespace DefuSnap
                       CountdownBadge.SecondsLeft(duration, duration) == 0 &&
                       CountdownBadge.SecondsLeft(duration, duration + 37) == 0, "Countdown boundary");
             }
-            Check(!prefs.Save(0, false, null) && !prefs.Save(11, true, null), "Out-of-range delay");
-            Check(new QuickPreferences(Folder).Seconds == 10, "Invalid change must not overwrite stored delay");
+            Check(!prefs.Save(0, false, null) && !prefs.Save(1000, true, null), "Out-of-range delay");
+            Check(new QuickPreferences(Folder).Seconds == 999, "Invalid change must not overwrite stored delay");
             File.WriteAllLines(Path.Combine(Folder,"quick.ini"), new[]{"-1","0","pins,pins,unknown"});
             prefs = new QuickPreferences(Folder);
             Check(prefs.Seconds == 3 && string.Join(",", prefs.Slots) == "pins,snap,delay", "Repair damaged settings");
@@ -216,6 +216,7 @@ namespace DefuSnap
             }
         }
 
+        [STAThread]
         static int Main(string[] args)
         {
             try {
@@ -227,7 +228,15 @@ namespace DefuSnap
                 FillGap();
                 Dimensions();
                 Collage();
-                Console.WriteLine("PASS {0} ({1} checks): settings migration, countdown, shortcuts, four scroll directions, panorama, scaling, collage",arch,checks);
+                checks+=EditorForm.TestEditing();
+                checks+=EditorForm.TestToolPreferences();
+                checks+=TestV140.Run();
+                checks+=TestPinStack.Run();
+                checks+=TestClipboardPin.Run();
+                checks+=TestGlobalHotkeys.Run();
+                checks+=TestLayout.Run();
+                if(TestHistory.Main(new[]{"ui","stress"})!=0)throw new InvalidOperationException("History checks");
+                Console.WriteLine("PASS {0} ({1} checks): core, editor, shortcuts, HDR, plus separate history checks",arch,checks);
                 return 0;
             } catch (Exception error) {
                 Console.Error.WriteLine(error);

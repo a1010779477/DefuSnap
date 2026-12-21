@@ -1,4 +1,3 @@
-using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -46,11 +45,11 @@ namespace DefuSnap
             GraphicsPath Curves(params float[] v){var p=new GraphicsPath();p.AddBeziers(Pts(v));p.CloseFigure();return p;}
             void Line(float w,int c,params float[] v){using(var p=Pen(c,w))g.DrawLines(p,Pts(v));}
             void Curl(float w,int c,params float[] v){using(var p=Pen(c,w))g.DrawBeziers(p,Pts(v));}
-            void Face(int y,int wide,bool wink,bool pink)
+            void Face(int y,int wide,bool wink)
             {
                 for(int i=-1;i<=1;i+=2){
                     int x=64+i*wide;
-                    if(pink)Oval(x+i*7,y+10,8,4,P);
+                    Oval(x+i*7,y+10,8,4,P);
                     if(wink && i>0)Line(4,K,x+4,y-4,x-4,y+1,x+4,y+3);
                     else{Oval(x,y,4.6f,6.4f,K);Oval(x-1.4f,y-2.4f,1.75f,1.75f,W);}
                 }
@@ -125,13 +124,13 @@ namespace DefuSnap
                 switch(i){
                     case 0:
                         Shape(Curves(64,111,54,109,9,78,9,48,9,15,45,8,64,31,83,8,119,15,119,48,119,78,74,109,64,111),0xff9fb3,0xfb4878);
-                        Face(57,20,false,true);Curl(5,W,21,44,22,36,29,30,35,30);Spark(99,42,8,W);break;
+                        Face(57,20,false);Curl(5,W,21,44,22,36,29,30,35,30);Spark(99,42,8,W);break;
                     case 1:
                         Shape(Curves(57,14,61,6,67,6,71,14,90,50,74,36,111,44,121,46,122,52,115,59,88,85,95,68,101,106,102,115,98,117,90,113,58,96,70,96,38,113,30,117,26,115,27,106,33,68,40,85,13,59,6,52,7,46,17,44,54,36,38,50,57,14),0xfff383,0xffb52e);
-                        Face(62,17,true,true);Spark(61,30,7,W);break;
+                        Face(62,17,true);Spark(61,30,7,W);break;
                     case 2:
                         Shape(Curves(16,66,16,34,34,13,64,13,94,13,111,36,111,66,111,89,125,94,112,106,97,121,91,91,76,107,70,114,58,114,52,107,37,91,31,121,16,106,3,94,16,89,16,66),W,0xb7caff);
-                        Face(55,22,false,true);Oval(64,69,7,8,K);Oval(64,73,5,3,R);Spark(89,30,7,0xbaa9ff);break;
+                        Face(55,22,false);Oval(64,69,7,8,K);Oval(64,73,5,3,R);Spark(89,30,7,0xbaa9ff);break;
                     case 3:
                         Oval(64,64,53,53,0xffeb76,0xffb641,4,true);DrawShades();
                         Curl(4,K,50,86,62,96,79,91,83,82);Spark(96,53,8,W);break;

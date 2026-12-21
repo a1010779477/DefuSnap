@@ -16,6 +16,7 @@ namespace DefuSnap
         readonly Timer timer=new Timer {Interval=34};
         readonly Stopwatch clock=Stopwatch.StartNew();
         readonly ContextMenuStrip popup=new ContextMenuStrip();
+        readonly SnapHover toolHover;
         readonly string[] names={"竖向","横向","全向"};
         readonly string[] arrows={"↓ 向下","→ 向右","↑ 向上","← 向左"};
         readonly Rectangle[] boxes;
@@ -56,9 +57,10 @@ namespace DefuSnap
             FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
             AutoScaleMode=AutoScaleMode.None;
             DoubleBuffered=true;BackColor=Color.White;
-            Text="德芙截图工具 · "+names[axis]+"长截图";
-            popup.Font=new Font("Microsoft YaHei UI",9.5f);
-            popup.Closed+=delegate{pauseMenu=false;readyAt=clock.ElapsedMilliseconds+110;};
+            Text="一得截图工具 · "+names[axis]+"长截图";
+            LightMenu.Style(popup);
+            toolHover=new SnapHover(this,false,delegate{if(hover>=0)Invalidate(boxes[hover]);});
+            popup.Closed+=delegate{pauseMenu=false;readyAt=clock.ElapsedMilliseconds+110;Invalidate(boxes[1]);};
             LayoutBar();
             timer.Tick+=OnTick;
         }
@@ -309,10 +311,17 @@ namespace DefuSnap
                 Location=new Point(Math.Max(work.Left,Math.Min(work.Right-Width,screen.X-offset.X)),Math.Max(work.Top,Math.Min(work.Bottom-Height,screen.Y-offset.Y)));return;
             }
             int i=Hit(e.Location);
-            if(i!=hover){hover=i;Invalidate();}
+            HoverButton(i);
             Cursor=i<0?Cursors.SizeAll:Cursors.Hand;
         }
-        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hover=-1;Invalidate();}
+        void HoverButton(int i){
+            if(i==hover || disposed)return;
+            if(hover>=0)Invalidate(boxes[hover]);
+            hover=i;
+            toolHover.Reset();
+            if(i>=0)toolHover.Set(true);
+        }
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);HoverButton(-1);}
         protected override void OnMouseDown(MouseEventArgs e){
             base.OnMouseDown(e);
             if(e.Button!=MouseButtons.Left)return;
@@ -343,7 +352,9 @@ namespace DefuSnap
             }
         }
         void Picture(Graphics g,Rectangle box){
-            u.Box(g,box,7,SnapUi.Background,SnapUi.Line);
+            if(!g.IsVisible(box))return;
+            float hot=hover==0 && box==boxes[0]?toolHover.Value:0;
+            u.Box(g,box,8,SnapUi.Mix(SnapUi.Background,SnapUi.Hover,hot),SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hot));
             if(preview==null)return;
             float zoom=Math.Min((box.Width-6f)/preview.Width,(box.Height-6f)/preview.Height);
             int w=Math.Max(1,(int)Math.Round(preview.Width*zoom)),h=Math.Max(1,(int)Math.Round(preview.Height*zoom));
@@ -359,7 +370,7 @@ namespace DefuSnap
         }
         void PaintToolbar(Graphics g){
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            u.Box(g,ClientRectangle,12,Color.White,Color.FromArgb(125,155,167));
+            u.Box(g,ClientRectangle,12,Color.White,SnapUi.Line);
             Picture(g,boxes[0]);
             int y=axis==2?12:15;
             bool scaled=started && !output.IsEmpty && total!=output;
@@ -375,12 +386,17 @@ namespace DefuSnap
             string[] labels={"",arrows[direction]+"  ▾",AutoLabel,"完成截图","×","竖向",verticalDone?"已完成":"竖向完成","横向",horizontalDone?"已完成":"横向完成","全向"};
             for(int i=1;i<(axis==2?10:5);i++){
                 bool enabled=i==4 || (started && !finishing && (i!=6 || phase==0) && (i!=8 || phase==1));
-                bool active=(i==5 && phase==0)||(i==7 && phase==1)||(i==9 && phase==2);
-                Color bg=i==3?SnapUi.Accent:active || i==2 || hover==i?SnapUi.Mint:Color.White;
-                Color border=i==3 || i==4?Color.Empty:active?SnapUi.Accent:SnapUi.Line;
-                Color ink=i==3?Color.White:active || hover==i || i==2?SnapUi.Dark:SnapUi.Ink;
-                if(i==2 && (automation!=0 || repairing)){bg=Color.FromArgb(255,238,235);ink=SnapUi.Danger;}
-                if(!enabled){bg=SnapUi.Background;ink=Color.FromArgb(148,159,169);}
+                bool active=(i==1 && pauseMenu)||(i==5 && phase==0)||(i==7 && phase==1)||(i==9 && phase==2);
+                float hot=enabled && hover==i?toolHover.Value:0;
+                Color bg=active?SnapUi.Mint:SnapUi.Mix(Color.White,SnapUi.Hover,hot);
+                Color border=i==4?Color.Empty:active?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hot);
+                Color ink=active || i==2?SnapUi.Dark:SnapUi.Mix(SnapUi.Ink,SnapUi.Dark,hot);
+                if(i==3){bg=SnapUi.Mix(SnapUi.Primary,SnapUi.Dark,hot);border=Color.Empty;ink=Color.White;}
+                if(i==2 && (automation!=0 || repairing)){
+                    bg=SnapUi.Mix(Color.FromArgb(255,238,235),Color.FromArgb(255,223,217),hot);
+                    ink=SnapUi.Danger;border=SnapUi.Mix(SnapUi.Line,SnapUi.Danger,hot);
+                }
+                if(!enabled){bg=SnapUi.Background;ink=Color.FromArgb(148,159,169);border=SnapUi.Line;}
                 u.Box(g,boxes[i],8,bg,border);
                 u.Text(g,labels[i],i==4?u.Title:i==6 || i==8?u.Mid:u.Strong,ink,boxes[i],ContentAlignment.MiddleCenter);
             }

@@ -122,6 +122,13 @@ namespace DefuSnap
                 Font=CaptionFont(textLook,px), Multiline=true, WordWrap=false, AcceptsReturn=true, Text=value,
                 MaxLength=8192, AccessibleName="编辑文字" };
             input.TextChanged+=delegate { SizeInput(); };
+            if(!panoramic)input.MouseMove+=delegate(object sender,MouseEventArgs e){
+                mouse=PointToClient(((Control)sender).PointToScreen(e.Location));
+                RefreshPointer();
+            };
+            input.MouseWheel+=delegate(object sender,MouseEventArgs e){
+                if(WheelLayer(e) && e is HandledMouseEventArgs)((HandledMouseEventArgs)e).Handled=true;
+            };
             input.KeyDown+=delegate(object sender,KeyEventArgs e) {
                 if (e.KeyCode==Keys.Enter && !e.Shift && !input.Composing) {
                     e.Handled=true; e.SuppressKeyPress=true;
@@ -152,7 +159,7 @@ namespace DefuSnap
             int index=editing; editing=-1;
             Controls.Remove(done); done.Font.Dispose(); done.Dispose();
             Focus();
-            if (apply && !String.IsNullOrWhiteSpace(value) && (index<0 || decals[index].Caption!=value))
+            if (apply && !String.IsNullOrWhiteSpace(value) && (index<0 || decals[index].Caption!=value || !decals[index].Look.Equals(textLook)))
             {
                 Decal d=index<0?new Decal():decals[index];
                 d.Caption=value; d.Look=textLook;

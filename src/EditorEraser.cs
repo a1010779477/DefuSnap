@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
+
 namespace DefuSnap
 {
     internal sealed partial class EditorForm
@@ -38,6 +39,10 @@ namespace DefuSnap
         int eraseType,eraseSize=32;
         static RectangleF PlacedBounds(Decal d)
         {
+            if(d.Kind==Mode.Arrow)using(var path=ArrowArea(d,0))using(var matrix=new Matrix()){
+                matrix.Translate(d.X,d.Y);matrix.Rotate(d.Angle);matrix.Scale(d.VectorScale,d.VectorScale);
+                var bounds=path.GetBounds(matrix);bounds.Inflate(1,1);return bounds;
+            }
             float margin=d.IsMark && d.Kind!=Mode.Number && d.Kind!=Mode.Mask ?
                 d.Line*d.VectorScale*(d.Kind==Mode.Arrow ? 4f:.5f):0;
             double angle=d.Angle*Math.PI/180;
@@ -83,6 +88,21 @@ namespace DefuSnap
                     using(var hole=cut.Restore(d))area.Exclude(hole);
                 area.Transform(m);return area;
             }
+        }
+        void ClearAllMarks()
+        {
+            if(selection.IsEmpty || drag!=Drag.None || input!=null || PickingColor || fastBusy)return;
+            CommitPolyline();
+            if(decals.Count==0)return;
+            // Transfer the intact list to undo while its bitmaps are still live.
+            // Clearing even a large selection requires no duplicate pixel data.
+            Remember(new Change{Overlay=decals});
+            decals=new List<Decal>();
+            active=-1;
+            if(mode==Mode.Sticker)mode=Mode.Select;
+            RestoreToolStyle(mode);
+            LayoutTools();RefreshHover();
+            BadgeNote("已清除全部标注  ·  "+SettingsForm.FormatHotkey(Shortcuts.Actual(Keys.Control|Keys.Z))+" 撤销");
         }
         void Erase()
         {

@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 <#
 .SYNOPSIS
-    为德芙截图工具的 MSI 安装、升级、卸载回归测试生成独立副本。
+    为一得截图工具的 MSI 安装、升级、卸载回归测试生成独立副本。
 .DESCRIPTION
     只处理本项目生成的可信、未签名安装包。脚本仅编辑副本的数据库，不执行安装。
     输出目录是脚本旁的 lab 文件夹。若脚本本身已在 lab 内，则直接使用此目录。
@@ -24,7 +24,8 @@
 param(
     [Parameter(Mandatory,Position=0)][ValidateNotNullOrEmpty()][string]$SourcePath,
     [Parameter(Mandatory,Position=1)][ValidateNotNullOrEmpty()][string]$OutputPath,
-    [Parameter(Mandatory,Position=2)][ValidateSet('x64','x86')][string]$Platform
+    [Parameter(Mandatory,Position=2)][ValidateSet('x64','x86')][string]$Platform,
+    [switch]$Preview
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
@@ -68,6 +69,7 @@ function Get-LabGuid([string]$Key) {
     $sha = [Security.Cryptography.SHA256]::Create()
     try {
         $seed = "Defu.Isolated.665FE27E.20261218/$Platform/$Key"
+        if ($Preview) { $seed += '/preview140' }
         $data = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($seed))
     } finally { $sha.Dispose() }
     $data[7] = ($data[7] -band 15) -bor 80
@@ -92,6 +94,15 @@ if ($Platform -eq 'x64') {
     $componentFlags = 4
     $locatorType = 2
 }
+
+$family='Software\DefuSnap\Installer'
+$startupName='DefuSnap'
+if ($Preview) {
+    $family+='Preview140'
+    $startupName='DefuSnapPreview140'
+    $sourceUpgrade=if ($Platform -eq 'x64') { '{2120A8C0-873B-47D3-BB4F-8C9C449BAC30}' } else { '{8588E1D4-2D6E-46A0-BD0D-4CC9CCEBBE9C}' }
+}
+if ($Platform -eq 'x86') { $family+='-x86' }
 
 function Close-LabComObject($Object) {
     if ($null -ne $Object -and [Runtime.InteropServices.Marshal]::IsComObject($Object)) {
@@ -192,8 +203,13 @@ try {
         'InstallExecuteSequence','TextStyle','Dialog','Control','ControlEvent','EventMapping','InstallUISequence')
     $tables = @(Read-LabTable '_Tables' | ForEach-Object { $_.Trim() })
     $embeddedCleanup = $tables -ccontains 'Binary'
+    $customLocation = $embeddedCleanup -and ($tables -ccontains 'AppSearch')
     if ($embeddedCleanup) {
         $preserved += 'Binary'
+        if ($customLocation) {
+            $columns += 'RegLocator'
+            $preserved += @('AppSearch','Signature')
+        }
     } else {
         $columns += 'RegLocator'
         $preserved += 'AppSearch'
@@ -210,11 +226,20 @@ try {
 
     if ($embeddedCleanup) {
         Assert-LabRows Binary @('StartupCleanup')
-        $command = '"[APPDIR]DefuSnap.exe" "DefuSnap"'
+        $command = '"[APPDIR]DefuSnap.exe" "' + $startupName + '"'
         $labCommand = '"[APPDIR]DefuSnap.exe" "' + $runName + '"'
         $cleanupRow = @('CleanupStartup',1602,'StartupCleanup',$command,'') -join [char]9
-        Assert-LabRows CustomAction @($cleanupRow)
+        $approved=@($cleanupRow)
         $expectedActions = @($cleanupRow.Replace($command,$labCommand))
+        if ($customLocation) {
+            Assert-LabRows RegLocator @(('InstalledFolder',1,$family,'InstallPath',$locatorType -join [char]9))
+            Assert-LabRows AppSearch @(('SAVEDINSTALLDIR','InstalledFolder' -join [char]9))
+            Assert-LabCondition ($snapshot.Signature.Count -eq 0) 'Signature 应为空表。'
+            $redirect=@('UseSavedFolder',51,'APPDIR','[SAVEDINSTALLDIR]','') -join [char]9
+            $expectedActions+=$redirect
+            $approved+=$redirect
+        }
+        Assert-LabRows CustomAction $approved
     } else {
         $runPath = 'Software\Microsoft\Windows\CurrentVersion\Run'
         $command = '"[' + $systemFolder + ']reg.exe" delete "HKCU\' + $runPath + '" /v "DefuSnap" /f'
@@ -251,6 +276,7 @@ try {
     Set-LabField Component ComponentId $component Component MainFiles
     Set-LabField Registry Key $regKey Registry UserInstall
     if (!$embeddedCleanup) { Set-LabField RegLocator Name $runName Signature_ StartupValue }
+    if ($customLocation) { Set-LabField RegLocator Key $regKey Signature_ InstalledFolder }
     Set-LabField CustomAction Target $labCommand Action CleanupStartup
 
     # 旧包使用系统目录调用 reg.exe。程序、两个快捷方式均在 ROOTLAB 下。
@@ -300,6 +326,7 @@ try {
     if (!$embeddedCleanup) {
         Assert-LabRows RegLocator @(('StartupValue',1,$runPath,$runName,$locatorType -join [char]9))
     }
+    if ($customLocation) { Assert-LabRows RegLocator @(('InstalledFolder',1,$regKey,'InstallPath',$locatorType -join [char]9)) }
     Assert-LabRows CustomAction $expectedActions
     Close-LabComObject $db
     $db = $null

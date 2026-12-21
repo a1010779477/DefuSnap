@@ -1,0 +1,3 @@
+# Ship the Windows manual and release notes byte for byte, including BOM and CRLF.
+src/Guide.txt -text diff whitespace=cr-at-eol
+docs/*.txt -text diff whitespace=cr-at-eol

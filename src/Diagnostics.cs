@@ -13,7 +13,7 @@ namespace DefuSnap
     internal static class AppLog
     {
         internal const string Footer="──── 本次记录结束 ────";
-        internal const string Product="德芙截图工具 1.3.0 正式版";
+        internal const string Product="一得截图工具 2.0.0 正式版";
         static readonly object state=new object(), disk=new object();
         static readonly Queue<string> actions=new Queue<string>(), events=new Queue<string>(), issues=new Queue<string>();
         static readonly Stopwatch clock=Stopwatch.StartNew();
@@ -22,7 +22,10 @@ namespace DefuSnap
         static LogStorage store;
         static bool alive,scheduled,changed,hooked;
         static string environment="",header="",stall="",lastStage="",incident="";
+        static readonly Queue<string> ocr=new Queue<string>(),ocrFailures=new Queue<string>();
+        static string activeOcr="";
         static int count;
+        const int ActionLimit=12,IssueLimit=6,EventLimit=48;
         static string Stamp(){return DateTime.Now.ToString("MM-dd HH:mm:ss.fff",CultureInfo.InvariantCulture)+"  ";}
         internal static bool Interrupted {get{return store!=null && store.Interrupted;}}
         internal static bool Failed {get{return store==null || store.Failed;}}
@@ -48,17 +51,17 @@ namespace DefuSnap
                     }
                     store=new LogStorage(root);store.Open();
                     lock(state){
-                        actions.Clear();events.Clear();issues.Clear();stageTimes.Clear();
+                        actions.Clear();events.Clear();issues.Clear();stageTimes.Clear();ocr.Clear();ocrFailures.Clear();activeOcr="";
                         environment=stall=lastStage=incident="";count=0;
                         header="==== "+Product+"  ·  "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss zzz",CultureInfo.InvariantCulture)+" ====";
                         alive=true;scheduled=false;
-                        Add(events,Stamp()+"程序启动",24);
+                        Add(events,Stamp()+"程序启动",EventLimit);
                     }
                     Flush();
                     string info=HealthMonitor.EnvironmentInfo();
                     lock(state){
-                        environment=Clip(info,950);
-                        Add(events,Stamp()+"界面无响应检测阈值 "+HealthMonitor.StallDetector.Threshold+" ms",24);
+                        environment=Clip(info,1800);
+                        Add(events,Stamp()+"界面无响应检测阈值 "+HealthMonitor.StallDetector.Threshold+" ms",EventLimit);
                     }
                     Flush();
                 }
@@ -75,7 +78,7 @@ namespace DefuSnap
             try{
                 lock(state){
                     if(!alive || string.IsNullOrEmpty(action))return;
-                    Add(actions,Stamp()+Clip(action,130),5);
+                    Add(actions,Stamp()+Clip(action,130),ActionLimit);
                 }
                 Flush();
             }catch{}
@@ -84,7 +87,7 @@ namespace DefuSnap
             try{
                 lock(state){
                     if(!alive || string.IsNullOrEmpty(message))return;
-                    Add(events,Stamp()+Clip(message,200),24);Schedule();
+                    Add(events,Stamp()+Clip(message,200),EventLimit);Schedule();
                 }
             }catch{}
         }
@@ -95,7 +98,7 @@ namespace DefuSnap
                 lock(state){
                     if(!alive)return;
                     lastStage=Stamp()+Clip(step,160);
-                    Add(events,lastStage,24);
+                    Add(events,lastStage,EventLimit);
                 }
                 Flush();
             }catch{}
@@ -112,18 +115,20 @@ namespace DefuSnap
                     stageTimes[key]=now;
                     lastStage=Stamp()+label+(width>0&&height>0?"  "+width+"×"+height:"")+
                         (ms<0?"":"  "+ms+" ms");
-                    Add(events,lastStage,24);Schedule();
+                    Add(events,lastStage,EventLimit);Schedule();
                 }
             }catch{}
         }
         // Exception.Message / ToString / file paths can contain document names,
         // recognized text or credentials. Report managed code locations only.
-        static string Cause(Exception ex){
+        internal static string Cause(Exception ex){
             if(ex==null)return "";
             var b=new StringBuilder();
             for(int k=0;k<3 && ex!=null;k++,ex=ex.InnerException){
                 b.AppendLine().Append(k==0?"异常 ":"内部异常 ").Append(ex.GetType().FullName)
                     .Append("  HRESULT 0x").Append(ex.HResult.ToString("X8"));
+                var windows=ex as System.ComponentModel.Win32Exception;
+                if(windows!=null)b.Append("  Win32 ").Append(windows.NativeErrorCode);
                 try{
                     var trace=new StackTrace(ex,false);
                     for(int i=0;i<Math.Min(14,trace.FrameCount);i++){
@@ -138,6 +143,24 @@ namespace DefuSnap
             }
             return Clip(b.ToString(),3300);
         }
+        // OCR progress is retained independently of the rolling UI stages so
+        // opening the report or a busy preview cannot erase child diagnostics.
+        internal static void Ocr(string record,bool finished,bool error){
+            try{
+                lock(state){
+                    if(!alive)return;
+                    activeOcr=finished?"":Stamp()+Clip(record,240);
+                    if(finished){
+                        string entry=Stamp()+Clip(record,error?2600:850);
+                        Add(ocr,entry,8);
+                        if(error)Add(ocrFailures,entry,3);
+                    }
+                    changed=true;
+                    if(!error)Schedule();
+                }
+                if(error)Flush();
+            }catch{}
+        }
         static string Context(){
             return (actions.Count>0?Environment.NewLine+"当时操作  "+Last(actions):"")+
                 (lastStage.Length>0?Environment.NewLine+"最近阶段  "+lastStage:"");
@@ -145,12 +168,12 @@ namespace DefuSnap
         static string Last(Queue<string> q){string s="";foreach(var line in q)s=line;return s;}
         internal static void Fault(string where,Exception ex){
             try{
-                string message=Stamp()+(ex==null?"[告警] ":"[异常] ")+Clip(where,110)+Cause(ex);
+                string message=Stamp()+(ex==null?"[告警] ":"[异常] ")+Clip(where,110)+"  托管线程 "+Thread.CurrentThread.ManagedThreadId+Cause(ex);
                 string memory=HealthMonitor.MemoryInfo();
                 lock(state){
                     if(!alive)return;
                     count++;
-                    Add(issues,message+Context()+Environment.NewLine+memory,4);
+                    Add(issues,message+Context()+Environment.NewLine+memory,IssueLimit);
                 }
                 Flush();
             }catch{}
@@ -162,7 +185,7 @@ namespace DefuSnap
                     if(!alive)return;
                     stall=Stamp()+"[界面无响应] 已持续 "+stalledMs+" ms，尚未收到新的界面心跳。"+
                         Context()+Environment.NewLine+memory;
-                    Add(events,Stamp()+"检测到界面无响应",24);
+                    Add(events,Stamp()+"检测到界面无响应",EventLimit);
                 }
                 Flush();
             }catch{}
@@ -173,7 +196,7 @@ namespace DefuSnap
                     if(!alive)return;
                     string message=Stamp()+"[界面已恢复] 约 "+stalledMs+" ms";
                     stall+=Environment.NewLine+message;
-                    Add(events,message,24);
+                    Add(events,message,EventLimit);
                 }
                 Flush();
             }catch{}
@@ -185,12 +208,19 @@ namespace DefuSnap
             if(stall.Length>0)b.AppendLine(stall);
             b.AppendLine(environment);
             if(count>0){
-                b.Append("异常与告警共 ").Append(count).AppendLine(" 次，以下为最近 4 次以内的记录");
+                b.Append("异常与告警共 ").Append(count).Append(" 次，以下保留最近 ").Append(issues.Count).AppendLine(" 次");
                 foreach(var line in issues)b.AppendLine(line);
             }
-            b.AppendLine("最近 5 次操作");
+            if(ocr.Count>0 || activeOcr.Length>0){
+                foreach(var prior in ocrFailures)
+                    if(!ocr.Contains(prior))b.AppendLine("较早的 OCR 故障").AppendLine(prior);
+                b.AppendLine("独立识别诊断（最近 8 次，阶段耗时从本次请求开始累计）");
+                foreach(var item in ocr)b.AppendLine(item);
+                if(activeOcr.Length>0)b.AppendLine(activeOcr);
+            }
+            b.Append("最近 ").Append(ActionLimit).AppendLine(" 次操作");
             foreach(var line in actions)b.AppendLine(line);
-            b.AppendLine("运行与预览阶段（最近 24 条，重复阶段限频）");
+            b.Append("运行与预览阶段（最近 ").Append(EventLimit).AppendLine(" 条，重复阶段限频）");
             foreach(var line in events)b.AppendLine(line);
             b.AppendLine(Footer);
             return b.ToString();
@@ -217,12 +247,12 @@ namespace DefuSnap
                     if(!alive)return;
                     bool ok=false;
                     try{
-                        string detail=fatal?Stamp()+Clip(where,120)+Cause(error)+Environment.NewLine+HealthMonitor.MemoryInfo():"";
+                        string detail=fatal?Stamp()+Clip(where,120)+"  托管线程 "+Thread.CurrentThread.ManagedThreadId+Cause(error)+Environment.NewLine+HealthMonitor.MemoryInfo():"";
                         string data;
                         lock(state){
                             alive=false;scheduled=false;writer.Change(Timeout.Infinite,Timeout.Infinite);
                             incident=detail;
-                            Add(events,Stamp()+(fatal?"因异常退出":"运行结束"),24);
+                            Add(events,Stamp()+(fatal?"因异常退出":"运行结束"),EventLimit);
                             data=Snapshot(fatal?"【崩溃】捕获到终止程序的异常":"[正常退出]");
                         }
                         ok=store.Write(data,fatal);

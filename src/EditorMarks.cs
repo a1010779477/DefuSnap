@@ -13,7 +13,9 @@ namespace DefuSnap
         {
             public Rectangle Rect;
             public List<Decal> Overlay;
-            public int Next, Ratio;
+            public int Next, Ratio, Rounding;
+            public Outline Profile;
+            public PointF[] Path;
         }
         readonly List<Change> undo=new List<Change>(), redo=new List<Change>();
         static void Clear(List<Change> steps) { steps.Clear(); }
@@ -38,7 +40,14 @@ namespace DefuSnap
             }
             PruneAssets();
         }
-        void RememberSelection() { Remember(new Change { Rect=selection, Ratio=ratio }); }
+        Change SelectionState(){
+            return new Change{Rect=selection,Ratio=ratio,Profile=outline,Rounding=rounding,Path=contour};
+        }
+        void RememberSelection() { Remember(SelectionState()); }
+        void RestoreSelection(Change state){
+            selection=state.Rect;ratio=state.Ratio;outline=state.Profile;
+            rounding=state.Rounding;contour=state.Path;ratios=profileMenu=false;
+        }
         void Undo(bool forward)
         {
             List<Change> from=forward?redo:undo;
@@ -51,9 +60,8 @@ namespace DefuSnap
                 List<Decal> old=decals; decals=c.Overlay; c.Overlay=old;
                 int n=numberNext; numberNext=c.Next; c.Next=n;
             } else {
-                Rectangle r=selection; selection=c.Rect; c.Rect=r;
-                int lastRatio=ratio;ratio=c.Ratio;c.Ratio=lastRatio;ratios=false;
-                if (panoramic) Fit();
+                var current=SelectionState();RestoreSelection(c);c=current;
+                if (panoramic) Fit();else LocateSelection();
             }
             from.RemoveAt(from.Count-1); (forward?undo:redo).Add(c);
             LayoutTools(); RefreshHover(); Invalidate();
@@ -91,13 +99,14 @@ namespace DefuSnap
                 if(shape==2){w+=d.Line+2;h+=d.Line+2;}
             }
             if(mode==Mode.Lens)d.Shape=lensShape;
+            if(mode==Mode.Arrow)d.Value=ArrowId+arrowStyle;
             if(mode==Mode.Number){ w=h=numberSize;d.Value=numberNext;d.Style=numberFormat; }
             d.Extent=new SizeF(w,h);d.Size=Math.Max(w,h);
             return d;
         }
         // Re-sample the underlying source after moving a mask or lens. No
         // sampled bitmap ever enters the saved editable-layer stream.
-        bool SampleMark(ref Decal d,int below)
+        bool SampleMark(ref Decal d,int below,bool transient=false)
         {
             if(d.Kind!=Mode.Mask && d.Kind!=Mode.Lens)return true;
             if(d.Kind==Mode.Mask && d.Style==6){d.Image=null;return true;}
@@ -108,12 +117,16 @@ namespace DefuSnap
             Rectangle clipped=Rectangle.Intersect(selection,sample);
             Bitmap image=null;
             try {
-                image=new Bitmap(w,h,PixelFormat.Format32bppArgb);
+                double density=transient?Math.Min(1,Math.Min(Math.Min(1.0,scale*zoom),1024.0/Math.Max(w,h))):1;
+                int dw=Math.Max(1,(int)Math.Ceiling(w*density)),dh=Math.Max(1,(int)Math.Ceiling(h*density));
+                image=new Bitmap(dw,dh,PixelFormat.Format32bppArgb);
                 using(Graphics g=Graphics.FromImage(image)){
                     g.Clear(Color.White);
                     if(clipped.Width>0 && clipped.Height>0){
+                        g.ScaleTransform(dw/(float)w,dh/(float)h);
                         g.TranslateTransform(-sample.Left,-sample.Top);
                         g.SetClip(clipped);
+                        if(IsShaped)using(var shapePath=OutlineAt(selection))g.SetClip(shapePath,CombineMode.Intersect);
                         g.DrawImage(source,clipped,clipped,GraphicsUnit.Pixel);
                         // Never copy a clear crop through an earlier privacy cover.
                         for(int i=0;i<below;i++){
@@ -124,10 +137,11 @@ namespace DefuSnap
                     }
                 }
                 if(d.Kind==Mode.Mask) MaskPixels(image,d.Style);
-                d.Image=image;assets.Add(image);return true;
+                d.Image=image;if(!transient)assets.Add(image);return true;
             }catch(Exception){
                 if(image!=null)image.Dispose();
-                MessageBox.Show(this,"没有足够的空间生成此标注，请缩小范围后再试。","德芙截图工具");
+                if(transient)return false;
+                MessageBox.Show(this,"没有足够的空间生成此标注，请缩小范围后再试。","一得截图工具");
                 return false;
             }
         }
@@ -155,6 +169,7 @@ namespace DefuSnap
         }
         static GraphicsPath PathOf(Decal d,bool areaOnly,float extra)
         {
+            if(d.Kind==Mode.Arrow)return ArrowArea(d,areaOnly?extra:0);
             var path=new GraphicsPath(FillMode.Winding);
             bool filled=true;
             if(!d.IsMark || d.Kind==Mode.Number){
@@ -176,11 +191,7 @@ namespace DefuSnap
             }
             if(!filled && areaOnly){
                 using(var pen=MarkPen(d,Color.Black,extra))path.Widen(pen);
-                if(d.Kind==Mode.Arrow) {
-                    PointF tail;
-                    var head=ArrowHead(d.Nodes[0],d.Nodes[1],d.Line,out tail);
-                    if(head!=null)path.AddPolygon(head);
-                }
+
             }
             return path;
         }
@@ -199,7 +210,7 @@ namespace DefuSnap
                         g.Restore(s);
                     } else if(d.Kind==Mode.Mask){
                         if(d.Style==6)g.FillPath(Brushes.Black,clip);
-                        else using(var hatch=new HatchBrush(HatchStyle.LargeCheckerBoard,Color.FromArgb(197,dark),Color.FromArgb(161,Color.White)))
+                        else using(var hatch=new HatchBrush(HatchStyle.LargeCheckerBoard,Color.FromArgb(197,annotationInk),Color.FromArgb(161,Color.White)))
                             g.FillPath(hatch,clip);
                     }
                     if(d.Kind==Mode.Lens)using(Pen pen=MarkPen(d,d.Tint))g.DrawPath(pen,clip);
@@ -208,11 +219,8 @@ namespace DefuSnap
             }
             using(Pen pen=MarkPen(d,d.Tint))
             using(Brush brush=new SolidBrush(d.Tint)){
-                if(d.Kind==Mode.Arrow){
-                    PointF tail;
-                    var head=ArrowHead(d.Nodes[0],d.Nodes[1],d.Line,out tail);
-                    if(head!=null){g.DrawLine(pen,d.Nodes[0],tail);g.FillPolygon(brush,head);}
-                } else using(var path=PathOf(d,false,0)){
+                if(d.Kind==Mode.Arrow)DrawArrow(g,d,pen,brush);
+                else using(var path=PathOf(d,false,0)){
                     if(d.Nodes.Length==1)g.FillPath(brush,path);else g.DrawPath(pen,path);
                 }
             }

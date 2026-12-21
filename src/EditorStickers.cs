@@ -71,6 +71,42 @@ namespace DefuSnap
             active=decals.Count-1;
             Choose(Mode.Sticker);
         }
+        bool WheelLayer(MouseEventArgs e){return WheelLayer(e,ModifierKeys);}
+        bool WheelLayer(MouseEventArgs e,Keys modifiers)
+        {
+            if(e.Delta==0 || drag!=Drag.None || modifiers!=Keys.None || selection.IsEmpty || PickingColor || fastBusy)return false;
+            int steps=Math.Sign(e.Delta)*Math.Max(1,Math.Abs(e.Delta)/120);
+            if(input!=null){
+                if(input.Composing)return false;
+                textLook.Pixels=Bound(textLook.Pixels+steps*2,MinTextPx,MaxTextPx);
+                int px=Bound((int)Math.Round(textLook.Pixels*scale),Math.Max(13,U(13)),Math.Max(48,U(54)));
+                var old=input.Font;input.Font=CaptionFont(textLook,px);old.Dispose();
+                SizeInput();Invalidate();return true;
+            }
+            if(!canvas.Contains(e.Location) && !pop.Contains(e.Location))return false;
+            if(panoramic && active>=0 && !pop.Contains(e.Location) && DecalHit(e.Location)!=active)return false;
+            if(mode==Mode.Text) {
+                var look=textLook;
+                look.Pixels+=steps*Math.Max(1,(int)Math.Round(.08*look.Pixels));
+                SetLook(look);return true;
+            }
+            if(mode==Mode.Number){
+                int next=Bound(numberSize+steps*Math.Max(2,(int)Math.Round(.08*numberSize)),14,240);
+                if(MarkSelected){var layer=decals[active];layer.Size=next;ModifyMark(layer);}
+                numberSize=next;SaveToolSize();Invalidate();return true;
+            }
+            if(active>=0){
+                DecalCommand(steps>0?"larger":"smaller");
+                return true;
+            }
+            if(panoramic && !pop.Contains(e.Location))return false;
+            if(mode==Mode.Eraser || mode>=Mode.Box && mode<=Mode.Pen || mode==Mode.Polyline || mode==Mode.Lens){
+                SetSliderValue(Bound(SliderValue+steps*(mode==Mode.Eraser?4:1),SliderMin,SliderMax));
+                SaveToolSize();
+                Invalidate();return true;
+            }
+            return false;
+        }
         void DecalCommand(string key)
         {
             if (active<0) return;
@@ -136,7 +172,7 @@ namespace DefuSnap
                 PointF rel=RelativeToDecal(d,p);
                 rel.X/=scale;rel.Y/=scale;
                 float pad=(d.Kind==Mode.Arrow?d.Line*5:d.Line)*d.VectorScale+U(4)/scale;
-                if(Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad)continue;
+                if(d.Kind!=Mode.Arrow && (Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad))continue;
                 if(d.Cuts!=null && IsCut(d,rel))continue;
                 if(!d.IsMark)return i;
                 float factor=d.Kind==Mode.Number?1:d.VectorScale;
@@ -181,7 +217,9 @@ namespace DefuSnap
             Decal obj=decals[active];
             if(!SampleMark(ref obj,active)){decals[active]=decalStart;return;}
             decals[active]=obj;
-            if(obj.Kind==Mode.Number) numberSize=(int)Math.Round(obj.Size);
+            if(obj.Kind==Mode.Number && obj.Size!=decalStart.Size){
+                numberSize=(int)Math.Round(obj.Size);SaveToolSize();
+            }
             List<Decal> prev=Snapshot(); prev[active]=decalStart;
             Remember(new Change { Overlay=prev });
         }
@@ -194,7 +232,17 @@ namespace DefuSnap
             for (int i=0;i<decals.Count;i++)
             {
                 if (editing==i && input!=null) continue;
-                RenderLayer(g,decals[i]);
+                var item=decals[i];
+                if(i==active && IsDecalDrag && item.Kind==Mode.Lens && !item.Equals(decalStart)) {
+                    // The temporary view uses current world coordinates. It never
+                    // enters assets or undo; mouse-up commits one full-size sample.
+                    if(SampleMark(ref item,i,true)){
+                        using(item.Image)RenderLayer(g,item);
+                        continue;
+                    }
+                    item.Image=null;
+                }
+                RenderLayer(g,item);
             }
             g.Restore(state);
         }

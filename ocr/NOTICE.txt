@@ -1,4 +1,4 @@
-德芙截图工具 · 本地文字识别
+一得截图工具 · 本地文字识别
 检测、识别与字符表来自 PaddleOCR 的 PP-OCRv5 mobile 中文模型，采用 RapidOCR 的 ONNX 转换版本。
 PaddleOCR: https://github.com/PaddlePaddle/PaddleOCR
 RapidOCR: https://github.com/RapidAI/RapidOCR

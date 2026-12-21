@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -19,7 +19,7 @@ namespace DefuSnap
         readonly SnapButton confirm,undo,reset;
         readonly string tip;
         readonly ImageAttributes overlay=new ImageAttributes();
-        static readonly Color Blue=Color.FromArgb(73,113,194);
+        readonly SnapHover hover;
         Point start,original;
         PointF origin,initialOrigin;
         double zoom=1;
@@ -29,7 +29,7 @@ namespace DefuSnap
         public AlignDialog(Bitmap previous,Bitmap current,int axis,int hint)
         {
             this.previous=previous; this.current=current; this.axis=axis;
-            Text="手动对齐 · 德芙截图工具";
+            Text="手动对齐 · 一得截图工具";
             AutoScaleMode=AutoScaleMode.None;
             StartPosition=FormStartPosition.CenterScreen;
             FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -38,6 +38,14 @@ namespace DefuSnap
             MinimizeBox=MaximizeBox=false;
             ClientSize=new Size(u.P(996),u.P(690));
             viewport=u.R(22,86,952,468);
+            hover=new SnapHover(this,false,delegate{
+                int pad=u.P(6);
+                // Repaint the border only, without resampling both large frames during a fade.
+                using(var edge=new Region(Rectangle.Inflate(viewport,pad,pad))){
+                    edge.Exclude(viewport);
+                    Invalidate(edge);
+                }
+            });
             string where=hint>=0 && hint<4 && (axis==2 || hint%2==axis)
                 ? new[]{"向下","向右","向上","向左"}[hint] : "";
             string target=axis==0?"同一行":axis==1?"同一列":"同一个位置";
@@ -59,7 +67,7 @@ namespace DefuSnap
                 btn.Enabled=axis==2 || (axis==0 ? i==1 || i==2 : i==0 || i==3);
             }
             var cancel=u.Button(this,"取消","","normal",u.R(747,625,94,41),delegate{DialogResult=DialogResult.Cancel;});
-            confirm=u.Button(this,"确认对齐","","primary",u.R(851,625,123,41),Confirm);
+            confirm=u.Button(this,"确认对齐","check","primary",u.R(851,625,123,41),Confirm);
             AcceptButton=confirm;CancelButton=cancel;
             Fit(); RefreshState();
         }
@@ -149,9 +157,14 @@ namespace DefuSnap
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            hover.Set(viewport.Contains(e.Location));
             Cursor=panning ? Cursors.Hand : !moving && !viewport.Contains(e.Location) ? Cursors.Default :
                 axis==0 ? Cursors.SizeNS : axis==1 ? Cursors.SizeWE : Cursors.SizeAll;
             DragTo(e.Location);
+        }
+        protected override void OnMouseLeave(EventArgs e)
+        {
+            base.OnMouseLeave(e);hover.Set(false);
         }
         void EndDrag()
         {
@@ -207,7 +220,7 @@ namespace DefuSnap
         {
             var state=g.Save();
             g.SetClip(viewport);
-            using(var b=new SolidBrush(Color.FromArgb(221,229,234)))g.FillRectangle(b,viewport);
+            using(var b=new SolidBrush(Color.FromArgb(235,240,247)))g.FillRectangle(b,viewport);
             var before=Display(Before); var after=Display(After);
             g.InterpolationMode=zoom>=1 ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
             g.PixelOffsetMode=PixelOffsetMode.Half;
@@ -220,7 +233,7 @@ namespace DefuSnap
             g.SetClip(before,CombineMode.Intersect);
             DrawFrame(g,current,after,overlay);
             g.Restore(inside);
-            using(var p=new Pen(Blue,Math.Max(1f,u.Scale*1.6f)))g.DrawRectangle(p,before);
+            using(var p=new Pen(SnapUi.Ink,Math.Max(1f,u.Scale*1.6f)))g.DrawRectangle(p,before);
             using(var p=new Pen(SnapUi.Accent,Math.Max(1f,u.Scale*1.6f))){p.DashStyle=DashStyle.Dash;g.DrawRectangle(p,after);}
             g.Restore(state);
         }
@@ -232,8 +245,10 @@ namespace DefuSnap
             u.Text(g,axis==0?"竖向":axis==1?"横向":"全向",u.Mid,SnapUi.Dark,u.R(136,15,68,25),ContentAlignment.MiddleCenter);
             u.Text(g,tip,u.Mid,SnapUi.Muted,u.R(24,46,517,27));
             u.Text(g,(zoom*100).ToString("0.#")+"%",u.Mid,SnapUi.Ink,u.R(753,26,75,35),ContentAlignment.MiddleCenter);
-            DrawFrames(g);
-            u.Box(g,u.R(23,576,14,14),4,Blue,Color.Empty);
+            u.Box(g,Rectangle.Inflate(viewport,u.P(5),u.P(5)),9,Color.White,
+                SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hover.Value));
+            if(g.IsVisible(viewport))DrawFrames(g);
+            u.Box(g,u.R(23,576,14,14),4,SnapUi.Ink,Color.Empty);
             u.Text(g,"上一帧",u.Mid,SnapUi.Muted,u.R(45,567,59,32));
             u.Box(g,u.R(114,576,14,14),4,SnapUi.Accent,Color.Empty);
             u.Text(g,"当前帧",u.Mid,SnapUi.Muted,u.R(136,567,65,32));

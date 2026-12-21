@@ -16,6 +16,15 @@ if (!$MsiPath) {
     $MsiPath="$PSScriptRoot\..\dist\DefuSnap-$($v.FileMajorPart).$($v.FileMinorPart).$($v.FileBuildPart)-$Platform.msi"
 }
 $msi=(Get-Item -LiteralPath $MsiPath).FullName
+# Fail before downloading any legacy payload if the input is from the wrong channel.
+$current=Get-DefuPackageInfo $msi
+$builtVersion=$current.ProductVersion
+$family=if ($Platform -eq 'x86') { '{4A5695BE-4D16-4BEF-BA72-19AF4CE25DFF}' } else { '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}' }
+if ($current.UpgradeCode -ne $family -or [version]$builtVersion -lt [version]'2.0.0') {
+    throw "请选择与 $Platform 匹配的正式版 MSI。"
+}
+$guide=Get-Item -LiteralPath "$PSScriptRoot\..\src\Guide.txt"
+$notes=Get-Item -LiteralPath "$PSScriptRoot\..\docs\一得截图工具-$builtVersion-更新内容介绍.txt"
 if (!$OutputPath) { $OutputPath=Join-Path ([IO.Path]::GetDirectoryName($msi)) ([IO.Path]::GetFileNameWithoutExtension($msi)+'-Setup.exe') }
 $published=[ordered]@{
     'DefuSnap-1.0.1-x64.msi'='143FA9E59BB404176C6EB34C68DC9D6C7BDDF2408B8DB8C2B8329AAE2A65268A'
@@ -39,6 +48,16 @@ try {
         $legacy+=$path
     }
     New-DefuSetup $Platform $msi $legacy $OutputPath
+    # Copy both documents verbatim, including their encoding and line endings.
+    $folder=Split-Path -Parent $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
+    Copy-Item -LiteralPath $guide.FullName -Destination (Join-Path $folder "一得截图工具-$builtVersion-使用说明书.txt") -Force
+    $dest=Join-Path $folder $notes.Name
+    if ($notes.FullName -ne $dest) { Copy-Item -LiteralPath $notes.FullName -Destination $dest -Force }
 } finally {
-    if (Test-Path -LiteralPath $cache) { Remove-Item -LiteralPath $cache -Recurse -Force }
+    if (Test-Path -LiteralPath $cache) {
+        $dir=Get-Item -LiteralPath $cache
+        if ($dir.Parent.FullName -eq [IO.Path]::GetDirectoryName($cache) -and $dir.Name -match '^DefuBuild-[0-9a-f]{32}$') {
+            Remove-Item -LiteralPath $dir.FullName -Recurse -Force
+        }
+    }
 }

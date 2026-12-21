@@ -46,10 +46,10 @@ namespace DefuSnap
                     var prev=Snapshot();prev[active]=initialMark;Remember(new Change{Overlay=prev});
                 }
             }
-            if(commit && mode!=Mode.Number && mode!=Mode.Eraser){preferredStroke=stroke;StoreDrawingStyle();}
+            if(commit)SaveToolSize();
             slider=null;
         }
-        void PaintSlider(Graphics g,Rectangle r)
+        void PaintSlider(Graphics g,Rectangle r,float hover)
         {
             float a=r.X+U(12),b=r.Right-U(54);
             float y=r.Top+r.Height*.5f;
@@ -57,9 +57,13 @@ namespace DefuSnap
             using(var pen=new Pen(edge,Math.Max(2,U(5))){StartCap=LineCap.Round,EndCap=LineCap.Round}){
                 g.DrawLine(pen,a,y,b,y);pen.Color=accent;g.DrawLine(pen,a,y,x,y);
             }
-            int radius=Math.Max(3,U(7));
+            float radius=Math.Max(3,dpi*(6+hover));
+            if(hover>0)using(var glow=new SolidBrush(Color.FromArgb((int)(36*hover),accent))){
+                float ring=radius+U(4);
+                g.FillEllipse(glow,x-ring,y-ring,2*ring,2*ring);
+            }
             g.FillEllipse(Brushes.White,x-radius,y-radius,radius*2,radius*2);
-            using(var pen=new Pen(sea,Math.Max(1,U(2))))g.DrawEllipse(pen,x-radius,y-radius,radius*2,radius*2);
+            using(var pen=new Pen(accent,Math.Max(1,U(2))))g.DrawEllipse(pen,x-radius,y-radius,radius*2,radius*2);
             Label(g,SliderValue+" px",new Rectangle(r.Right-U(49),r.Y,U(47),r.Height),dark,12,true);
         }
         void AddPalette()
@@ -85,6 +89,8 @@ namespace DefuSnap
                 string[] help={"拖过即移除整个标记","仅擦除画笔经过的部分","擦除方框内的标记","擦除椭圆内的标记"};
                 for(int i=0;i<labels.Length;i++)secondary.Add(Tool("uiErase"+i,65,labels[i],help[i],eraseType==i));
                 if(eraseType<2){secondary.Add(Divider());secondary.Add(Tool("uiSlider",213,"","拖动调整橡皮擦直径"));}
+                secondary.Add(Divider());
+                secondary.Add(Tool("uiClearAll",92,"一键清除","清除所有可编辑标注、马赛克和贴画  Ctrl+Delete",false,decals.Count==0));
                 return;
             }
             if(mode==Mode.Number){
@@ -96,6 +102,7 @@ namespace DefuSnap
                 secondary.Add(Divider());
                 secondary.Add(Tool("uiSlider",184,"","拖动调整序号大小"));
             } else {
+                if(mode==Mode.Arrow){secondary.Add(Tool("uiArrow",110,arrowNames[arrowStyle]+" ▾","选择箭头样式"));secondary.Add(Divider());}
                 if(mode==Mode.Lens){
                     secondary.Add(Tool("uiCircle",58,"圆形","椭圆放大区域",lensShape==1));
                     secondary.Add(Tool("uiSquare",58,"矩形","矩形放大区域",lensShape==0));
@@ -110,11 +117,23 @@ namespace DefuSnap
             }
             AddPalette();LayerOptions();
         }
+        Rectangle openMenuButton;
+        void ShowToolPopup(ContextMenuStrip menu,Rectangle button,int gap)
+        {
+            bool above=button.Top-monitor.Top>monitor.Bottom-button.Bottom;
+            var anchor=new Point(button.Left,above?button.Top-U(gap):button.Bottom+U(gap));
+            HoverTool(null);
+            openMenuButton=button;
+            Invalidate(button);
+            menu.Closed+=delegate{openMenuButton=Rectangle.Empty;Invalidate(button);};
+            menu.Show(this,anchor,above?ToolStripDropDownDirection.AboveRight:ToolStripDropDownDirection.BelowRight);
+        }
         void OptionPopup(string key)
         {
             ButtonItem item=buttons.Find(b=>b.Key==key);if(item==null)return;
             if(textPopup!=null)textPopup.Dispose();
             var menu=textPopup=new ContextMenuStrip{ShowImageMargin=false,ShowCheckMargin=true};
+            LightMenu.Style(menu);
             bool number=key=="uiStyle";
             int count=number?numberStyles.Length:lensLevels.Length;
             for(int i=0;i<count;i++){
@@ -132,13 +151,13 @@ namespace DefuSnap
                 };
                 menu.Items.Add(row);
             }
-            bool above=item.R.Top-monitor.Top>monitor.Bottom-item.R.Bottom;
-            var anchor=new Point(item.R.Left,above?item.R.Top-U(5):item.R.Bottom+U(5));
-            menu.Show(this,anchor,above?ToolStripDropDownDirection.AboveRight:ToolStripDropDownDirection.BelowRight);
+            ShowToolPopup(menu,item.R,5);
         }
         void ExtraOption(string key)
         {
+            if(key=="uiClearAll"){ClearAllMarks();return;}
             if(key=="uiSlider"){BeginSlider();return;}
+            if(key=="uiArrow"){ShowArrows();return;}
             if(key=="uiPick"){BeginSample("ink");return;}
             if(key=="uiPrev" || key=="uiNext"){StepNumber(key=="uiPrev"?-1:1);return;}
             if(key=="uiStyle" || key=="uiZoom"){OptionPopup(key);return;}

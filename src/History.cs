@@ -22,7 +22,7 @@ namespace DefuSnap
         {
             trace=new PreviewTrace(this,module);
             u = ui; alpha = transparent; DoubleBuffered = true; ResizeRedraw = true;
-            BackColor = Color.FromArgb(230,236,240);
+            BackColor = SnapUi.Background;
             TabStop = false;
         }
         public void Set(Bitmap b, string message)
@@ -37,6 +37,7 @@ namespace DefuSnap
             panX = panY = 0; zoom = Math.Min(1f, Ratio); UpdateView();
         }
         public string Percentage { get { return String.Format("{0:0.#}%", zoom * 100f); } }
+        public void Zoom(float factor) { Zoom(factor,new Point(Width/2,Height/2)); }
         public void Zoom(float factor, Point center)
         {
             if (bitmap == null || alpha) return;
@@ -90,7 +91,7 @@ namespace DefuSnap
             {
                 int size = u.P(10);
                 g.Clear(Color.White);
-                using (var b = new SolidBrush(Color.FromArgb(235,239,242)))
+                using (var b = new SolidBrush(SnapUi.Line))
                     for (int y = 0; y < Height; y += size) for (int x = (y / size % 2) * size; x < Width; x += 2 * size)
                         g.FillRectangle(b,x,y,size,size);
             }
@@ -115,7 +116,7 @@ namespace DefuSnap
     {
         sealed class Record : IDisposable
         {
-            public string File;
+            public string File, Group;
             public DateTime Time;
             public Bitmap Image, Thumb;
             public Size Size;
@@ -166,6 +167,7 @@ namespace DefuSnap
         }
 
         readonly HistoryStore store;
+        readonly bool managing;
         readonly Func<Bitmap, bool> copy;
         readonly SnapUi u = new SnapUi(918,624);
         readonly SnapPreview preview;
@@ -196,17 +198,22 @@ namespace DefuSnap
         bool loadWarning;
         long loadStart;
         Record Selected { get { return list.Selection; } }
-        public HistoryForm(HistoryStore store, Func<Bitmap, bool> copy)
+        public HistoryForm(HistoryStore store, Func<Bitmap, bool> copy, bool managing=false)
         {
-            this.store = store; this.copy = copy;
-            Text = "历史截图 · 德芙截图工具";
+            this.store = store; this.copy = copy;this.managing=managing;
+            Text = "历史截图 · 一得截图工具";
             AutoScaleMode = AutoScaleMode.None;
             BackColor = SnapUi.Background;
             StartPosition = FormStartPosition.CenterScreen;
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = MinimizeBox = false;
             ClientSize = new Size(u.P(918), u.P(624)); DoubleBuffered = true;
-            list = new RecordList(u) { Bounds = u.R(18,66,258,444), AccessibleName = "历史截图列表" };
+            list = new RecordList(u) { Bounds = u.R(18,132,258,378), AccessibleName = "历史截图列表，单击组名展开或收起，右键更改设置" };
+            if(!managing){
+                u.Button(this,"新建历史组","plus","normal",u.R(18,61,127,36),delegate{Rules(true,null);});
+                u.Button(this,"分组与命名","folder","normal",u.R(153,61,123,36),delegate{Rules(false,null);});
+                list.Configure+=delegate(string name){Rules(false,name);};
+            }else list.Bounds=u.R(18,99,258,411);
             list.Changed += OnSelection;
             list.ChecksChanged += UpdateBatch;
             list.DoubleClick += delegate { Copy(); };
@@ -218,32 +225,53 @@ namespace DefuSnap
             allButton = u.Button(this, "全选", "", "normal", u.R(18,519,83,39), list.ToggleAll);
             batch = u.Button(this, "批量保存", "save", "normal", u.R(109,519,167,39), BatchSave);
             collage = u.Button(this, "拼图", "", "primary", u.R(18,565,116,39), Collage);
-            pinBatch = u.Button(this, "批量页面钉", "", "normal", u.R(142,565,134,39), delegate { Pin(true); });
-            minus = u.Button(this, "", "minus", "normal", u.R(689,20,34,34), delegate { Zoom(.8f); });
+            pinBatch = u.Button(this, "批量钉图", "pin", "normal", u.R(142,565,134,39), delegate { Pin(true); });
+            minus = u.Button(this, "", "minus", "flat", u.R(689,20,34,34), delegate { preview.Zoom(.8f); });
             minus.AccessibleName = "缩小";
-            plus = u.Button(this, "", "plus", "normal", u.R(782,20,34,34), delegate { Zoom(1.25f); });
+            plus = u.Button(this, "", "plus", "flat", u.R(782,20,34,34), delegate { preview.Zoom(1.25f); });
             plus.AccessibleName = "放大";
             fit = u.Button(this, "适应", "fit", "normal", u.R(824,20,73,34), preview.Fit);
             remove = u.Button(this, "删除", "remove", "danger", u.R(300,516,84,38), delegate { Delete(false); });
-            edit = u.Button(this, "编辑", "", "normal", u.R(394,516,86,38), Edit);
-            pin = u.Button(this, "页面钉", "", "normal", u.R(490,516,92,38), delegate { Pin(false); });
+            edit = u.Button(this, "编辑", "edit", "normal", u.R(394,516,86,38), Edit);
+            pin = u.Button(this, "钉图", "pin", "normal", u.R(490,516,92,38), delegate { Pin(false); });
             save = u.Button(this, "另存为", "save", "normal", u.R(644,516,106,38), Save);
             copyButton = u.Button(this, "复制图片", "copy", "primary", u.R(761,516,126,38), Copy);
+            minus.BackColor=plus.BackColor=fit.BackColor=Color.White;
             edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = Color.White;
-            PinsEnabled = false;
+            PinsEnabled=false;
+            if(managing){
+                Text="手动清理历史截图";
+                edit.Visible=save.Visible=collage.Visible=copyButton.Visible=false;
+                batch.Visible=false;
+                u.Button(this,"删除勾选","","normal",u.R(109,519,167,39),delegate{if(list.Checked.Count>0)Delete(true);});
+                u.Button(this,"返回，继续保存","","primary",u.R(18,565,258,39),delegate{Close();});
+            }
             pump.Tick += delegate { Pump(); };
             Reload(0);
         }
-        void Zoom(float factor) { preview.Zoom(factor,new Point(preview.Width/2, preview.Height/2)); }
+        void Rules(bool create,string group)
+        {
+            try{
+                using(var options=new HistoryRules(store,create,group))
+                    if(options.ShowDialog(this)==DialogResult.OK)Reload(0);
+            }catch(Exception ex){Problem(ex);}
+        }
         void Reload(int index)
         {
             preview.Set(null,"");
             long from=PreviewTrace.Now;
-            string[] files = store.List();
+            string[] files;
+            try{files=store.List();}
+            catch(Exception ex){
+                AppLog.Fault("读取历史列表",ex);
+                preview.Set(null,"无法读取历史目录。请检查目录权限和历史索引。");
+                list.Enabled=clear.Enabled=remove.Enabled=edit.Enabled=save.Enabled=copyButton.Enabled=pin.Enabled=allButton.Enabled=batch.Enabled=false;
+                return;
+            }
             AppLog.Stage("历史预览",files.Length==0?"历史为空":"列表已就绪",PreviewTrace.Now-from,0,0);
             var records = new List<Record>();
-            foreach (string file in files) records.Add(new Record { File = file, Time = HistoryStore.Date(file) });
-            list.Reset(records, index);
+            foreach(string file in files)records.Add(new Record{File=file,Time=store.Timestamp(file),Group=store.GroupOf(file)});
+            list.Reset(records,index,store);
             UpdateBatch();
             OnSelection();
         }
@@ -251,6 +279,7 @@ namespace DefuSnap
         {
             savedMessage = null;
             int count = list.Checked.Count;
+            clear.Text=count>0?"删除勾选":"清空历史";
             allButton.Enabled = list.Items.Count>0;
             allButton.Text = count>0 && count==list.Items.Count ? "取消全选" : "全选";
             batch.Text = count>0 ? "批量保存  "+count+" 张" : "批量保存";
@@ -313,7 +342,7 @@ namespace DefuSnap
         {
             var files = new List<BatchFile>();
             foreach (string path in list.Order) files.Add(new BatchFile { Source=path });
-            if (files.Count==0) return;
+            if (files.Count==0 || managing) return;
             using (var dialog = new BatchSaveForm(files))
             {
                 dialog.ShowDialog(this);
@@ -374,7 +403,7 @@ namespace DefuSnap
             bool full = !Selected.Failed && Selected.Image == null;
             Record target = full ? Selected : list.Next();
             if (target == null) return;
-            var work = new Record { File = target.File, Time = target.Time };
+            var work = new Record { File = target.File, Time = target.Time,Group=target.Group };
             loadStart=PreviewTrace.Now;loadWarning=false;loading = true;
             Task.Run(delegate {
                 work.Load(full, u.P(64), u.P(48));
@@ -383,17 +412,19 @@ namespace DefuSnap
         }
         void Copy()
         {
-            if (Selected != null && Selected.Image != null && copy(Selected.Image)) { DialogResult = DialogResult.OK; Close(); }
+            if (copy != null && Selected != null && Selected.Image != null && copy(Selected.Image)) { DialogResult = DialogResult.OK; Close(); }
         }
         void Delete(bool all)
         {
             if (Selected == null) return;
-            if (MessageBox.Show(this, all ? "确定永久删除全部 " + list.Items.Count + " 张历史截图吗？" : "确定从历史记录中永久删除这张截图吗？",
-                all ? "清空历史" : "删除截图", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            bool checkedOnly=all&&list.Checked.Count>0;
+            string prompt=checkedOnly?"确定永久删除勾选的 "+list.Checked.Count+" 张截图及其可编辑标注吗？":
+                all?"确定永久删除所有组的 "+list.Items.Count+" 张历史截图及其可编辑标注吗？":"确定永久删除这张历史截图及其可编辑标注吗？";
+            if(MessageBox.Show(this,prompt,checkedOnly?"删除勾选":all?"清空历史":"删除截图", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             try
             {
                 var targets = new List<string>();
-                foreach (Record r in list.Items) if (all || r == Selected) targets.Add(r.File);
+                foreach (Record r in list.Items) if (checkedOnly?list.Checked.Contains(r.File):all || r == Selected) targets.Add(r.File);
                 store.Delete(targets);
             }
             catch (Exception ex) { AppLog.Fault("删除历史图片",ex);MessageBox.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
@@ -402,10 +433,10 @@ namespace DefuSnap
         void Save()
         {
             var current = Selected;
-            if (current == null || current.Image == null) return;
+            if (managing || current == null || current.Image == null) return;
             string ext = Path.GetExtension(current.File);
             using (var dialog = new SaveFileDialog { Filter = ext == ".png" ? "PNG 图片|*.png" : "JPEG 图片|*.jpg", DefaultExt = ext.TrimStart('.'), AddExtension = true,
-                RestoreDirectory = true, FileName = "截图_" + current.Time.ToString("yyyyMMdd_HHmmss") + ext })
+                RestoreDirectory = true, FileName = HistoryStore.ExportName(current.File) + ext })
             {
                 if (dialog.ShowDialog(this) != DialogResult.OK) return;
                 try
@@ -427,7 +458,7 @@ namespace DefuSnap
             if (data == (Keys.Control | Keys.A)) { list.ToggleAll(); return true; }
             if (data == Keys.Space && list.ContainsFocus) { list.Toggle(list.Index); return true; }
             if (data == (Keys.Control | Keys.S)) { if(list.Checked.Count>0)BatchSave();else Save(); return true; }
-            if (data == Keys.Delete) { Delete(false); return true; }
+            if (data == Keys.Delete) { Delete(list.Checked.Count>0); return true; }
             if (data == Keys.Up || data == Keys.Down) { list.SelectIndex(list.Index + (data == Keys.Up ? -1 : 1)); return true; }
             if (data == Keys.Enter && !(ActiveControl is Button)) { Copy(); return true; }
             return base.ProcessCmdKey(ref msg, data);
@@ -438,17 +469,28 @@ namespace DefuSnap
             u.Text(g,"历史截图",u.Title,SnapUi.Ink,u.R(23,14,99,44));
             u.Box(g,u.R(119,25,37,23),8,SnapUi.Mint,Color.Empty);
             u.Text(g,list.Items.Count.ToString(),u.Small,SnapUi.Dark,u.R(119,25,37,23),ContentAlignment.MiddleCenter);
-            u.Box(g,u.R(287,66,615,538),12,Color.White,SnapUi.Line);
+            if(list.Enabled)u.Text(g,managing?"勾选多张或整组后删除":"保存到   "+store.ActiveName,u.Small,SnapUi.Dark,
+                u.R(22,managing?61:100,252,29));
+            int split=u.P(287);
+            g.FillRectangle(Brushes.White,split,0,ClientSize.Width-split,ClientSize.Height);
+            using(var edge=new Pen(SnapUi.Line))g.DrawLine(edge,split,0,split,ClientSize.Height);
+            u.Box(g,Rectangle.Inflate(preview.Bounds,u.P(5),u.P(5)),10,preview.BackColor,SnapUi.Line);
             var item = Selected;
             if (item != null && item.Image != null)
             {
-                u.Text(g,item.Time.ToString("yyyy-MM-dd   HH:mm:ss") + "       " + item.Size.Width + " × " + item.Size.Height + " px",u.Mid,SnapUi.Muted,u.R(300,18,380,38));
+                u.Text(g,HistoryStore.ExportName(item.File)+Path.GetExtension(item.File),u.Strong,SnapUi.Ink,u.R(300,9,378,25));
+                u.Text(g,item.Time.ToString("yyyy-MM-dd   HH:mm:ss")+"       "+item.Size.Width+" × "+item.Size.Height+" px",u.Small,SnapUi.Muted,u.R(300,33,380,25));
                 u.Text(g,preview.Percentage,u.Small,SnapUi.Ink,u.R(722,20,61,34),ContentAlignment.MiddleCenter);
             }
             string help = list.Checked.Count<2 ?
                 "勾选 2 张以上可拼图。重新编辑会保留新标注，打码与遮挡贴画已永久合并。" :
                 "已按勾选顺序选中 "+list.Checked.Count+" 张。拼图时可以再次调整顺序。";
-            if(item!=null) u.Text(g,savedMessage ?? help,u.Mid,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(305,559,584,36));
+            if(managing)help="删除前请确认所选图片。删除后点击左下角返回，继续保存新截图。";
+            else if(list.Checked.Count==0)help="点组名展开或收起，点「···」设为保存组。勾选多张可拼图或批量保存。";
+            if(item!=null) {
+                u.Glyph(g,"info",SnapUi.Primary,u.P(310),u.P(577),17);
+                u.Text(g,savedMessage ?? help,u.Mid,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(325,559,565,36));
+            }
         }
         protected override void Dispose(bool disposing)
         {
@@ -461,108 +503,277 @@ namespace DefuSnap
         }
         sealed class RecordList : Control
         {
+            sealed class Section
+            {
+                public string Name;
+                public int Top;
+                public readonly List<int> Members=new List<int>();
+            }
             readonly SnapUi u;
-            readonly VScrollBar scroll = new VScrollBar();
-            public List<Record> Items = new List<Record>();
-            public int Index = -1;
-            public readonly HashSet<string> Checked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            public readonly List<string> Order = new List<string>();
+            readonly VScrollBar scroll=new VScrollBar();
+            readonly List<Section> sections=new List<Section>();
+            readonly HashSet<string> expanded=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            readonly List<int> top=new List<int>();
+            readonly SnapHover hover;
+            Point pointer=new Point(-1,-1);
+            int hotTop=-1;
+            bool overMore;
+            string destination;
+            public List<Record> Items=new List<Record>();
+            public int Index=-1;
+            public readonly HashSet<string> Checked=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            public readonly List<string> Order=new List<string>();
             public event Action ChecksChanged;
+            public event Action<string> Configure;
             bool checkClick;
             public event Action Changed;
-            public Record Selection { get { return Index < 0 ? null : Items[Index]; } }
-            int Row { get { return u.P(74); } }
-            int Offset { get { return scroll.Visible ? scroll.Value : 0; } }
+            public Record Selection {get{return Index<0?null:Items[Index];}}
+            int Row {get{return u.P(74);}}
+            int Header {get{return u.P(41);}}
+            int Offset {get{return scroll.Value;}}
+            int RightEdge {get{return Width-(scroll.Enabled?scroll.Width+u.P(3):0);}}
             public RecordList(SnapUi ui)
             {
-                u = ui; DoubleBuffered = true; TabStop = true; BackColor = SnapUi.Background;
-                scroll.Dock = DockStyle.Right; scroll.ValueChanged += delegate { Invalidate(); }; Controls.Add(scroll);
+                u=ui;DoubleBuffered=true;TabStop=true;BackColor=SnapUi.Background;
+                hover=new SnapHover(this,false);
+                scroll.Dock=DockStyle.Right;
+                scroll.ValueChanged+=delegate{DropInvisible();UpdateHover();Invalidate();};
+                Controls.Add(scroll);
             }
-            public void Reset(List<Record> items, int chosen)
+            public void Reset(List<Record> items,int chosen,HistoryStore store)
             {
-                foreach (var old in Items) old.Dispose();
-                Items = items; Index = -1;
+                foreach(var old in Items)old.Dispose();
+                Items=items;Index=-1;destination=store.ActiveName;
                 Checked.IntersectWith(items.ConvertAll(r=>r.File));
                 Order.RemoveAll(f=>!Checked.Contains(f));
-                scroll.Value = 0; scroll.Minimum = 0; scroll.Maximum = Math.Max(0, items.Count - 1);
-                scroll.LargeChange = Math.Max(1, (int)Math.Round((double)Height / Row)); scroll.Visible = Items.Count > scroll.LargeChange;
-                SelectIndex(chosen); Invalidate();
+                var byName=new Dictionary<string,Section>(StringComparer.OrdinalIgnoreCase);
+                sections.Clear();top.Clear();
+                AddGroup(byName,destination);
+                for(int i=0;i<items.Count;i++){
+                    AddGroup(byName,items[i].Group).Members.Add(i);
+                    top.Add(-1);
+                }
+                foreach(string g in store.CustomGroups())AddGroup(byName,g);
+                expanded.IntersectWith(byName.Keys);expanded.Add(destination);
+                if(items.Count>0){
+                    int current=Math.Min(items.Count-1,Math.Max(0,chosen));
+                    if(chosen==0&&sections[0].Members.Count>0)current=sections[0].Members[0];
+                    Index=current;expanded.Add(items[current].Group);
+                }
+                scroll.Value=0;Arrange();
+                if(Index>=0)EnsureVisible(Index);
+                Invalidate();
+            }
+            Section AddGroup(Dictionary<string,Section> map,string name)
+            {
+                Section group;
+                if(!map.TryGetValue(name,out group)){
+                    group=new Section{Name=name};map.Add(name,group);sections.Add(group);
+                }
+                return group;
+            }
+            void Arrange()
+            {
+                int y=0;
+                foreach(var group in sections){
+                    group.Top=y;y+=Header;
+                    bool show=expanded.Contains(group.Name);
+                    foreach(int index in group.Members){
+                        top[index]=show?y:-1;
+                        if(show)y+=Row;
+                    }
+                }
+                scroll.LargeChange=Math.Max(1,Height);scroll.SmallChange=Header;
+                scroll.Maximum=Math.Max(Height,y)-1;
+                scroll.Enabled=scroll.Visible=y>Height;
+                scroll.Value=Math.Min(scroll.Value,Math.Max(0,y-Height));
+                DropInvisible();UpdateHover();Invalidate();
+            }
+            // A thousand captures must not leave a thousand high-DPI bitmaps alive.
+            void DropInvisible()
+            {
+                for(int i=0;i<Items.Count;i++){
+                    if(i==Index||Items[i].Thumb==null)continue;
+                    if(top[i]<0||top[i]+Row*3<Offset||top[i]>Offset+Height+Row*2)Items[i].Dispose();
+                }
             }
             public void Toggle(int index)
             {
-                if (index<0 || index>=Items.Count) return;
-                string key = Items[index].File;
-                if (!Uncheck(key)) { Checked.Add(key); Order.Add(key); }
-                Invalidate(); if(ChecksChanged!=null)ChecksChanged();
+                if(index<0||index>=Items.Count)return;
+                string key=Items[index].File;
+                if(!Uncheck(key)){Checked.Add(key);Order.Add(key);}
+                Invalidate();if(ChecksChanged!=null)ChecksChanged();
+            }
+            bool IsChecked(int index){return Checked.Contains(Items[index].File);}
+            void ToggleGroup(Section section)
+            {
+                bool remove=section.Members.TrueForAll(IsChecked);
+                foreach(int i in section.Members){
+                    string key=Items[i].File;
+                    if(remove)Uncheck(key);else if(Checked.Add(key))Order.Add(key);
+                }
+                Invalidate();if(ChecksChanged!=null)ChecksChanged();
             }
             public bool Uncheck(string file)
             {
-                if(!Checked.Remove(file)) return false;
-                Order.Remove(file); return true;
+                if(!Checked.Remove(file))return false;
+                Order.Remove(file);return true;
             }
             public void ToggleAll()
             {
-                bool clear = Checked.Count == Items.Count;
-                Checked.Clear(); Order.Clear();
-                if (!clear) foreach (var entry in Items) { Checked.Add(entry.File); Order.Add(entry.File); }
-                Invalidate(); if(ChecksChanged!=null)ChecksChanged();
+                bool clear=Checked.Count==Items.Count;
+                Checked.Clear();Order.Clear();
+                if(!clear)foreach(var entry in Items){Checked.Add(entry.File);Order.Add(entry.File);}
+                Invalidate();if(ChecksChanged!=null)ChecksChanged();
             }
-            protected override void OnDoubleClick(EventArgs e)
+            protected override void OnDoubleClick(EventArgs e){if(!checkClick)base.OnDoubleClick(e);}
+            void EnsureVisible(int index)
             {
-                if(!checkClick)base.OnDoubleClick(e);
+                if(top[index]<0){expanded.Add(Items[index].Group);Arrange();}
+                int y=top[index];
+                if(y<Offset)scroll.Value=Math.Max(0,y-Header);
+                else if(y+Row>Offset+Height)scroll.Value=Math.Min(y+Row-Height,scroll.Maximum-Height+1);
             }
             public void SelectIndex(int index)
             {
-                if (Items.Count == 0) return;
-                Index = Math.Min(Items.Count - 1, Math.Max(0,index));
-                if (Index < Offset) scroll.Value = Index;
-                if (Index >= Offset + scroll.LargeChange) scroll.Value = Index - scroll.LargeChange + 1;
-                Invalidate(); if (Changed != null) Changed();
+                if(Items.Count==0)return;
+                Index=Math.Min(Items.Count-1,Math.Max(0,index));EnsureVisible(Index);
+                Invalidate();if(Changed!=null)Changed();
             }
             public Record Next()
             {
-                for (int i = Offset; i < Math.Min(Offset + Height / Row + 1, Items.Count); i++)
-                    if (!Items[i].Failed && Items[i].Thumb == null) return Items[i];
+                for(int i=0;i<Items.Count;i++)
+                    if(top[i]>=0&&top[i]+Row>Offset&&top[i]<Offset+Height&&!Items[i].Failed&&Items[i].Thumb==null)return Items[i];
                 return null;
             }
             protected override void OnMouseDown(MouseEventArgs e)
             {
-                base.OnMouseDown(e); Focus(); int i = Offset + e.Y / Row;
-                checkClick = e.X<u.P(35) || (ModifierKeys & Keys.Control)!=0;
-                if (i >= Items.Count || e.Button!=MouseButtons.Left) return;
-                if (checkClick && e.Clicks==1) Toggle(i);
-                SelectIndex(i);
+                base.OnMouseDown(e);Focus();checkClick=true;
+                int y=e.Y+Offset;
+                foreach(var group in sections){
+                    if(y<group.Top||y>=group.Top+Header)continue;
+                    if(e.Clicks>1)return;
+                    if((e.Button==MouseButtons.Right||e.X>=RightEdge-u.P(32))&&Configure!=null)Configure(group.Name);
+                    else if(e.Button==MouseButtons.Left){
+                        if(e.X<u.P(33)&&group.Members.Count>0)ToggleGroup(group);
+                        else if(group.Members.Count==0){if(Configure!=null)Configure(group.Name);}
+                        else{
+                            if(!expanded.Remove(group.Name))expanded.Add(group.Name);
+                            Arrange();
+                        }
+                    }
+                    return;
+                }
+                if(e.Button!=MouseButtons.Left)return;
+                for(int i=0;i<Items.Count;i++){
+                    if(top[i]<0||y<top[i]||y>=top[i]+Row)continue;
+                    checkClick=e.X<u.P(35)||(ModifierKeys&Keys.Control)!=0;
+                    if(checkClick&&e.Clicks==1)Toggle(i);
+                    SelectIndex(i);return;
+                }
             }
             protected override void OnMouseWheel(MouseEventArgs e)
             {
-                if (!scroll.Visible) return;
-                scroll.Value = Math.Max(0,Math.Min(scroll.Maximum - scroll.LargeChange + 1, scroll.Value - Math.Sign(e.Delta) * 2));
+                if(!scroll.Enabled)return;
+                scroll.Value=Math.Max(0,Math.Min(scroll.Maximum-scroll.LargeChange+1,scroll.Value-Math.Sign(e.Delta)*Row));
+            }
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                base.OnMouseMove(e);
+                pointer=e.Location;
+                UpdateHover();
+            }
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                base.OnMouseLeave(e);
+                pointer=new Point(-1,-1);
+                UpdateHover();
+            }
+            void UpdateHover()
+            {
+                // Rows have a fixed pitch inside each group. Avoid visiting every thumbnail on mouse move.
+                int next=-1, y=pointer.Y+Offset;
+                bool more=false;
+                if(ClientRectangle.Contains(pointer) && pointer.X<RightEdge){
+                    foreach(var group in sections){
+                        if(y<group.Top)break;
+                        if(y<group.Top+Header){
+                            next=group.Top;
+                            more=pointer.X>=RightEdge-u.P(32) && Configure!=null;
+                            break;
+                        }
+                        int first=group.Top+Header;
+                        if(expanded.Contains(group.Name) && y<first+group.Members.Count*Row){
+                            next=first+(y-first)/Row*Row;
+                            break;
+                        }
+                    }
+                }
+                if(hotTop==next && overMore==more)return;
+                hotTop=next;overMore=more;
+                Cursor=next>=0?Cursors.Hand:Cursors.Default;
+                hover.Set(next>=0);
+                Invalidate();
+            }
+            void Box(Graphics g,int y,bool tick,string text,int logicalWidth=18)
+            {
+                var box=u.R(logicalWidth>18?3:9,0,logicalWidth,18);box.Y=y;
+                u.Box(g,box,5,tick?SnapUi.Primary:Color.White,tick?SnapUi.Primary:SnapUi.Muted);
+                if(tick)u.Text(g,text,u.Small,Color.White,box,ContentAlignment.MiddleCenter);
+            }
+            void PaintHeader(Graphics g,Section group,int y)
+            {
+                bool active=String.Equals(group.Name,destination,StringComparison.OrdinalIgnoreCase);
+                bool hot=group.Top==hotTop;
+                if(hot)u.Box(g,new Rectangle(0,y+u.P(2),RightEdge,Header-u.P(4)),8,
+                    SnapUi.Mix(BackColor,SnapUi.Mint,hover.Value),Color.Empty);
+                int total=group.Members.Count;
+                int checkedCount=0;
+                foreach(int i in group.Members)if(IsChecked(i))checkedCount++;
+                if(total>0)Box(g,y+u.P(10),checkedCount>0,checkedCount==total?"✓":"−");
+                using(var pen=new Pen(hot?SnapUi.Primary:SnapUi.Muted,Math.Max(1.4f,1.6f*u.Scale))
+                    {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
+                    int cx=u.P(42),cy=y+Header/2,d=u.P(4),r=u.P(2);
+                    g.DrawLines(pen,expanded.Contains(group.Name)?
+                        new[]{new Point(cx-d,cy-r),new Point(cx,cy+r),new Point(cx+d,cy-r)}:
+                        new[]{new Point(cx-r,cy-d),new Point(cx+r,cy),new Point(cx-r,cy+d)});
+                }
+                int room=RightEdge-u.P(116);
+                u.Text(g,group.Name,u.Strong,active||hot?SnapUi.Dark:SnapUi.Ink,new Rectangle(u.P(53),y,room,Header));
+                u.Text(g,total.ToString(),u.Small,SnapUi.Muted,new Rectangle(RightEdge-u.P(65),y,u.P(34),Header),ContentAlignment.MiddleCenter);
+                if(Configure!=null){
+                    var more=new Rectangle(RightEdge-u.P(31),y+u.P(6),u.P(29),Header-u.P(12));
+                    if(hot && overMore)u.Box(g,more,7,Color.White,SnapUi.Line);
+                    u.Text(g,"···",u.Strong,hot?SnapUi.Primary:SnapUi.Muted,more,ContentAlignment.MiddleCenter);
+                }
             }
             protected override void OnPaint(PaintEventArgs e)
             {
-                var g = e.Graphics;
-                if (Items.Count == 0)
-                {
-                    u.Text(g,"暂无历史截图",u.Normal,SnapUi.Muted,u.R(0,4,242,68),ContentAlignment.MiddleCenter);
-                    return;
+                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                foreach(var group in sections){
+                    int y=group.Top-Offset;
+                    if(y<Height&&y+Header>0)PaintHeader(g,group,y);
                 }
-                g.SmoothingMode = SmoothingMode.AntiAlias;
-                for (int i = Offset, y = 0; i < Items.Count && y < Height; i++, y+=Row)
-                {
-                    Record r = Items[i]; bool active = i == Index;
-                    u.Box(g, new Rectangle(0,y,Width-(scroll.Visible ? scroll.Width+u.P(4) : 0),Row-u.P(8)),
-                        10, active ? SnapUi.Mint : Color.White, active ? SnapUi.Accent : SnapUi.Line);
-                    bool tick = Checked.Contains(r.File);
-                    int order = tick ? Order.IndexOf(r.File)+1 : 0;
-                    var box = order>=100 ? u.R(6,24,26,18) : u.R(10,24,18,18); box.Y+=y;
-                    u.Box(g,box,4,tick?SnapUi.Accent:Color.White,tick?SnapUi.Accent:Color.FromArgb(150,172,181));
-                    if(tick)u.Text(g,order.ToString(),u.Small,Color.White,box,ContentAlignment.MiddleCenter);
-                    if (r.Thumb != null) g.DrawImageUnscaled(r.Thumb,u.P(35),y+u.P(9));
+                if(Items.Count==0&&sections.Count==1)u.Text(g,"暂无历史截图",u.Normal,SnapUi.Muted,u.R(0,55,242,60),ContentAlignment.MiddleCenter);
+                for(int i=0;i<Items.Count;i++){
+                    int y=top[i]-Offset;
+                    if(top[i]<0||y>=Height||y+Row<=0)continue;
+                    Record r=Items[i];bool active=i==Index;
+                    bool hot=top[i]==hotTop;
+                    Color fill=active?SnapUi.Mint:Color.White;
+                    if(hot)fill=SnapUi.Mix(fill,active?Color.FromArgb(205,228,255):SnapUi.Hover,hover.Value);
+                    u.Box(g,new Rectangle(0,y,RightEdge,Row-u.P(8)),9,fill,
+                        active?SnapUi.Accent:hot?SnapUi.Mix(SnapUi.Line,SnapUi.Accent,.55f*hover.Value):SnapUi.Line);
+                    if(active)u.Box(g,new Rectangle(0,y+u.P(18),u.P(4),u.P(30)),2,SnapUi.Primary,Color.Empty);
+                    bool tick=Checked.Contains(r.File);
+                    int order=tick?Order.IndexOf(r.File)+1:0;
+                    Box(g,y+u.P(24),tick,order.ToString(),order>=100?31:18);
+                    if(r.Thumb!=null)g.DrawImageUnscaled(r.Thumb,u.P(35),y+u.P(9));
                     else u.Glyph(g,"snap",SnapUi.Muted,u.P(67),y+u.P(33),22);
-                    string date = r.Time.Date == DateTime.Today ? "今天" : r.Time.ToString("MM-dd");
-                    u.Text(g,date + "   " + r.Time.ToString("HH:mm:ss"),u.Mid,active ? SnapUi.Dark : SnapUi.Ink,new Rectangle(u.P(107),y+u.P(10),u.P(121),u.P(23)));
-                    string dimensions = r.Failed ? "无法读取" : r.Thumb == null ? "正在打开…" : r.Size.Width + " × " + r.Size.Height;
-                    u.Text(g,dimensions,u.Small,SnapUi.Muted,new Rectangle(u.P(107),y+u.P(34),u.P(121),u.P(21)));
+                    u.Text(g,HistoryStore.ExportName(r.File),active?u.Strong:u.Mid,active||hot?SnapUi.Dark:SnapUi.Ink,
+                        new Rectangle(u.P(107),y+u.P(9),RightEdge-u.P(112),u.P(24)));
+                    string detail=r.Failed?"无法读取":r.Time.ToString("HH:mm:ss");
+                    u.Text(g,detail,u.Small,SnapUi.Muted,new Rectangle(u.P(107),y+u.P(34),RightEdge-u.P(112),u.P(21)));
                 }
             }
         }

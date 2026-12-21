@@ -153,7 +153,8 @@ namespace DefuSnap {
         readonly WordMenuGuard wordMenu=new WordMenuGuard();
         bool restoringMenu;
         async void HotkeyCapture(){
-            if(Busy || showingDialog || exiting)return;
+            if(Busy || exiting)return;
+            if(showingDialog){Capture(true);return;}
             var request=wordMenu.Recent();
             if(request==null){Capture(true);return;}
             restoringMenu=true;captureSession=true;

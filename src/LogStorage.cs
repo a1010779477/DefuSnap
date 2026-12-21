@@ -36,7 +36,9 @@ namespace DefuSnap
         static string ReadSmall(string file){
             if(!Plain(file))return "";
             using(var f=new FileStream(file,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
-                if(f.Length>128*1024)return "";
+                // Bounded UTF-8 snapshots now include separate child-process
+                // traces as well as the managed exception and preview stages.
+                if(f.Length>256*1024)return "";
                 using(var r=new StreamReader(f,Encoding.UTF8,true))return r.ReadToEnd();
             }
         }

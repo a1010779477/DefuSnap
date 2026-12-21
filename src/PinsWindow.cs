@@ -8,10 +8,12 @@ namespace DefuSnap
 {
     // The image rectangle is in physical desktop pixels. The border is outside
     // this rectangle and the transient toolbar uses a separate layered window.
-    internal sealed class PinWindow : PinGlass
+    internal sealed partial class PinWindow : PinGlass
     {
+        protected override bool AcceptFocus {get{return true;}}
         PinnedPage page;
         Bitmap view;
+        LayerSurface opacitySurface;
         PinTools tools;
         readonly Timer dropView=new Timer {Interval=4000};
         readonly Timer dismiss=new Timer {Interval=90};
@@ -24,23 +26,35 @@ namespace DefuSnap
         internal Rectangle ImageBounds {get{return image;}}
         internal float ScaleFactor {get{return page.Size.Width>=page.Size.Height ? image.Width/(float)page.Size.Width : image.Height/(float)page.Size.Height;}}
 
-        public PinWindow(PinShelf shelf, PinnedPage item, Rectangle? at, int index, int count) : base(shelf)
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
+        internal void RaiseWithoutFocus(){
+            if(Visible && IsHandleCreated)SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x13u);
+        }
+
+        public PinWindow(PinShelf shelf, PinnedPage item, Rectangle? at, int index, int count,bool stack=false) : base(shelf)
         {
-            page=item;pad=P(7);
+            page=item;pad=P(7);TopMost=item.OnTop;
             image=at.HasValue && at.Value.Width>0 && at.Value.Height>0
                 ? at.Value : Place(page.Size, Screen.FromPoint(Cursor.Position).WorkingArea, index, count, pad);
             if (!SystemInformation.VirtualScreen.IntersectsWith(image))
                 image=Place(page.Size, Screen.PrimaryScreen.WorkingArea, index, count, pad);
+            if(stack)image=shelf.Landing.OnDesktop(image.Size);
             // UpdateLayeredWindow has its own painted surface. Keep a decoded
             // copy only during a burst of resizing. The lossless source stays.
             dropView.Tick+=delegate{
                 dropView.Stop();
-                if(view!=null){view.Dispose();view=null;}
+                ReleaseOpacitySurface();
+                if(view!=null){
+                    if(wordMap==null && !IsDisposed && Visible)wordMap=new PinWordMap(view,page.Size);
+                    view.Dispose();view=null;
+                }
             };
             dismiss.Tick+=delegate{
-                if (pressed || (tools!=null && tools.Visible && tools.Bounds.Contains(Cursor.Position))
+                ProbeLine();
+                if (pressed || picking || copying!=null || (tools!=null && tools.Visible && tools.Bounds.Contains(Cursor.Position))
                         || Bounds.Contains(Cursor.Position)) leave=0;
-                else if(++leave>=3) HideTools();
+                else if(++leave>=(HasSelection?8:3)) HideTools();
             };
         }
 
@@ -63,6 +77,8 @@ namespace DefuSnap
         }
         public void UpdatePage(PinnedPage updated)
         {
+            ReleaseOpacitySurface();
+            EndInline();CancelProbe();wordMap=null;
             if(page.Size!=updated.Size){
                 var prev=image;
                 float factor=ScaleFactor;
@@ -80,6 +96,7 @@ namespace DefuSnap
         internal void FreezeInput()
         {
             pressed=false;
+            EndInline();CancelProbe();
             if(Capture)Capture=false;
             HideTools();
         }
@@ -91,29 +108,61 @@ namespace DefuSnap
         }
         void ShowTools()
         {
-            if(!Visible || pressed || Shelf.Capturing || !Shelf.Active)return;
+            if(!Visible || pressed || picking || samplingColor || Shelf.Capturing || !Shelf.Active)return;
             if(tools==null)tools=new PinTools(Shelf,this){Owner=this};
             leave=0;
             dismiss.Start();
             if(!tools.Visible)tools.Open();
         }
+        protected override void WndProc(ref Message m)
+        {
+            // A fully transparent pin must not obstruct the settings window.
+            if(m.Msg==0x84 && Shelf!=null && Shelf.PinAlpha==0){m.Result=(IntPtr)(-1);return;}
+            base.WndProc(ref m);
+        }
+        void ReleaseOpacitySurface()
+        {
+            if(opacitySurface==null)return;
+            opacitySurface.Dispose();opacitySurface=null;
+        }
+        internal void RefreshTransparency()
+        {
+            if(IsDisposed)return;
+            if(!Visible || Shelf.Capturing || !Shelf.Active){dirty=true;return;}
+            if(dirty){Draw();return;}
+            if(opacitySurface==null){
+                // Capture the rendered pin once, never the desktop. A slider
+                // gesture then changes just the constant blend alpha.
+                PrepareView();
+                using(var b=Render(view,image.Size,pad,S,editingStamp,page.Size))
+                    opacitySurface=new LayerSurface(b);
+            }
+            dropView.Stop();dropView.Interval=750;dropView.Start();
+            DisplaySurface(opacitySurface,Location,Shelf.PinAlpha);
+        }
+        void PrepareView()
+        {
+            if (view == null || (view.Size != page.Size && (view.Width < image.Width || view.Height < image.Height))) {
+                var resized = page.Read(new Size((int)(image.Width*1.4f)+1,(int)(image.Height*1.4f)+1),editingStamp!=null);
+                if (view!=null) view.Dispose();
+                view=resized;wordMap=null;hotLine=null;
+            }
+        }
         public void Draw()
         {
             if (!Shelf.Active || IsDisposed || Shelf.Capturing) return;
-            if (view == null || (view.Size != page.Size && (view.Width < image.Width || view.Height < image.Height))) {
-                var resized = page.Read(new Size((int)(image.Width*1.4f)+1,(int)(image.Height*1.4f)+1));
-                if (view!=null) view.Dispose();
-                view=resized;
-            }
-            using(var b=Render(view,image.Size,pad,S)){
-                Display(b,new Point(image.X-pad,image.Y-pad));
+            ReleaseOpacitySurface();
+            PrepareView();
+            using(var b=Render(view,image.Size,pad,S,editingStamp,page.Size)){
+                Display(b,new Point(image.X-pad,image.Y-pad),Shelf.PinAlpha);
                 dirty=false;
             }
             dropView.Stop();
+            dropView.Interval=4000;
             if((long)view.Width*view.Height>=128*1024)dropView.Start();
             if(tools!=null && tools.Visible)tools.Open();
         }
-        internal static Bitmap Render(Bitmap pixels,Size size,int pad,float scale)
+        internal static Bitmap Render(Bitmap pixels,Size size,int pad,float scale,PinStamp active=null,Size source=default(Size))
         {
             var result=new Bitmap(size.Width+2*pad,size.Height+2*pad,PixelFormat.Format32bppPArgb);
             try{
@@ -133,6 +182,7 @@ namespace DefuSnap
                             g.DrawImage(pixels,frame,0,0,pixels.Width,pixels.Height,GraphicsUnit.Pixel,attr);
                         }
                     }
+                    if(active!=null)active.DrawPreview(g,frame,source);
                     // Four corner grips sit entirely outside the captured pixels.
                     if(Math.Min(size.Width,size.Height)>=12*scale){
                         int len=(int)(8*scale);
@@ -190,11 +240,19 @@ namespace DefuSnap
         {
             if(Shelf.Capturing)return;
             base.OnMouseDown(e);
-            if(e.Button==MouseButtons.Right){HideTools();Shelf.Menu(page,this,e.Location);return;}
+            if(samplingColor){
+                FinishSample(e.Button==MouseButtons.Left?(Point?)PointToScreen(e.Location):null);return;
+            }
+            if(e.Button==MouseButtons.Right){EndInline();HideTools();Shelf.Menu(page,this,e.Location);return;}
             if(e.Button!=MouseButtons.Left)return;
             HideTools();
-            if(e.Clicks==2){Shelf.Edit(page);return;}
+            if(e.Clicks==2){
+                EndInline();
+                if(Shortcuts.DoubleClickEdit)Shelf.Edit(page);else Shelf.Remove(page);
+                return;
+            }
             BringToFront();
+            if(InlineDown(e))return;
             anchor=PointToScreen(e.Location); origin=image;
             Hit(anchor,out gx,out gy);
             exporting=(ModifierKeys&Keys.Control)!=0;
@@ -204,10 +262,18 @@ namespace DefuSnap
         {
             if (Shelf.Capturing) return;
             base.OnMouseMove(e);
+            if(samplingColor){Cursor=Cursors.Cross;return;}
+            if(picking){SelectTo(e.Location);return;}
+            if(mode!=PinMode.Move && !HasSelection){
+                Cursor=Cursors.IBeam;
+                ShowTools();return;
+            }
             Point current=PointToScreen(e.Location);
             if (!pressed){
                 int x,y; Hit(current,out x,out y);
-                Cursor=x==0&&y==0 ? Cursors.SizeAll :
+                bool text=(ModifierKeys&Keys.Control)==0 && ((ModifierKeys&Keys.Shift)!=0 ||
+                    (image.Contains(current) && TextAtPoint(e.Location)!=null));
+                Cursor=text ? Cursors.IBeam : x==0&&y==0 ? Cursors.SizeAll :
                     y==0 ? Cursors.SizeWE : x==0 ? Cursors.SizeNS :
                     x==y ? Cursors.SizeNWSE : Cursors.SizeNESW;
                 ShowTools();return;
@@ -237,14 +303,25 @@ namespace DefuSnap
         }
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
-            if (!Capture) pressed=false;
+            if (!Capture) {
+                pressed=false;
+                if(samplingColor)FinishSample(null);
+                if(picking)EndInline();
+            }
             base.OnMouseCaptureChanged(e);
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if(picking && e.Button==MouseButtons.Left){
+                SelectTo(e.Location);picking=false;Capture=false;
+                if(selected.Width<2 || selected.Height<2)EndInline();
+                ShowTools();return;
+            }
             if (Shelf.Capturing || e.Button!=MouseButtons.Left || !pressed)return;
             pressed=false;Capture=false;
+            if(moving && gx==0 && gy==0 && image.Location!=origin.Location)
+                Shelf.RememberDrop(image,false);
             if(moving)AppLog.Write(gx==0 && gy==0?"钉图 · 移动":"钉图 · 拖动缩放");
             ShowTools();
         }
@@ -252,7 +329,8 @@ namespace DefuSnap
         {
             if (Shelf.Capturing) return;
             base.OnMouseWheel(e);
-            if(e.Delta==0 || pressed)return;
+            if(e.Delta==0 || pressed || picking || samplingColor)return;
+            if(HasSelection)EndInline();
             var at=PointToScreen(e.Location);
             long now=DateTime.UtcNow.Ticks;
             if(now-lastZoom>TimeSpan.TicksPerSecond){AppLog.Write("钉图 · 滚轮缩放");lastZoom=now;}
@@ -264,6 +342,9 @@ namespace DefuSnap
         protected override void Dispose(bool disposing)
         {
             if(disposing){
+                EndInline();CancelProbe();wordMap=null;
+                ReleaseOpacitySurface();
+                if(highlight!=null){highlight.Dispose();highlight=null;}
                 dropView.Dispose();
                 dismiss.Dispose();
                 if(tools!=null){tools.Dispose();tools=null;}
@@ -276,89 +357,190 @@ namespace DefuSnap
         sealed class PinTools : PinGlass
         {
             readonly PinWindow pin;
-            int hover=-1,press=-1;
-            string response;
-            int statusIndex=-1;
-            readonly Timer reset=new Timer{Interval=1150};
+            readonly SnapHover glow;
+            readonly System.Collections.Generic.List<RectangleF> areas=new System.Collections.Generic.List<RectangleF>();
+            string hover,press,response,statusId;
+            string[] actions=new string[0];
+            readonly Timer reset=new Timer{Interval=1450};
             public PinTools(PinShelf shelf,PinWindow parent):base(shelf)
             {
-                pin=parent;Cursor=Cursors.Hand;
+                pin=parent;Cursor=Cursors.Hand;TopMost=pin.TopMost;
+                glow=new SnapHover(this,false,delegate{if(Visible && !Disposing && !IsDisposed)Open();});
                 reset.Tick+=delegate{reset.Stop();response=null;if(Visible)Open();};
             }
-            float W {get{return Shelf.RackEnabled ? 332 : 235;}}
-            RectangleF Box(int i)
+            string Hit(Point p)
             {
-                if(i==0)return Rect(7,7,56,28);
-                if(i==4)return Rect(201,7,97,28);
-                if(i==5)return Rect(W-34,7,27,28);
-                return Rect(64+45*(i-1),7,44,28);
+                for(int i=0;i<areas.Count;i++)
+                    if(areas[i].Contains(Local(p)))return actions[i];
+                return null;
             }
-            int Hit(Point p)
+            string Label(string action)
             {
-                for(int i=0;i<6;i++){
-                    if(i==4&&!Shelf.RackEnabled)continue;
-                    if(Box(i).Contains(Local(p)))return i;
+                if(action==statusId && response!=null)return response;
+                switch(action){
+                    case "size":return Math.Round(pin.ScaleFactor*100)+"%";
+                    case "sample":return "取色";
+                    case "done":return "完成";
+                    case "width":return "粗细";
+                    case "edit":return "编辑";
+                    case "copy":return "复制";
+                    case "save":return "另存";
+                    case "top":return pin.page.OnTop?"已置顶":"置顶";
+                    case "rack":return "挂入晾衣架";
+                    case "undo":return "撤销";
+                    case "ocr":return pin.copying==null?"复制文字":"识别中…";
+                    case "marker":return "荧光笔";
+                    case "wave":return "波浪线";
+                    case "under":return "直线";
+                    case "strike":return "删除线";
+                    case "cancel":return "取消";
+                    case "hint":return pin.mode==PinMode.Type?"在图上点击文字起点":"划过文字即可复制或标记";
+                    default:return "";
                 }
-                return -1;
+            }
+            static float WidthFor(string id){
+                if(id.StartsWith("ink",StringComparison.Ordinal) || id.StartsWith("pen",StringComparison.Ordinal))return 24;
+                switch(id){
+                    case "width":return 34;
+                    case "sample":return 54;
+                    case "hint":return 174;
+                    case "size":return 51;
+                    case "top":return 56;
+                    case "rack":return 81;
+                    case "close":return 28;
+                    case "ocr":return 79;
+                    case "marker":case "wave":case "strike":return 55;
+                    default:return 43;
+                }
+            }
+            void LayoutActions()
+            {
+                if(pin.editingStamp!=null){
+                    var list=new System.Collections.Generic.List<string>();
+                    for(int i=0;i<PinInkBook.Palette.Length;i++)list.Add("ink"+i);
+                    list.Add("sample");list.Add("width");
+                    foreach(var width in PinInkBook.Widths)list.Add("pen"+width);
+                    list.Add("done");
+                    actions=list.ToArray();
+                }
+                else if(pin.HasSelection)actions=new[]{"ocr","marker","wave","under","strike","cancel"};
+                else if(pin.mode!=PinMode.Move)actions=new[]{"hint","cancel"};
+                else {
+                    var list=new System.Collections.Generic.List<string>{"size"};
+                    if(pin.page.HasStamps)list.Add("undo");
+                    list.AddRange(new[]{"edit","copy","save","top"});
+                    if(Shelf.RackEnabled)list.Add("rack");
+                    list.Add("close");
+                    actions=list.ToArray();
+                }
+                areas.Clear();float x=7;
+                foreach(var id in actions){
+                    float width=WidthFor(id);
+                    areas.Add(Rect(x,7,width,28));
+                    x+=width+1;
+                }
+            }
+            public void Status(string id,string message){
+                statusId=id;response=message;reset.Stop();reset.Start();Open();
             }
             public void Open()
             {
                 if(IsDisposed || Shelf.Capturing || !pin.Visible || !Shelf.Active)return;
-                using(var bitmap=Canvas(W,44)){
+                LayoutActions();
+                var picture=pin.image;
+                if(pin.HasSelection){
+                    picture=pin.selected;
+                    picture.Offset(pin.Location);
+                }
+                var screen=Screen.FromRectangle(picture).WorkingArea;
+                float w=areas[areas.Count-1].Right+7;
+                S=Math.Min(pin.S,(screen.Width-2)/w);
+                using(var bitmap=Canvas(w,44)){
                     using(var g=BeginPaint(bitmap)){
-                        var area=Rect(4,4,W-8,34);
+                        var area=Rect(4,4,w-8,34);
                         Shadow(g,area,10); Pill(g,area,10,Color.White,SnapUi.Line);
-                        var labels=new[]{"","编辑","复制","另存","挂到晾衣架",""};
-                        for(int i=0;i<labels.Length;i++){
-                            if(i==4&&!Shelf.RackEnabled)continue;
-                            var r=Box(i);
-                            bool hot=i==hover;
-                            if(hot)Pill(g,r,7,i==5?SnapUi.Danger:SnapUi.Mint,Color.Empty);
-                            if(i==5)XMark(g,r.Left+13.5f,r.Top+14,hot?Color.White:SnapUi.Muted);
-                            else if(i==0)TextAt(g,r,Math.Round(pin.ScaleFactor*100)+"%",NumberFont,SnapUi.Dark);
-                            else TextAt(g,r,i==statusIndex&&response!=null?response:labels[i],LabelFont,hot?SnapUi.Dark:SnapUi.Ink);
+                        for(int i=0;i<actions.Length;i++){
+                            string id=actions[i];
+                            var r=areas[i];
+                            bool swatch=id.StartsWith("ink",StringComparison.Ordinal);
+                            bool stroke=id.StartsWith("pen",StringComparison.Ordinal);
+                            bool hot=id==hover && id!="hint" && id!="width";
+                            bool chosen=(id=="top" && pin.page.OnTop) ||
+                                (swatch && pin.editingStamp.Color.ToArgb()==PinInkBook.Palette[id[3]-'0'].ToArgb()) ||
+                                (stroke && pin.editingStamp.Size==id[3]-'0');
+                            if(hot || chosen){
+                                var fill=chosen?SnapUi.Mint:SnapUi.Mix(Color.White,
+                                    id=="close"?Color.FromArgb(255,222,219):SnapUi.Hover,.45f+.55f*glow.Value);
+                                Pill(g,r,7,fill,Color.Empty);
+                            }
+                            if(swatch){
+                                Dot(g,chosen?SnapUi.Dark:SnapUi.Line,r.Left+12,r.Top+14,chosen?9:8);
+                                Dot(g,PinInkBook.Palette[id[3]-'0'],r.Left+12,r.Top+14,7);
+                            }else if(stroke){
+                                using(var pen=new Pen(SnapUi.Dark,id[3]-'0'){StartCap=LineCap.Round,EndCap=LineCap.Round})
+                                    g.DrawLine(pen,r.Left+6,r.Top+14,r.Right-6,r.Top+14);
+                            }else if(id=="sample"){
+                                Dot(g,SnapUi.Line,r.Left+8,r.Top+14,6);
+                                Dot(g,pin.editingStamp.Color,r.Left+8,r.Top+14,5);
+                                TextAt(g,Rect(r.Left+14,r.Top,r.Width-14,r.Height),Label(id),LabelFont,SnapUi.Ink);
+                            }else if(id=="close")XMark(g,r.Left+14,r.Top+14,hot?SnapUi.Danger:SnapUi.Muted);
+                            else TextAt(g,r,Label(id),id=="size"?NumberFont:LabelFont,hot||chosen||id=="size"?SnapUi.Dark:SnapUi.Ink);
                         }
                     }
-                    var picture=pin.image;
-                    var screen=Screen.FromRectangle(picture).WorkingArea;
-                    int x=Math.Max(screen.Left,Math.Min(screen.Right-bitmap.Width,picture.Right-bitmap.Width));
-                    int y=picture.Bottom+P(3);
-                    if(y+bitmap.Height>screen.Bottom)y=picture.Top-P(3)-bitmap.Height;
-                    if(y<screen.Top)y=screen.Bottom-bitmap.Height-P(5);
-                    Display(bitmap,new Point(x,y));
+                    Display(bitmap,ToolPosition(picture,screen,bitmap.Size,P(3),pin.HasSelection));
                 }
             }
             protected override void OnMouseMove(MouseEventArgs e)
             {
                 base.OnMouseMove(e);
-                int next=Hit(e.Location);
-                if(hover!=next){hover=next;Open();}
+                string next=Hit(e.Location);
+                if(hover!=next){
+                    hover=next;glow.Reset();
+                    if(next!=null && next!="hint" && next!="width")glow.Set(true);
+                    Open();
+                }
             }
             protected override void OnMouseLeave(EventArgs e)
             {
-                base.OnMouseLeave(e);hover=-1;if(Visible)Open();
+                base.OnMouseLeave(e);hover=null;glow.Reset();if(Visible)Open();
             }
             protected override void OnMouseDown(MouseEventArgs e)
             {
                 base.OnMouseDown(e);
                 if(Shelf.Capturing)return;
                 if(e.Button==MouseButtons.Left){press=Hit(e.Location);Capture=true;}
-                else if(e.Button==MouseButtons.Right)Shelf.Menu(pin.page,this,e.Location);
+                else if(e.Button==MouseButtons.Right){
+                    var where=pin.PointToClient(PointToScreen(e.Location));
+                    pin.EndInline();pin.HideTools();
+                    Shelf.Menu(pin.page,pin,where);
+                }
             }
             protected override void OnMouseUp(MouseEventArgs e)
             {
                 base.OnMouseUp(e);
-                int item=press;press=-1;Capture=false;
-                if(Shelf.Capturing || e.Button!=MouseButtons.Left || item<0 || item!=Hit(e.Location))return;
-                switch(item){
-                    case 0: pin.ResetSize();break;
-                    case 1: pin.HideTools();Shelf.Edit(pin.page);return;
-                    case 2: if(Shelf.Copy(pin.page))response="已复制";break;
-                    case 3: if(Shelf.Save(pin.page,pin))response="已存";break;
-                    case 4: Shelf.Toggle(pin.page);return;
-                    case 5: Shelf.Remove(pin.page);return;
+                string item=press;press=null;Capture=false;
+                if(Shelf.Capturing || e.Button!=MouseButtons.Left || item==null || item!=Hit(e.Location))return;
+                response=null;reset.Stop();
+                if(pin.editingStamp!=null){
+                    if(item.StartsWith("ink",StringComparison.Ordinal))pin.Restyle(PinInkBook.Palette[item[3]-'0'],pin.editingStamp.Size);
+                    else if(item.StartsWith("pen",StringComparison.Ordinal))pin.Restyle(pin.editingStamp.Color,item[3]-'0');
+                    else if(item=="sample")pin.BeginInvoke((MethodInvoker)pin.BeginSample);
+                    else if(item=="done"){pin.EndInline();Open();}
+                    return;
                 }
-                if(!IsDisposed && response!=null){statusIndex=item;reset.Stop();reset.Start();Open();}
+                switch(item){
+                    case "size": pin.ResetSize();break;
+                    case "undo":pin.UndoStamp();break;
+                    case "edit": pin.HideTools();Shelf.Edit(pin.page);return;
+                    case "copy": if(Shelf.Copy(pin.page))Status(item,"已复制");break;
+                    case "save": if(Shelf.Save(pin.page,pin))Status(item,"已存");break;
+                    case "top":pin.ToggleTopmost();break;
+                    case "rack": Shelf.Toggle(pin.page);return;
+                    case "close": Shelf.Remove(pin.page);return;
+                    case "ocr":pin.CopySelected();break;
+                    case "cancel":pin.EndInline();Open();break;
+                    case "marker":case "wave":case "under":case "strike":pin.MarkSelected(item);break;
+                }
             }
             protected override void Dispose(bool disposing){
                 if(disposing)reset.Dispose();

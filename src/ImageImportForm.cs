@@ -17,6 +17,7 @@ namespace DefuSnap
         readonly List<Entry> items=new List<Entry>();
         readonly Panel list;
         readonly SnapButton choose,all,clear,edit,collage;
+        readonly SnapHover dropHover;
         readonly ToolTip tips=new ToolTip();
         int selected;
         bool busy,drag,disposed,warning;
@@ -28,7 +29,7 @@ namespace DefuSnap
         {
             public readonly string PathName;
             public readonly CheckBox Check;
-            public readonly SnapButton Up,Down,Edit,Remove;
+            public readonly SnapButton Up,Down,Remove;
             readonly Bitmap thumb;
             bool rendered;
             readonly string detail;
@@ -46,7 +47,7 @@ namespace DefuSnap
                 Controls.Add(Check);
                 Up=u.Button(this,"前移","","flat",u.R(489,21,56,35),delegate{owner.Shift(this,-1);});
                 Down=u.Button(this,"后移","","flat",u.R(548,21,56,35),delegate{owner.Shift(this,1);});
-                Edit=u.Button(this,"编辑","","normal",u.R(618,21,62,35),delegate{owner.Open(this);});
+                u.Button(this,"编辑","","normal",u.R(618,21,62,35),delegate{owner.Open(this);});
                 Remove=u.Button(this,"移除","","danger",u.R(692,21,60,35),delegate{owner.Remove(this);});
                 owner.tips.SetToolTip(this,path);
                 owner.tips.SetToolTip(Remove,"从列表移除，保留原文件");
@@ -54,12 +55,24 @@ namespace DefuSnap
                     if(e.Button==MouseButtons.Left)Check.Checked=!Check.Checked;
                 };
                 Cursor=Cursors.Hand;
+                MouseEnter+=RowHover;
+                MouseLeave+=RowHover;
+                foreach(Control child in Controls){
+                    child.MouseEnter+=RowHover;
+                    child.MouseLeave+=RowHover;
+                }
+            }
+            void RowHover(object sender,EventArgs e)
+            {
+                if(IsHandleCreated && !Disposing)
+                    BackColor=ClientRectangle.Contains(PointToClient(MousePosition))?SnapUi.Hover:Color.White;
             }
             protected override void OnPaint(PaintEventArgs e)
             {
                 var g=e.Graphics;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 if(Index>0)using(var pen=new Pen(SnapUi.Line))g.DrawLine(pen,0,0,Width-1,0);
+                if(Check.Checked)u.Box(g,u.R(0,22,4,33),2,SnapUi.Accent,Color.Empty);
                 u.Text(g,(Index+1).ToString("00"),u.Small,Check.Checked?SnapUi.Dark:SnapUi.Muted,u.R(36,10,32,57),ContentAlignment.MiddleCenter);
                 var box=u.R(78,10,90,57);
                 u.Box(g,box,7,SnapUi.Background,SnapUi.Line);
@@ -85,7 +98,7 @@ namespace DefuSnap
         internal ImageImportForm() : this(null) {}
         internal ImageImportForm(string[] files)
         {
-            Text="图片功能 · 德芙截图工具";
+            Text="图片功能 · 一得截图工具";
             FormBorderStyle=FormBorderStyle.FixedDialog;
             AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.CenterParent;
             ShowInTaskbar=false;MaximizeBox=MinimizeBox=false;
@@ -93,6 +106,9 @@ namespace DefuSnap
             ClientSize=u.R(0,0,838,616).Size;
             choose=u.Button(this,"选择图片","plus","primary",u.R(595,86,154,44),Browse);
             choose.BackColor=Color.White;
+            dropHover=new SnapHover(this,false);
+            choose.MouseEnter+=delegate{dropHover.Set(true);};
+            choose.MouseLeave+=delegate{dropHover.Set(false);};
             all=u.Button(this,"全选","","normal",u.R(642,175,74,33),Toggle);
             clear=u.Button(this,"清空列表","","flat",u.R(720,175,94,33),ClearList);
             tips.SetToolTip(clear,"仅清空本页列表，保留原文件");
@@ -101,12 +117,13 @@ namespace DefuSnap
                 if(items.Count!=0)return;
                 var g=e.Graphics;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                DrawPhoto(g,u.P(388),u.P(117),u.P(50),SnapUi.Muted);
+                u.Box(g,u.R(352,81,72,72),18,SnapUi.Hover,Color.Empty);
+                DrawPhoto(g,u.P(388),u.P(117),u.P(50),SnapUi.Primary);
                 u.Text(g,"尚未添加图片",u.Strong,SnapUi.Ink,u.R(14,151,749,31),ContentAlignment.MiddleCenter);
                 u.Text(g,"添加后可调整顺序，或直接编辑单张图片",u.Mid,SnapUi.Muted,u.R(14,185,749,29),ContentAlignment.MiddleCenter);
             };
             Controls.Add(list);
-            edit=u.Button(this,"编辑图片","","secondary",u.R(535,552,124,41),EditOne);
+            edit=u.Button(this,"编辑图片","edit","secondary",u.R(535,552,124,41),EditOne);
             collage=u.Button(this,"拼图","","primary",u.R(669,552,146,41),Combine);
             AllowDrop=true;
             DragEnter+=delegate(object sender,DragEventArgs e){
@@ -119,7 +136,12 @@ namespace DefuSnap
                 if(!busy)Import(e.Data.GetData(DataFormats.FileDrop) as string[]);
             };
             MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left && DropBox.Contains(e.Location))Browse();};
-            MouseMove+=delegate(object sender,MouseEventArgs e){Cursor=!busy && DropBox.Contains(e.Location)?Cursors.Hand:Cursors.Default;};
+            MouseMove+=delegate(object sender,MouseEventArgs e){
+                bool over=!busy && DropBox.Contains(e.Location);
+                Cursor=over?Cursors.Hand:Cursors.Default;
+                dropHover.Set(over);
+            };
+            MouseLeave+=delegate{dropHover.Set(false);};
             RefreshActions();
             if(files!=null && files.Length>0)Shown+=delegate{Import(files);};
         }
@@ -144,16 +166,19 @@ namespace DefuSnap
             u.Text(g,"单张编辑  /  多张拼图",u.Mid,SnapUi.Muted,u.R(128,10,416,37));
             u.Text(g,"原文件不会被修改",u.Mid,SnapUi.Muted,u.R(557,10,257,37),ContentAlignment.MiddleRight);
             var drop=DropBox;
-            u.Box(g,drop,12,drag?SnapUi.Mint:Color.White,Color.Empty);
-            using(var p=new Pen(drag?SnapUi.Dark:SnapUi.Accent,Math.Max(1,u.P(1.2f))){DashPattern=new float[]{5,4}})
+            float emphasis=drag?1:busy?0:dropHover.Value;
+            Color fill=drag?SnapUi.Mint:SnapUi.Mix(Color.White,SnapUi.Hover,emphasis);
+            if(choose.BackColor!=fill)choose.BackColor=fill;
+            u.Box(g,drop,13,fill,Color.Empty);
+            using(var p=new Pen(drag?SnapUi.Dark:SnapUi.Accent,Math.Max(1,u.Scale*(1.2f+.45f*emphasis))){DashPattern=new float[]{5,4}})
             using(var path=new GraphicsPath()){
                 int r=u.P(23);drop.Inflate(-1,-1);
                 path.AddArc(drop.Left,drop.Top,r,r,180,90);path.AddArc(drop.Right-r,drop.Top,r,r,270,90);
                 path.AddArc(drop.Right-r,drop.Bottom-r,r,r,0,90);path.AddArc(drop.Left,drop.Bottom-r,r,r,90,90);
                 path.CloseFigure();g.DrawPath(p,path);
             }
-            u.Box(g,u.R(74,80,58,56),13,SnapUi.Mint,Color.Empty);
-            DrawPhoto(g,u.P(103),u.P(108),u.P(37),SnapUi.Dark);
+            u.Box(g,u.R(74,80,58,56),13,SnapUi.Mix(SnapUi.Mint,SnapUi.Primary,emphasis),Color.Empty);
+            DrawPhoto(g,u.P(103),u.P(108),u.P(37),emphasis>.6f?Color.White:SnapUi.Dark);
             u.Text(g,drag?"松开鼠标，添加图片":"将一张或多张图片拖到这里",u.Strong,SnapUi.Ink,u.R(153,77,430,31));
             u.Text(g,"PNG、JPG、BMP、GIF、TIFF    ·    动图和多页图片取首帧",u.Mid,SnapUi.Muted,u.R(153,107,434,29));
             u.Text(g,"图片列表",u.Strong,SnapUi.Ink,u.R(24,173,78,37));
@@ -164,7 +189,8 @@ namespace DefuSnap
         }
         void RefreshActions()
         {
-            selected=items.FindAll(x=>x.Check.Checked).Count;
+            selected=0;
+            foreach(var item in items)if(item.Check.Checked)selected++;
             int n=items.Count;
             all.Text=selected==n && n>0?"全不选":"全选";
             all.Enabled=clear.Enabled=n>0 && !busy;

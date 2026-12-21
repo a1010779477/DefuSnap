@@ -9,7 +9,7 @@ using System.Threading;
 
 namespace DefuSnap
 {
-    internal static class TextEngine
+    internal static partial class TextEngine
     {
         static readonly object Gate=new object();
         // Only OCR needs these two native sessions. Keep them for a quick
@@ -32,10 +32,12 @@ namespace DefuSnap
         static void Ready()
         {
             if(ort==null) {
+                OcrWorker.Stage(3);
                 string dir=ModelBundle.Prepare();
                 var dict=new List<string>();
                 dict.Add("");dict.AddRange(File.ReadAllLines(Path.Combine(dir,"keys.txt"),Encoding.UTF8));dict.Add(" ");
                 if(dict.Count!=18385)throw new InvalidDataException("识别字典版本不匹配。");
+                OcrWorker.Stage(4);
                 ort=new LocalOrt(dir);keys=dict.ToArray();
             }
         }
@@ -283,10 +285,11 @@ namespace DefuSnap
             }
             return output.ToString().Trim();
         }
-        static unsafe string Decode(Bitmap image, Rectangle box, out double score)
+        static unsafe string Decode(Bitmap image, Rectangle box, out double score,int minimum=144)
         {
+            OcrWorker.Stage(6);
             int w=Math.Max(32,Math.Min(2304,(int)Math.Ceiling(48.0*box.Width/box.Height)));
-            int pad=Math.Max(144,((w+7)/8)*8);
+            int pad=Math.Max(minimum,((w+7)/8)*8);
             var pixels=Pixels(image,box,w,48,false);
             if(w<pad){
                 var padded=new float[pad*48*3];
@@ -311,6 +314,9 @@ namespace DefuSnap
         static string Read(Bitmap image, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
+            string segmented;
+            if(TryCells(image,token,out segmented))return segmented;
+            OcrWorker.Stage(5);
             List<Region> regions=Locate(image,token);
             var rows=new List<List<Region>>();
             foreach(Region item in regions) {

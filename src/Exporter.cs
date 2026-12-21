@@ -186,13 +186,13 @@ namespace DefuSnap
                 string style=Quality==0 ? "原画无损" : Quality==1 ? "清晰均衡" : "小巧易读";
                 using(SaveFileDialog dialog=new SaveFileDialog())
                 {
-                    dialog.Title=lossless?"另存拼图 · 原画无损 PNG":"另存截图";
+                    dialog.Title=lossless?"另存图片 · 原画无损 PNG":"另存截图";
                     dialog.RestoreDirectory=true;
                     dialog.OverwritePrompt=true;
                     dialog.AddExtension=true;
                     dialog.DefaultExt=extension;
                     dialog.Filter=lossless?"无损 PNG (*.png)|*.png":style+" (*."+extension+")|*."+extension+"|无损 PNG (*.png)|*.png|JPEG 图片 (*.jpg, *.jpeg)|*.jpg;*.jpeg";
-                    dialog.FileName=(lossless?"拼图_":"截图_")+DateTime.Now.ToString("yyyyMMdd_HHmmss");
+                    dialog.FileName=HistoryStore.NextSaveName();
                     if(dialog.ShowDialog(owner)!=DialogResult.OK) return false;
                     string ext=Path.GetExtension(dialog.FileName).ToLowerInvariant();
                     if(lossless){
@@ -211,7 +211,7 @@ namespace DefuSnap
             catch(Exception error)
             {
                 AppLog.Fault("另存图片",error);
-                MessageBox.Show(owner,"未能保存截图。\r\n"+error.Message,"德芙截图工具",
+                MessageBox.Show(owner,"未能保存截图。\r\n"+error.Message,"一得截图工具",
                     MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 return false;
             }

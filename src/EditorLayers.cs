@@ -25,7 +25,7 @@ namespace DefuSnap
                     Decal d=decals[i];
                     var r=PlacedBounds(d);
                     if(!r.IntersectsWith(crop))continue;
-                    bool bake=d.Permanent || !((RectangleF)crop).Contains(r);
+                    bool bake=d.Permanent || !((RectangleF)crop).Contains(r) || !OutlineContains(r);
                     if(!bake && cover.IsVisible(r)) {
                         // Caption strings include characters hidden by cutouts.
                         if(d.IsText)bake=true;
@@ -46,6 +46,7 @@ namespace DefuSnap
                 g.PixelOffsetMode=PixelOffsetMode.HighQuality;
                 for(int i=fixedLayers.Count-1;i>=0;i--) RenderLayer(g,fixedLayers[i]);
             }
+            MaskShape(cropped);
             historyLayers.Reverse();
             return true;
         }

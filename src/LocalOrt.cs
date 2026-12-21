@@ -65,8 +65,10 @@ namespace DefuSnap
             finally {Fn<Free>(93)(err);}
             throw new InvalidDataException("本地文字识别出错。\r\n"+message);
         }
+        readonly string modelFolder;
         internal LocalOrt(string folder)
         {
+            OcrWorker.Stage(7);
             if (module==IntPtr.Zero)
                 module=LoadLibraryEx(Path.Combine(folder,"onnxruntime.dll"),IntPtr.Zero,0x900);
             if (module==IntPtr.Zero) {
@@ -74,6 +76,7 @@ namespace DefuSnap
                 string arch=Environment.Is64BitProcess?"x64":"x86";
                 throw new Win32Exception(error,"无法加载本地文字识别组件（错误 "+error+"）。请检查 Microsoft Visual C++ v14 运行库（"+arch+"）。");
             }
+            OcrWorker.Stage(8);
             IntPtr entry=GetProcAddress(module,"OrtGetApiBase");
             if(entry==IntPtr.Zero)throw new EntryPointNotFoundException("识别引擎缺少 OrtGetApiBase 接口，请重新获取安装包。");
             IntPtr table=((GetBase)Marshal.GetDelegateForFunctionPointer(entry,typeof(GetBase)))();
@@ -82,22 +85,30 @@ namespace DefuSnap
             if(api==IntPtr.Zero) throw new InvalidOperationException("本地识别引擎版本不匹配。");
             create=Fn<Tensor>(49);run=Fn<Eval>(9);getInfo=Fn<Pointer>(65);getData=Fn<Pointer>(51);
             getRank=Fn<Count>(61);getDims=Fn<Shape>(62);freeValue=Fn<Free>(96);freeShape=Fn<Free>(99);
-            IntPtr opt=IntPtr.Zero;
-            try {
+            modelFolder=folder;
+            try{
                 Check(Fn<CreateEnv>(3)(3,"DefuSnap",out env));
                 Check(Fn<Status>(6)(env));
+                Check(Fn<Memory>(69)(1,0,out memory));
+                x=Marshal.StringToHGlobalAnsi("x");y=Marshal.StringToHGlobalAnsi("fetch_name_0");
+            }catch{Dispose();throw;}
+        }
+        // A short line and a segmented spreadsheet need only the reader. Build
+        // the detection session lazily when the page-layout path actually runs.
+        IntPtr OpenModel(string name)
+        {
+            IntPtr opt=IntPtr.Zero;
+            try{
                 Check(Fn<Create>(10)(out opt));
                 int threads=Environment.Is64BitProcess?4:2;
                 Check(Fn<Option>(24)(opt,Math.Min(threads, Math.Max(1,Environment.ProcessorCount/2))));
                 Check(Fn<Option>(23)(opt,99));
                 Check(Fn<Status>(17)(opt)); // variable input sizes
                 Check(Fn<Status>(19)(opt));
-                Check(Fn<Open>(7)(env,Path.Combine(folder,"det.onnx"),opt,out detector));
-                Check(Fn<Open>(7)(env,Path.Combine(folder,"rec.onnx"),opt,out reader));
-                Check(Fn<Memory>(69)(1,0,out memory));
-                x=Marshal.StringToHGlobalAnsi("x");y=Marshal.StringToHGlobalAnsi("fetch_name_0");
-            }catch{Dispose();throw;}
-            finally {if(opt!=IntPtr.Zero)Fn<Free>(100)(opt);}
+                IntPtr session;
+                Check(Fn<Open>(7)(env,Path.Combine(modelFolder,name),opt,out session));
+                return session;
+            }finally {if(opt!=IntPtr.Zero)Fn<Free>(100)(opt);}
         }
         // Read the output before releasing the OrtValue. Large CTC outputs stay native.
         internal unsafe delegate void Result(float* values,long[] dims);
@@ -105,6 +116,9 @@ namespace DefuSnap
         {
             long[] dims={1,3,height,width};
             if (pixels.Length!=3L*height*width) throw new ArgumentException("输入尺寸有误。");
+            if(detect && detector==IntPtr.Zero){OcrWorker.Stage(9);detector=OpenModel("det.onnx");}
+            if(!detect && reader==IntPtr.Zero){OcrWorker.Stage(10);reader=OpenModel("rec.onnx");}
+            OcrWorker.Stage(detect?11:12);
             IntPtr input=IntPtr.Zero,output=IntPtr.Zero,info=IntPtr.Zero;
             try {
                 fixed(float* data=pixels) {

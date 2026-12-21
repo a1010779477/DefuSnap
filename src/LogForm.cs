@@ -15,7 +15,7 @@ namespace DefuSnap
         string contents="",note="";
         int page;
         public LogForm(){
-            Text="运行日志 · 德芙截图工具";StartPosition=FormStartPosition.CenterParent;
+            Text="运行日志 · 一得截图工具";StartPosition=FormStartPosition.CenterParent;
             AutoScaleMode=AutoScaleMode.None;ClientSize=u.R(0,0,738,565).Size;
             FormBorderStyle=FormBorderStyle.FixedDialog;BackColor=SnapUi.Background;
             MaximizeBox=MinimizeBox=false;ShowInTaskbar=false;DoubleBuffered=true;
@@ -54,10 +54,10 @@ namespace DefuSnap
             base.OnPaint(e);
             var g=e.Graphics;
             u.Text(g,"运行日志",u.Title,SnapUi.Ink,u.R(22,11,264,35));
-            u.Text(g,"1.3.0   正式版",u.Mid,SnapUi.Muted,u.R(520,14,196,30),ContentAlignment.MiddleRight);
-            u.Text(g,"保留最近 5 次运行，每次显示最后 5 个操作。崩溃与异常退出单独保留最近 10 次。",u.Mid,SnapUi.Muted,u.R(22,45,704,28));
+            u.Text(g,"2.0.0   正式版",u.Mid,SnapUi.Muted,u.R(520,14,196,30),ContentAlignment.MiddleRight);
+            u.Text(g,"最近 5 次运行及 10 次异常退出。识别失败时，请导出「全部日志」查看阶段与退出码。",u.Mid,SnapUi.Muted,u.R(22,45,704,28));
             u.Text(g,AppLog.Failed?"部分日志可能无法写入或读取，请检查本机存储空间及写入权限。":
-                "仅记录本机运行信息，不收集图片、输入文字或剪贴板内容，不会自动发送。",u.Small,
+                "记录设备与运行信息，不含截图、识别内容和路径，不会自动发送。",u.Small,
                 AppLog.Failed?SnapUi.Danger:SnapUi.Muted,u.R(22,455,694,26));
             u.Text(g,note,u.Small,SnapUi.Dark,u.R(110,500,305,40));
         }
@@ -72,7 +72,7 @@ namespace DefuSnap
             if(contents.Length==0)return;
             string prefix=page==0?"全部日志":page==1?"运行与预览":"崩溃与异常退出";
             using(var dialog=new SaveFileDialog{Filter="文本文件|*.txt",DefaultExt="txt",RestoreDirectory=true,
-                FileName="德芙截图_"+prefix+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+".txt"}){
+                FileName="一得截图_"+prefix+"_"+DateTime.Now.ToString("yyyyMMdd_HHmmss")+".txt"}){
                 if(dialog.ShowDialog(this)!=DialogResult.OK)return;
                 try{Export(dialog.FileName,contents);note="已导出 TXT 文件。";Invalidate();}
                 catch(Exception ex){Program.Error("导出失败。"+ex.Message);}

@@ -19,12 +19,7 @@ $outDir = [IO.Path]::GetDirectoryName($Destination)
 $temp = Join-Path $outDir ('build-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $temp | Out-Null
 try {
-    $icon = Join-Path $temp 'camera.ico'
-    $gen = Join-Path $temp 'brand.exe'
-    & $csc /nologo /codepage:65001 /define:ICONBUILD "/out:$gen" (Join-Path $PSScriptRoot 'Brand.cs')
-    if ($LASTEXITCODE) {throw "Icon build failed"}
-    & $gen $icon
-    if ($LASTEXITCODE) {throw "Icon generation failed"}
+    $icon = Join-Path $PSScriptRoot 'Brand.ico'
     $sources = (Get-ChildItem -LiteralPath $PSScriptRoot -Filter '*.cs' -File).FullName
     $manifest = Join-Path $PSScriptRoot 'DefuSnap.manifest'
     # Share the models. Pack only the selected architecture's native runtime
@@ -71,7 +66,7 @@ try {
     }
     [IO.File]::WriteAllLines("$temp\models.txt",[string[]]$index,[Text.Encoding]::ASCII)
     $author = Join-Path $PSScriptRoot 'Author.jpg'
-    & $csc @uia /nologo /codepage:65001 "/resource:$author,Defu.Author.jpg" "/resource:$temp\models.txt,Defu.models" @bundle /optimize+ /unsafe+ /reference:System.Security.dll "/platform:$Platform" /target:winexe "/win32manifest:$manifest" "/win32icon:$icon" "/out:$Destination" $sources
+    & $csc @uia /nologo /codepage:65001 "/resource:$author,Defu.Author.jpg" "/resource:$PSScriptRoot\Group.jpg,Defu.Group.jpg" "/resource:$PSScriptRoot\Guide.txt,Defu.Guide.txt" "/resource:$temp\models.txt,Defu.models" @bundle /optimize+ /unsafe+ /reference:System.Security.dll "/platform:$Platform" /target:winexe "/win32manifest:$manifest" "/win32icon:$icon" "/resource:$PSScriptRoot\Brand.png,Defu.Brand.png" "/out:$Destination" $sources
     if ($LASTEXITCODE) {throw "Build failed"}
 } finally {
     if ((Split-Path -Parent (Resolve-Path -LiteralPath $temp).Path) -eq $outDir -and [IO.Path]::GetFileName($temp) -match '^build-[0-9a-f]{32}$') {

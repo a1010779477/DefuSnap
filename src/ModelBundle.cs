@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -15,7 +14,7 @@ namespace DefuSnap
         {
             get {
                 string name=Environment.Is64BitProcess?"OCR-v5-1.32.0-x64":"OCR-v5-1.22.1-x86";
-                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DefuSnap",name);
+                return Path.Combine(Program.DataFolder,name);
             }
         }
         static bool Good(string path,string sha)

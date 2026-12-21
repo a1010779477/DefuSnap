@@ -19,6 +19,27 @@ namespace DefuSnap
         bool suspended, disposed, reveal, dragging, beforeSuspend, resume;
         int nextId, style;
         bool showHints = true, capturing, rackEnabled;
+        bool topmost = true, quickToRack;
+        int pinTransparency;
+        internal int PinTransparency {
+            get { return pinTransparency; }
+            set {
+                int next=Math.Max(0,Math.Min(100,value));
+                if(disposed || next==pinTransparency)return;
+                pinTransparency=next;
+                foreach(var window in windows.Values)window.RefreshTransparency();
+            }
+        }
+        internal byte PinAlpha {get{return (byte)(((100-pinTransparency)*255+50)/100);}}
+        internal void SetDefaults(bool onTop, bool toRack)
+        {
+            quickToRack = toRack;
+            // An unrelated preference save must not undo per-image overrides.
+            if (disposed || topmost==onTop) return;
+            topmost = onTop;
+            foreach (var item in Pages) item.OnTop = onTop;
+            foreach (var window in windows.Values) window.RefreshTopmost();
+        }
         public string HistoryPath(int id){
             var page=Pages.Find(p=>p.Id==id);
             return page==null ? null : page.HistoryPath;
@@ -84,7 +105,6 @@ namespace DefuSnap
             }
         }
         public bool Suspended {
-            get { return suspended; }
             set {
                 if (disposed || suspended == value) return;
                 beforeSuspend = value && strip.Visible;
@@ -97,6 +117,7 @@ namespace DefuSnap
         PinShelf(bool demo)
         {
             PreviewOnly = demo; rackEnabled=demo;
+            LightMenu.Style(menu,true);
             strip = new PinStrip(this);
             if (demo) clock.Interval = 32;
             else strip.VisibleChanged += delegate {
@@ -117,6 +138,11 @@ namespace DefuSnap
                 // pending reveal only when the capture has actually ended.
                 if (capturing) return;
                 foreach (var window in windows.Values) window.ShowIfNeeded();
+                if(pendingFront!=0){
+                    PinWindow latest;
+                    if(windows.TryGetValue(pendingFront,out latest))latest.RaiseWithoutFocus();
+                    pendingFront=0;
+                }
                 if (!RackEnabled) { clock.Stop(); return; }
                 clock.Start();
                 if (reveal || resume) {
@@ -131,12 +157,13 @@ namespace DefuSnap
                 foreach (var window in windows.Values) {window.HideTools();window.Hide();}
             }
         }
-        void Float(PinnedPage page, Rectangle? bounds, int slot, int slots)
+        void Float(PinnedPage page, Rectangle? bounds, int slot, int slots,bool stack=false)
         {
-            var window = new PinWindow(this,page,bounds,slot,slots);
+            var window = new PinWindow(this,page,bounds,slot,slots,stack);
+            if(stack)pendingFront=page.Id;
             windows.Add(page.Id,window);
         }
-        static PinnedPage Source(int id,Bitmap image,string historyPath,bool lossless){
+        static PinnedPage Source(int id,Bitmap image,string historyPath,bool lossless,string plainText=null){
             if(lossless && !string.IsNullOrEmpty(historyPath)){
                 // Share the immutable history PNG, even when history later
                 // prunes its filename. Never substitute a lossy export.
@@ -146,14 +173,21 @@ namespace DefuSnap
                     page.Dispose();
                 }catch{ /* A disconnected history folder still permits pinning. */ }
             }
-            return new PinnedPage(id,image,historyPath);
+            return new PinnedPage(id,image,historyPath,plainText);
         }
-        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false)
+        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false,bool quick=false,string plainText=null)
         {
             using (image) {
                 if (disposed || image == null) return;
-                var item=Source(++nextId,image,historyPath,lossless);
-                try { Float(item,origin,0,1); }
+                var item=Source(++nextId,image,historyPath,lossless,plainText);
+                item.OnTop=topmost;
+                try {
+                    if (quick && quickToRack && RackEnabled) {
+                        item.LastBounds=origin;
+                        item.RequestThumbnail();
+                        reveal=true;
+                    } else Float(item,origin,0,1,StackPins);
+                }
                 catch {item.Dispose();throw;}
                 Pages.Insert(0,item);
             }
@@ -163,10 +197,10 @@ namespace DefuSnap
         public void AddFiles(string[] files)
         {
             if (disposed || files == null) return;
-            AppLog.Write(RackEnabled?"历史钉图 · 挂入晾衣架":"历史钉图 · 桌面置顶");
+            AppLog.Write(RackEnabled?"历史钉图 · 挂入晾衣架":"历史钉图 · 桌面");
             int failed = 0, added = 0;
             foreach (var path in files) {
-                try { Pages.Insert(added, new PinnedPage(++nextId,path)); ++added; }
+                try { Pages.Insert(added, new PinnedPage(++nextId,path){OnTop=topmost}); ++added; }
                 catch (Exception ex) { ++failed; AppLog.Fault("历史钉图",ex); }
             }
             if (added > 0) {
@@ -184,6 +218,7 @@ namespace DefuSnap
                 if (at == -1) return;
                 var item = Source(id,image,historyPath,lossless);
                 var old = Pages[at];
+                item.OnTop=old.OnTop;
                 Pages[at] = item;
                 if(item.Size==old.Size)item.LastBounds=old.LastBounds;
                 strip.Forget(old);
@@ -195,6 +230,12 @@ namespace DefuSnap
             }
         }
         internal bool Floating(PinnedPage page) { return windows.ContainsKey(page.Id); }
+        internal void StampChanged(PinnedPage page)
+        {
+            if (!RackEnabled || disposed || !Pages.Contains(page)) return;
+            strip.Forget(page);
+            if (strip.Visible) strip.Draw();
+        }
         internal void Toggle(PinnedPage page)
         {
             if (!Active || !RackEnabled || capturing || !Pages.Contains(page)) return;
@@ -237,7 +278,17 @@ namespace DefuSnap
                 var item = menu.Items[0]; menu.Items.RemoveAt(0); item.Dispose();
             }
             var desktop=sender as PinWindow;
+            if(desktop!=null){
+                var top=(ToolStripMenuItem)menu.Items.Add(page.OnTop?"取消这张置顶":"置顶这张钉图",null,delegate{desktop.ToggleTopmost();});
+                top.Checked=page.OnTop;
+                if(StackPins)menu.Items.Add("把这里设为重叠位置",null,delegate{RememberDrop(desktop.ImageBounds,true);});
+                menu.Items.Add("划选文字和标记",null,delegate{desktop.SelectWords();});
+                menu.Items.Add("直接加字",null,delegate{desktop.AddText();});
+                menu.Items.Add("撤销钉图标记",null,delegate{desktop.UndoStamp();}).Enabled=page.HasStamps;
+                menu.Items.Add(new ToolStripSeparator());
+            }
             menu.Items.Add("编辑图片",null,delegate { Edit(page); });
+            if(page.PlainText!=null)menu.Items.Add("复制原文",null,delegate { CopyOriginalText(page); });
             menu.Items.Add("复制原图",null,delegate { Copy(page); });
             menu.Items.Add("另存为…",null,delegate { Save(page,sender); });
             if(desktop!=null){
@@ -259,10 +310,9 @@ namespace DefuSnap
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("关闭这张钉图",null,delegate { Remove(page); });
             menu.Items.Add("关闭全部钉图",null,delegate {
-                if (MessageBox.Show(sender,"关闭所有钉图？历史截图不受影响。","页面钉",
+                if (MessageBox.Show(sender,"关闭所有钉图？历史截图不受影响。","钉图",
                        MessageBoxButtons.OKCancel,MessageBoxIcon.Question) == DialogResult.OK) Clear();
             });
-            foreach (ToolStripItem item in menu.Items) if (item is ToolStripMenuItem) item.Padding = new Padding(10,5,10,5);
             menu.Show(sender,position);
         }
         internal void Edit(PinnedPage page)
@@ -275,7 +325,18 @@ namespace DefuSnap
                 strip.Collapse();
                 try { handler(page.Id, bitmap); }
                 catch { bitmap.Dispose(); throw; }
-            } catch (Exception ex) { AppLog.Fault("钉图编辑",ex); Program.Error("无法编辑这张页面钉。\n" + ex.Message); }
+            } catch (Exception ex) { AppLog.Fault("钉图编辑",ex); Program.Error("无法编辑这张钉图。\n" + ex.Message); }
+        }
+        void CopyOriginalText(PinnedPage page)
+        {
+            // Check again at click time. A menu can outlive a page replacement.
+            if (!Active || capturing || !Pages.Contains(page)) return;
+            var text=page.PlainText;
+            if(text==null)return;
+            try{
+                Program.CopyText(text);
+                strip.Copied();
+            }catch(Exception){Program.Error("复制原文失败，请稍后重试。");}
         }
         internal bool Copy(PinnedPage page)
         {
@@ -284,7 +345,7 @@ namespace DefuSnap
             try {
                 using (var image = page.Read(Size.Empty))
                     if (Program.Copy(image)) {strip.Copied();return true;}
-            } catch (Exception ex) { AppLog.Fault("钉图复制",ex); Program.Error("无法复制这张页面钉。\n" + ex.Message); }
+            } catch (Exception ex) { AppLog.Fault("钉图复制",ex); Program.Error("无法复制这张钉图。\n" + ex.Message); }
             return false;
         }
         internal bool Save(PinnedPage page, IWin32Window owner)

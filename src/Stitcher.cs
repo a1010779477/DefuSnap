@@ -1167,7 +1167,7 @@ namespace DefuSnap
             }
             finally {result.UnlockBits(data);}
             using(Graphics g=Graphics.FromImage(result))
-            using(Pen pen=new Pen(Color.FromArgb(0,184,156),2))
+            using(Pen pen=new Pen(SnapUi.Accent,2))
             {
                 g.DrawRectangle(pen,(float)(Position.X-Bounds.Left)*pw/Bounds.Width,
                     (float)(Position.Y-Bounds.Top)*ph/Bounds.Height,

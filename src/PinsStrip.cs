@@ -24,7 +24,6 @@ namespace DefuSnap
         int cardsHeight = 127, baseHeight = 127 + hintHeight;
         bool sideControls;
         internal int First { get { return start; } set { start = Math.Max(0,value); } }
-        internal int BarBottom { get { return Top + P(baseHeight); } }
         Bitmap preview;
         bool previewPending;
         long nextSample;
@@ -318,7 +317,7 @@ namespace DefuSnap
             string hint="点击编辑 · 拖出图片 · 右键复制";
             if (hover != null) {
                 if (hover.Action == Act.Clip) hint=Shelf.Floating(hover.Page) ? "收回晾衣架" : "钉到桌面";
-                if (hover.Action == Act.Close) hint="移除这一张页面钉";
+                if (hover.Action == Act.Close) hint="移除这一张钉图";
                 if (hover.Action == Act.Picture)
                     hint=hover.Page.Size.Width+" × "+hover.Page.Size.Height+(Shelf.Floating(hover.Page)?"   ·   点夹子收回":"   ·   点夹子固定");
             }
@@ -329,7 +328,7 @@ namespace DefuSnap
             var hide=Rect(width/2-65,y+37,130,25);
             bool hot=hover!=null && hover.Action==Act.HideHints;
             Shadow(g,hide,12);
-            Pill(g,hide,12,hot?Accent:Paper,Color.FromArgb(66,120,129,151));
+            Pill(g,hide,12,hot?SnapUi.Primary:Paper,Color.FromArgb(66,120,129,151));
             var ink=hot?Color.White:Ink;
             float cx=hide.Left+16,cy=hide.Top+12.5f;
             using(var p=new Pen(ink,1.4f)) {
@@ -345,7 +344,7 @@ namespace DefuSnap
             if (enabled) AddTarget(action,box);
             bool active = (hover!=null && action==hover.Action && enabled) || (action==Act.Hold && keepOpen);
             Color color = active ? Color.White : enabled ? Ink : Color.FromArgb(80,Ink);
-            if(active) Pill(g,box,12,Accent,Color.Empty);
+            if(active) Pill(g,box,12,SnapUi.Primary,Color.Empty);
             if(label.Length>0) TextAt(g,box,label,LabelFont,color);
             else {
                 float x=box.X+box.Width/2, y=box.Y+box.Height/2, d=action==Act.Prev?-1:1;

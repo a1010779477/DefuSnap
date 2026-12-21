@@ -2,6 +2,10 @@
 /test/
 /outputs/
 /src/build-*/
+/tests/core-*/
+/tests/pipe-*/
+/tests/OcrRegression/ocr-run-*/
+/tests/lab/
 *.exe
 *.msi
 *.cab

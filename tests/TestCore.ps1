@@ -22,7 +22,7 @@ $platforms = if ($Platform -ne 'all') {
 
 $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
 $sources = (Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName
-$test = Join-Path $PSScriptRoot 'TestCore.cs'
+$test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs','TestV140.cs','TestPinStack.cs','TestClipboardPin.cs','TestGlobalHotkeys.cs','TestLayout.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
 if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
 
@@ -46,7 +46,7 @@ foreach ($arch in $platforms) {
         $exe = Join-Path $stage 'TestCore.exe'
         $appManifest = Join-Path $stage 'TestCore.manifest'
         [IO.File]::WriteAllText($appManifest,$xml,[Text.UTF8Encoding]::new($false))
-        & $compiler /nologo /codepage:65001 /unsafe+ /optimize+ /target:exe /main:DefuSnap.TestCore "/platform:$arch" "/out:$exe" "/win32manifest:$appManifest" "/resource:$src\Author.jpg,Defu.Author.jpg" /reference:System.Security.dll @refs $sources $test
+        & $compiler /nologo /codepage:65001 /define:TEST_LAYOUT /unsafe+ /optimize+ /target:exe /main:DefuSnap.TestCore "/platform:$arch" "/out:$exe" "/win32manifest:$appManifest" "/resource:$src\Brand.png,Defu.Brand.png" "/resource:$src\Author.jpg,Defu.Author.jpg" "/resource:$src\Group.jpg,Defu.Group.jpg" "/resource:$src\Guide.txt,Defu.Guide.txt" /reference:System.Security.dll @refs $sources @test
         if ($LASTEXITCODE) { throw "$arch 编译失败。" }
         & $exe $arch
         if ($LASTEXITCODE) { throw "$arch 测试失败。" }

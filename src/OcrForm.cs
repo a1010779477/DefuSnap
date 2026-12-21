@@ -10,6 +10,7 @@ namespace DefuSnap
     internal sealed class OcrForm : Form
     {
         readonly Bitmap source; // Borrowed from the editor for the modal dialog only.
+        readonly Bitmap mark;
         readonly SnapUi ui=new SnapUi(820,510);
         readonly SnapPreview preview;
         readonly SnapButton smaller,larger,fit,pick,correct,all,invert,clear,copyPicked,copyAll,retry;
@@ -29,7 +30,8 @@ namespace DefuSnap
         internal OcrForm(Bitmap image)
         {
             source=image;
-            Text="文字识别 · 德芙截图工具";ShowIcon=false;
+            mark=Brand.DrawIcon(ui.P(40));
+            Text="文字识别 · 一得截图工具";ShowIcon=false;
             AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
             BackColor=SnapUi.Background; DoubleBuffered=ResizeRedraw=true;
             MinimizeBox=false; ShowInTaskbar=false; KeyPreview=true;
@@ -41,8 +43,8 @@ namespace DefuSnap
             preview=new SnapPreview(ui,false,"文字识别预览"){AccessibleName="截图原图"};
             preview.ZoomChanged+=delegate{Invalidate();};
             Controls.Add(preview);
-            smaller=Button("","minus","flat",delegate{Zoom(.8f);}); smaller.AccessibleName="缩小原图";
-            larger=Button("","plus","flat",delegate{Zoom(1.25f);}); larger.AccessibleName="放大原图";
+            smaller=Button("","minus","flat",delegate{preview.Zoom(.8f);}); smaller.AccessibleName="缩小原图";
+            larger=Button("","plus","flat",delegate{preview.Zoom(1.25f);}); larger.AccessibleName="放大原图";
             fit=Button("","fit","flat",preview.Fit);fit.AccessibleName="适应窗口";
 
             grid=new OcrGrid(ui);
@@ -57,6 +59,8 @@ namespace DefuSnap
             editor.TextChanged+=delegate{UpdateButtons();};
             editor.KeyUp+=delegate{UpdateButtons();};
             editor.MouseUp+=delegate{UpdateButtons();};
+            editor.GotFocus+=delegate{Invalidate(right);};
+            editor.LostFocus+=delegate{Invalidate(right);};
             Controls.Add(editor);
 
             pick=Button("逐字选取","","normal",ShowGrid);
@@ -69,14 +73,14 @@ namespace DefuSnap
             message=new Label{BackColor=Color.White,ForeColor=SnapUi.Muted,Font=ui.Normal,
                 TextAlign=ContentAlignment.MiddleCenter,UseMnemonic=false,AutoEllipsis=true};
             Controls.Add(message);
-            wait=new ProgressBar{Style=ProgressBarStyle.Marquee,MarqueeAnimationSpeed=20};Controls.Add(wait);
+            wait=new SnapProgress("文字识别进度",true);Controls.Add(wait);
             retry=Button("重新识别","","normal",Recognize);
             smaller.BackColor=larger.BackColor=fit.BackColor=pick.BackColor=correct.BackColor=retry.BackColor=Color.White;
             dismiss.Tick+=delegate{dismiss.Stop();notice=null;Invalidate(StatusArea);};
             Arrange();
             preview.Set(source,null);
             float enlargement=Math.Min((preview.Width-12f)/source.Width,(preview.Height-12f)/source.Height);
-            if(enlargement>1.05f)Zoom(Math.Min(2.5f,enlargement));
+            if(enlargement>1.05f)preview.Zoom(Math.Min(2.5f,enlargement));
             Loading(null);
         }
 
@@ -84,7 +88,6 @@ namespace DefuSnap
         {
             return ui.Button(this,label,icon,style,Rectangle.Empty,click);
         }
-        void Zoom(float factor){preview.Zoom(factor,new Point(preview.Width/2,preview.Height/2));}
         void Arrange()
         {
             int w=ClientSize.Width,h=ClientSize.Height,m=ui.P(22),gap=ui.P(14);
@@ -252,9 +255,7 @@ namespace DefuSnap
             if(text.Length==0)return;
             try
             {
-                var data=new DataObject();
-                data.SetText(text,TextDataFormat.UnicodeText);
-                Clipboard.SetDataObject(data,true,4,30);
+                Program.CopyText(text);
                 error=false;notice=whole?"已复制全部文字":"已复制选中文字";
             }
             catch(Exception ex){AppLog.Fault("文字识别 · 复制",ex);error=true;notice="剪贴板正忙，请再试一次";}
@@ -294,20 +295,22 @@ namespace DefuSnap
             {
                 g.Clear(Color.White);PaintStats(g);return;
             }
-            ui.Box(g,ui.R(22,18,36,36),9,SnapUi.Dark,Color.Empty);
-            ui.Text(g,"文",ui.Title,Color.White,ui.R(22,17,36,36),ContentAlignment.MiddleCenter);
+            g.DrawImageUnscaled(mark,ui.P(20),ui.P(16));
             ui.Text(g,"文字识别",ui.Title,SnapUi.Ink,ui.R(70,15,120,42));
             string tip=editing ? "直接修改文字和标点，切回逐字选取即可分段复制" :
                 "左键拖选可多选，重复选择可取消。右击文字校对。";
             if(!Ready)tip="可滚轮缩放、拖动原图";
             ui.Text(g,tip,ui.Mid,SnapUi.Muted,new Rectangle(ui.P(190),ui.P(16),ClientSize.Width-ui.P(212),ui.P(40)),ContentAlignment.MiddleRight);
-            ui.Box(g,left,12,Color.White,SnapUi.Line);
-            ui.Box(g,right,12,Color.White,SnapUi.Line);
+            ui.Box(g,left,13,Color.White,SnapUi.Line);
+            ui.Box(g,right,13,Color.White,SnapUi.Line);
+            using(var pen=new Pen(SnapUi.Line))
+                g.DrawLine(pen,left.Left+1,left.Top+ui.P(51),left.Right-2,left.Top+ui.P(51));
             int y=left.Top+ui.P(12);
             ui.Text(g,"原图",ui.Strong,SnapUi.Ink,new Rectangle(left.Left+ui.P(17),y,ui.P(42),ui.P(32)));
-            ui.Text(g,preview.Percentage,ui.Mid,SnapUi.Muted,new Rectangle(left.Left+ui.P(62),y,left.Width-ui.P(183),ui.P(32)));
+            ui.Text(g,preview.Percentage,ui.Mid,SnapUi.Dark,new Rectangle(left.Left+ui.P(62),y,left.Width-ui.P(183),ui.P(32)));
             if(Ready)
             {
+                if(editing)ui.Box(g,Rectangle.Inflate(editor.Bounds,ui.P(6),ui.P(6)),8,Color.White,editor.Focused?SnapUi.Accent:SnapUi.Line);
                 PaintStats(g);
                 using(var pen=new Pen(SnapUi.Line))
                     g.DrawLine(pen,right.Left+1,right.Top+ui.P(54),right.Right-2,right.Top+ui.P(54));
@@ -326,7 +329,7 @@ namespace DefuSnap
                 disposed=true;
                 if(running!=null)running.Cancel();
                 dismiss.Dispose();
-                editorFont.Dispose();ui.Dispose();
+                mark.Dispose();editorFont.Dispose();ui.Dispose();
             }
             base.Dispose(disposing);
         }

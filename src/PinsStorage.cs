@@ -15,7 +15,19 @@ namespace DefuSnap
     internal sealed class PinnedPage : IDisposable
     {
         internal readonly int Id;
-        internal readonly string HistoryPath;
+        string originalPath;
+        // Only a new, unedited text card may offer the original clipboard text.
+        // Keep it separate from the image, its metadata, and the history store.
+        string plainText;
+        internal string PlainText { get { lock(sync) return source!=null && stamps.Count==0 ? plainText : null; } }
+        internal void RemapHistory(IDictionary<string,string> moved){
+            string next;
+            if(originalPath!=null && moved.TryGetValue(originalPath,out next))originalPath=next;
+        }
+        internal string HistoryPath { get { return HasStamps ? null : originalPath; } }
+        internal bool OnTop=true;
+        readonly List<PinStamp> stamps = new List<PinStamp>();
+        internal bool HasStamps { get { lock(sync) return stamps.Count!=0; } }
         internal Rectangle? LastBounds;
         internal readonly Size Size;
         readonly object sync = new object();
@@ -29,16 +41,17 @@ namespace DefuSnap
 
         public PinnedPage(int id, string path)
         {
-            Id = id; HistoryPath=path;
+            Id = id; originalPath=path;
             source = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
             try {
                 using (var image = Image.FromStream(source, false, false)) Size = image.Size;
             }
             catch { source.Dispose(); throw; }
         }
-        public PinnedPage(int id, Bitmap bitmap, string historyPath=null)
+        public PinnedPage(int id, Bitmap bitmap, string historyPath=null,string plainText=null)
         {
-            Id = id; HistoryPath=historyPath;
+            Id = id; originalPath=historyPath;
+            if(string.IsNullOrEmpty(historyPath) && !string.IsNullOrWhiteSpace(plainText))this.plainText=plainText;
             Size = bitmap.Size;
             source = new MemoryStream();
             try {
@@ -67,9 +80,9 @@ namespace DefuSnap
                 try {
                     long from=PreviewTrace.Now;
                     thumbnail = Read(new Size(336, 228));
-                    AppLog.Stage("页面钉缩略图","生成成功",PreviewTrace.Now-from,thumbnail.Width,thumbnail.Height);
+                    AppLog.Stage("钉图缩略图","生成成功",PreviewTrace.Now-from,thumbnail.Width,thumbnail.Height);
                 }
-                catch(Exception ex) { AppLog.Fault("页面钉缩略图 · 生成",ex);thumbnail = null; }
+                catch(Exception ex) { AppLog.Fault("钉图缩略图 · 生成",ex);thumbnail = null; }
                 Ready = true;
             }
         }
@@ -95,18 +108,66 @@ namespace DefuSnap
                 return result;
             } catch { result.Dispose(); throw; }
         }
-        public Bitmap Read(Size max)
+        // Keep the source untouched, including the file in history. Redraw
+        // lightweight annotations at the requested resolution for every consumer.
+        internal void Stamp(PinStamp stamp,bool replaceLast=false)
+        {
+            lock(sync){
+                if(source==null)return;
+                if(stamp!=null && replaceLast && stamps.Count!=0)stamps[stamps.Count-1]=stamp;
+                else if(stamp!=null)stamps.Add(stamp);
+                else if(stamps.Count!=0)stamps.RemoveAt(stamps.Count-1);
+                else return;
+                plainText=null; // Undo must never reinstate a hidden text payload.
+                if(thumbnail!=null){thumbnail.Dispose();thumbnail=null;}
+                if(Ready)queued=false;
+                Ready=false;
+            }
+        }
+        void PaintStamps(Bitmap bitmap,Rectangle area,bool skipLast=false)
+        {
+            if(stamps.Count==0)return;
+            using(var g=Graphics.FromImage(bitmap)){
+                g.ScaleTransform(bitmap.Width/(float)area.Width,bitmap.Height/(float)area.Height);
+                g.TranslateTransform(-area.Left,-area.Top);
+                for(int i=0;i<stamps.Count-(skipLast?1:0);i++)stamps[i].Draw(g);
+            }
+        }
+        internal Bitmap ReadArea(Rectangle area)
+        {
+            lock(sync){
+                if(source==null)throw new ObjectDisposedException("钉图");
+                area.Intersect(new Rectangle(Point.Empty,Size));
+                if(area.Width<=0 || area.Height<=0)throw new ArgumentOutOfRangeException("area");
+                source.Position=0;
+                var result=new Bitmap(area.Width,area.Height,PixelFormat.Format32bppPArgb);
+                try {
+                    using(var original=Image.FromStream(source,false,false))
+                    using(var g=Graphics.FromImage(result)){
+                        g.Clear(Color.White);
+                        g.DrawImage(original,new Rectangle(Point.Empty,area.Size),area,GraphicsUnit.Pixel);
+                    }
+                    PaintStamps(result,area);
+                    return result;
+                } catch {result.Dispose();throw;}
+            }
+        }
+        public Bitmap Read(Size max,bool skipLast=false)
         {
             lock (sync) {
-                if (source == null) throw new ObjectDisposedException("页面钉");
+                if (source == null) throw new ObjectDisposedException("钉图");
                 source.Position = 0;
-                using (var image = Image.FromStream(source, false, false))
-                    return Resize(image, max);
+                using (var image = Image.FromStream(source, false, false)){
+                    var result=Resize(image,max);
+                    try{PaintStamps(result,new Rectangle(Point.Empty,Size),skipLast);return result;}
+                    catch {result.Dispose();throw;}
+                }
             }
         }
         public void Dispose()
         {
             lock (sync) {
+                plainText=null;
                 if (source != null) { source.Dispose(); source = null; }
                 if (thumbnail != null) { thumbnail.Dispose(); thumbnail = null; }
             }

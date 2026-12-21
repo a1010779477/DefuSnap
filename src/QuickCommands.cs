@@ -1,5 +1,4 @@
 using System;
-using System.Windows.Forms;
 
 namespace DefuSnap
 {
@@ -16,6 +15,9 @@ namespace DefuSnap
                 if(exiting || Busy || showingDialog)return;
                 switch(key){
                     case "snap": Capture();break;
+                    case "ocr":case "pin":case "round":case "circle":case "ellipse":case "triangle":case "free":case "polygon":
+                        if(key=="pin" && !pinsEnabled){Program.Error("请先在设置中启用钉图。");ShowSettings();break;}
+                        pendingCapture=key;Capture();break;
                     case "delay": StartCountdown();break;
                     case "history": History();break;
                     case "images": Pictures(null);break;
@@ -29,8 +31,8 @@ namespace DefuSnap
         }
         void PinPreferences(){
             if(showingDialog || Busy || settings==null || exiting)return;
-            var dialog=new PinSettingsForm(pins,settings.PinStyle,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack);
-            Modal(dialog,delegate{settings.Appearance(dialog.StyleIndex,dialog.TopOffset,dialog.ScalePercent,dialog.ShowHints,dialog.RackEnabled);});
+            var dialog=new PinSettingsForm(pins,settings.PinStyle,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.PinTopmost,settings.PinToRack);
+            Modal(dialog,delegate{settings.Appearance(dialog.StyleIndex,dialog.TopOffset,dialog.ScalePercent,dialog.ShowHints,dialog.RackEnabled,dialog.PinTopmost,dialog.PinToRack);});
         }
         void PickDelay(){
             if(exiting || showingDialog || Busy)return;
@@ -46,7 +48,7 @@ namespace DefuSnap
             });
         }
         void StartCountdown(){
-            if(exiting || showingDialog || Busy)return;
+            if(exiting || Busy)return;
             menu.Close();
             captureSession=true;
             countdown=new CountdownBadge(quick.Seconds,CountdownFinished);

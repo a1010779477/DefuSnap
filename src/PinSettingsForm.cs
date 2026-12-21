@@ -7,11 +7,14 @@ namespace DefuSnap
 {
     internal sealed class PinSettingsForm : Form
     {
-        readonly SnapUi u=new SnapUi(550,532);
+        readonly SnapUi u=new SnapUi(550,620);
         readonly PinShelf shelf;
         readonly SnapButton[] choices=new SnapButton[PinShelf.Styles.Length];
         readonly Slider offset,zoom;
-        readonly SettingsForm.Toggle hints,rack;
+        readonly SettingsForm.Toggle hints,rack,topmost;
+        readonly SnapButton desktopButton,rackButton;
+        internal bool PinTopmost {get{return topmost.Checked;}}
+        internal bool PinToRack {get;private set;}
         internal bool ShowHints {get{return hints.Checked;}}
         internal bool RackEnabled {get{return rack.Checked;}}
         bool started,ended;
@@ -19,43 +22,57 @@ namespace DefuSnap
         internal int StyleIndex {get{return style;}}
         internal int TopOffset {get{return offset.Value;}}
         internal int ScalePercent {get{return zoom.Value;}}
-        internal PinSettingsForm(PinShelf shelf,int theme,int top,int percent,bool showHints=true,bool rackEnabled=false)
+        internal PinSettingsForm(PinShelf shelf,int theme,int top,int percent,bool showHints=true,bool rackEnabled=false,bool pinTopmost=true,bool pinToRack=false)
         {
             this.shelf=shelf;style=theme;
-            Text="页面钉设置 · 德芙截图工具";
+            Text="钉图设置 · 一得截图工具";
             AutoScaleMode=AutoScaleMode.None;FormBorderStyle=FormBorderStyle.FixedDialog;
             StartPosition=FormStartPosition.Manual;MinimizeBox=MaximizeBox=false;
             ShowInTaskbar=false;DoubleBuffered=true;BackColor=SnapUi.Background;
-            ClientSize=u.R(0,0,550,532).Size;
+            ClientSize=u.R(0,0,550,620).Size;
             var work=Screen.PrimaryScreen.WorkingArea;
             Location=new Point(work.Left+(work.Width-Width)/2,Math.Max(work.Top,work.Bottom-Height-u.P(24)));
+            topmost=new SettingsForm.Toggle(u){
+                Checked=pinTopmost,Bounds=u.R(457,75,46,25),BackColor=Color.White,AccessibleName="全部钉图置顶"
+            };
+            Controls.Add(topmost);
+            desktopButton=u.Button(this,"桌面","","normal",u.R(302,118,98,34),delegate{Target(false);});
+            rackButton=u.Button(this,"晾衣架","","normal",u.R(406,118,98,34),delegate{Target(true);});
             rack=new SettingsForm.Toggle(u){
-                Checked=rackEnabled,Bounds=u.R(457,107,46,25),BackColor=Color.White,AccessibleName="开启晾衣架"
+                Checked=rackEnabled,Bounds=u.R(457,198,46,25),BackColor=Color.White,AccessibleName="开启晾衣架"
             };
             rack.CheckedChanged+=delegate{AppLog.Write(RackEnabled?"开启晾衣架预览":"关闭晾衣架预览");SwitchMode();};
             Controls.Add(rack);
+            Target(pinToRack && rackEnabled);
             for(int i=0;i<choices.Length;i++){
                 int n=i;
-                choices[i]=u.Button(this,PinShelf.Styles[i],"",style==i?"record":"normal",u.R(22+i*102,170,97,38),delegate{SelectStyle(n);});
+                choices[i]=u.Button(this,PinShelf.Styles[i],"",style==i?"record":"normal",u.R(22+i*102,260,97,38),delegate{SelectStyle(n);});
             }
-            offset=new Slider(u,0,200,top){Bounds=u.R(124,236,309,41),AccessibleName="挂绳距屏幕顶部的偏移"};
-            zoom=new Slider(u,55,180,percent){Bounds=u.R(124,303,309,41),AccessibleName="挂图大小百分比"};
+            offset=new Slider(u,0,200,top){Bounds=u.R(124,326,309,41),AccessibleName="挂绳距屏幕顶部的偏移"};
+            zoom=new Slider(u,55,180,percent){Bounds=u.R(124,393,309,41),AccessibleName="挂图大小百分比"};
             Controls.Add(offset);Controls.Add(zoom);
             offset.Changed+=Preview;zoom.Changed+=Preview;
             hints=new SettingsForm.Toggle(u){
-                Checked=showHints,Bounds=u.R(457,370,46,25),BackColor=Color.White,
+                Checked=showHints,Bounds=u.R(457,460,46,25),BackColor=Color.White,
                 AccessibleName="显示功能提示区"
             };
             hints.CheckedChanged+=delegate{Preview();};
             Controls.Add(hints);
-            u.Button(this,"恢复默认","","flat",u.R(22,469,103,40),delegate{
-                rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=true;SelectStyle(0);
+            u.Button(this,"恢复默认","","flat",u.R(22,558,103,40),delegate{
+                topmost.Checked=true;Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=true;SelectStyle(0);
             });
-            CancelButton=u.Button(this,"取消","","normal",u.R(277,469,93,40),delegate{DialogResult=DialogResult.Cancel;});
-            AcceptButton=u.Button(this,"应用到设置","","primary",u.R(383,469,145,40),delegate{DialogResult=DialogResult.OK;});
+            CancelButton=u.Button(this,"取消","","normal",u.R(277,558,93,40),delegate{DialogResult=DialogResult.Cancel;});
+            AcceptButton=u.Button(this,"应用到设置","check","primary",u.R(383,558,145,40),delegate{DialogResult=DialogResult.OK;});
             SwitchMode();
         }
+        void Target(bool toRack){
+            PinToRack=toRack;
+            if(toRack)rack.Checked=true;
+            desktopButton.Highlight(!toRack);
+            rackButton.Highlight(toRack);
+        }
         void SwitchMode(){
+            if(!RackEnabled)Target(false);
             foreach(var c in choices)c.Visible=RackEnabled;
             offset.Visible=zoom.Visible=hints.Visible=RackEnabled;
             Preview();
@@ -71,7 +88,7 @@ namespace DefuSnap
             if(!started||ended)return;
             if(!RackEnabled){shelf.EndPreview();return;}
             try{shelf.PreviewLayout(style,offset.Value,zoom.Value,hints.Checked);}
-            catch(Exception ex){AppLog.Fault("晾衣架预览",ex);End();MessageBox.Show(this,"预览失败。"+ex.Message,"页面钉预览");}
+            catch(Exception ex){AppLog.Fault("晾衣架预览",ex);End();MessageBox.Show(this,"预览失败。"+ex.Message,"钉图预览");}
         }
         void End(){if(!ended && started){ended=true;shelf.EndPreview();}}
         protected override void OnFormClosed(FormClosedEventArgs e){End();base.OnFormClosed(e);}
@@ -79,45 +96,51 @@ namespace DefuSnap
         protected override void OnPaint(PaintEventArgs e)
         {
             base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-            u.Text(g,"页面钉设置",u.Title,SnapUi.Ink,u.R(23,14,210,42));
-            u.Text(g,RackEnabled?"实时预览  ·  请看主屏幕上方":"桌面置顶",u.Mid,SnapUi.Dark,u.R(241,17,286,37),ContentAlignment.MiddleRight);
-            u.Text(g,"截图时点图钉，图片按选区原大小留在原处，并保持置顶。",u.Mid,SnapUi.Muted,u.R(24,50,504,26));
-            u.Box(g,u.R(22,88,506,64),11,Color.White,SnapUi.Line);
-            u.Text(g,"开启晾衣架",u.Strong,SnapUi.Ink,u.R(41,94,154,24));
-            u.Text(g,"可将钉图挂到屏幕上方，历史批量钉图会直接挂入。",u.Small,SnapUi.Muted,u.R(41,118,402,24));
+            u.Text(g,"钉图设置",u.Title,SnapUi.Ink,u.R(23,14,210,42));
+            u.Text(g,RackEnabled?"实时预览  ·  请看主屏幕上方":"桌面钉图",u.Mid,SnapUi.Dark,u.R(241,17,286,37),ContentAlignment.MiddleRight);
+            u.Box(g,u.R(22,57,506,109),11,Color.White,SnapUi.Line);
+            u.Text(g,"全部钉图置顶",u.Strong,SnapUi.Ink,u.R(41,63,210,24));
+            u.Text(g,"切换后统一应用，单张可在钉图工具栏中更改。",u.Small,SnapUi.Muted,u.R(41,86,395,21));
+            using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(111),u.P(508),u.P(111));
+            u.Text(g,"快捷钉图去向",u.Strong,SnapUi.Ink,u.R(41,116,248,38));
+            u.Box(g,u.R(22,178,506,64),11,Color.White,SnapUi.Line);
+            u.Text(g,"开启晾衣架",u.Strong,SnapUi.Ink,u.R(41,184,154,24));
+            u.Text(g,"可将钉图挂到屏幕上方，历史批量钉图会直接挂入。",u.Small,SnapUi.Muted,u.R(41,208,402,24));
             if(RackEnabled){
-                u.Box(g,u.R(22,221,506,193),11,Color.White,SnapUi.Line);
-                using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(290),u.P(508),u.P(290));
-                using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(355),u.P(508),u.P(355));
-                u.Text(g,"显示功能提示区",u.Strong,SnapUi.Ink,u.R(41,363,122,39));
-                u.Text(g,"在挂图下方显示编辑、拖出和复制说明",u.Small,SnapUi.Muted,u.R(163,363,283,39));
-                u.Text(g,"晾绳高低",u.Strong,SnapUi.Ink,u.R(41,237,84,39));
-                u.Text(g,"挂图大小",u.Strong,SnapUi.Ink,u.R(41,304,84,39));
-                u.Text(g,offset.Value==0?"贴顶":"+"+offset.Value+" px",u.Strong,SnapUi.Dark,u.R(434,237,74,39),ContentAlignment.MiddleRight);
-                u.Text(g,zoom.Value+"%",u.Strong,SnapUi.Dark,u.R(434,304,74,39),ContentAlignment.MiddleRight);
+                u.Box(g,u.R(22,311,506,193),11,Color.White,SnapUi.Line);
+                using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(380),u.P(508),u.P(380));
+                using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(445),u.P(508),u.P(445));
+                u.Text(g,"显示功能提示区",u.Strong,SnapUi.Ink,u.R(41,453,122,39));
+                u.Text(g,"在挂图下方显示编辑、拖出和复制说明",u.Small,SnapUi.Muted,u.R(163,453,283,39));
+                u.Text(g,"晾绳高低",u.Strong,SnapUi.Ink,u.R(41,327,84,39));
+                u.Text(g,"挂图大小",u.Strong,SnapUi.Ink,u.R(41,394,84,39));
+                u.Text(g,offset.Value==0?"贴顶":"+"+offset.Value+" px",u.Strong,SnapUi.Dark,u.R(434,327,74,39),ContentAlignment.MiddleRight);
+                u.Text(g,zoom.Value+"%",u.Strong,SnapUi.Dark,u.R(434,394,74,39),ContentAlignment.MiddleRight);
             }else{
-                u.Text(g,"桌面钉图的用法",u.Strong,SnapUi.Ink,u.R(24,169,360,30));
-                u.Box(g,u.R(22,211,506,203),11,Color.White,SnapUi.Line);
-                string[] titles={"移动与缩放","编辑与保存","拖出图片","关闭钉图"};
-                string[] help={"直接拖动可移位，拉四角或滚动滚轮可缩放。",
-                    "双击编辑，移入图片可复制、另存或关闭。",
-                    "按住 Ctrl 拖到文档或聊天窗口。","右键可关闭单张或全部，历史记录会保留。"};
+                u.Text(g,"桌面钉图的用法",u.Strong,SnapUi.Ink,u.R(24,259,360,30));
+                u.Box(g,u.R(22,301,506,203),11,Color.White,SnapUi.Line);
+                string[] titles={"移动与缩放","选字与加字","拖出图片","双击动作"};
+                string[] help={"拖动空白处移位，拉四角或滚动滚轮缩放。",
+                    "指向文字直接拖选，右键可加字。",
+                    "按住 Ctrl 拖到文档或聊天窗口。",(Shortcuts.DoubleClickEdit?"双击编辑":"双击关闭")+"，可在「快捷键」中更改。"};
                 for(int i=0;i<4;i++){
-                    int y=217+48*i;
+                    int y=307+48*i;
                     u.Text(g,titles[i],u.Strong,SnapUi.Dark,u.R(41,y,100,46));
                     u.Text(g,help[i],u.Mid,SnapUi.Ink,u.R(148,y,364,46));
                     if(i>0)using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(41),u.P(y),u.P(508),u.P(y));
                 }
             }
-            u.Text(g,"应用后，请返回主页面点「保存设置」。",u.Mid,SnapUi.Muted,u.R(24,421,510,33));
+            u.Glyph(g,"info",SnapUi.Primary,u.P(32),u.P(528),16);
+            u.Text(g,"应用后，请返回主页面点「保存设置」。",u.Mid,SnapUi.Muted,u.R(49,511,482,33));
         }
         sealed class Slider : Control {
             readonly SnapUi u;
+            readonly SnapHover hover;
             readonly int min,max;
             int value;
             internal event Action Changed;
             internal Slider(SnapUi ui,int lo,int hi,int start){
-                u=ui;min=lo;max=hi;
+                u=ui;min=lo;max=hi;hover=new SnapHover(this);
                 BackColor=Color.White;Cursor=Cursors.Hand;DoubleBuffered=true;TabStop=true;
                 SetStyle(ControlStyles.Selectable,true);
                 AccessibleRole=AccessibleRole.Slider;
@@ -142,17 +165,11 @@ namespace DefuSnap
                 if(e.KeyCode==Keys.Right||e.KeyCode==Keys.Up)Value++;
                 if(e.KeyCode==Keys.Home)Value=min;if(e.KeyCode==Keys.End)Value=max;
             }
+            protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+            protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
             protected override void OnPaint(PaintEventArgs e){
-                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
-                int y=Height/2,x=Pad+(int)Math.Round((Width-2*Pad)*(double)(Value-min)/(max-min)),r=u.P(8);
-                using(var pen=new Pen(SnapUi.Line,u.P(5))){
-                    pen.StartCap=pen.EndCap=LineCap.Round;
-                    g.DrawLine(pen,Pad,y,Width-Pad,y);
-                    pen.Color=SnapUi.Accent;if(x>Pad)g.DrawLine(pen,Pad,y,x,y);
-                }
-                if(Focused)using(var brush=new SolidBrush(SnapUi.Mint))g.FillEllipse(brush,x-Pad,y-Pad,2*Pad,2*Pad);
-                g.FillEllipse(Brushes.White,x-r,y-r,2*r,2*r);
-                using(var pen=new Pen(SnapUi.Accent,u.P(3)))g.DrawEllipse(pen,x-r,y-r,r*2,r*2);
+                int x=Pad+(int)Math.Round((Width-2*Pad)*(double)(Value-min)/(max-min));
+                u.DrawSlider(e.Graphics,Width,Height/2,x,Pad,hover.Value,Focused&&ShowFocusCues);
             }
         }
     }

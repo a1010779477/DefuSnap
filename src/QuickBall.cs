@@ -9,15 +9,32 @@ namespace DefuSnap
     // nonactivating layered windows so hover never dismisses a document menu.
     internal sealed partial class QuickBall : PinGlass
     {
-        static readonly string[] keys={"snap","delay","history","images","stickers","pins","logs","settings","help"};
-        static readonly string[] labels={"开始截图","延时截图","历史截图","图片功能","管理贴画","页面钉设置","运行日志","软件设置","使用说明"};
+        static readonly string[] keys={"snap","delay","history","images","stickers","pins","logs","settings","help","ocr","pin","round","circle","ellipse","triangle","free","polygon"};
+        static readonly string[] labels={"开始截图","延时截图","历史截图","图片功能","管理贴画","钉图设置","运行日志","软件设置","使用说明","文字识别","钉图截图","圆角矩形","正圆截图","椭圆截图","三角截图","自由手绘","折线多边形"};
         readonly Action<string> execute;
         readonly Func<string[],bool> save;
         readonly Flyout panel;
+        readonly Bitmap face = Brand.DrawIcon(128);
+        readonly SnapHover hoverRing;
         string[] shortcuts;
         Point start,origin;
         bool pressed,moved,hot,waitForMove;
         Point shownAt;
+        int transparency;
+        internal int Transparency {
+            set{transparency=Math.Max(0,Math.Min(100,value));DrawBall();}
+        }
+        internal static Point EdgePosition(Point p,Size size,Rectangle work){
+            // Leave a reachable portion of the circular touch area even in the corners.
+            int x=Math.Max(1,size.Width/3), y=Math.Max(1,size.Height/3);
+            return new Point(Math.Max(work.Left-size.Width+x,Math.Min(work.Right-x,p.X)),
+                Math.Max(work.Top-size.Height+y,Math.Min(work.Bottom-y,p.Y)));
+        }
+        internal void ResetPosition(){
+            var w=Screen.PrimaryScreen.WorkingArea;
+            Location=new Point(w.Right-P(78),w.Top+(w.Height-Height)/2);
+            DrawBall();
+        }
 
         internal static string[] Normalize(string[] input)
         {
@@ -35,11 +52,12 @@ namespace DefuSnap
         }
         internal QuickBall(Action<string> execute,Func<string[],bool> save,string[] initial) : base(null)
         {
-            Text="德芙截图工具 · 悬浮球";AccessibleName="截图悬浮球";
+            Text="一得截图工具 · 悬浮球";AccessibleName="截图悬浮球";
             AccessibleDescription="单击截图，拖动移位，悬停打开快捷功能。";
             this.execute=execute;this.save=save;
             shortcuts=Normalize(initial);
             panel=new Flyout(this);
+            hoverRing=new SnapHover(this,false,DrawBall);
             ClientSize=new Size(P(60),P(60));
             var work=Screen.PrimaryScreen.WorkingArea;
             Location=new Point(work.Right-P(78),work.Top+(work.Height-Height)/2);
@@ -73,7 +91,7 @@ namespace DefuSnap
             base.OnVisibleChanged(e);
             if(IsDisposed || Disposing || panel==null)return;
             if(Visible){
-                Location=Constrain(Location,Size,Screen.FromRectangle(Bounds).WorkingArea);
+                Location=EdgePosition(Location,Size,Screen.FromRectangle(Bounds).WorkingArea);
                 shownAt=Cursor.Position;
                 waitForMove=Bounds.Contains(shownAt);
                 DrawBall();
@@ -105,7 +123,7 @@ namespace DefuSnap
             var at=PointToScreen(e.Location);
             if(!moved && !Moved(start,at))return;
             moved=true;Cursor=Cursors.SizeAll;
-            Location=Constrain(new Point(origin.X+at.X-start.X,origin.Y+at.Y-start.Y),Size,Screen.FromPoint(at).WorkingArea);
+            Location=EdgePosition(new Point(origin.X+at.X-start.X,origin.Y+at.Y-start.Y),Size,Screen.FromPoint(at).WorkingArea);
         }
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
@@ -122,36 +140,34 @@ namespace DefuSnap
         }
         protected override void OnMouseEnter(EventArgs e)
         {
-            base.OnMouseEnter(e);hot=true;
+            base.OnMouseEnter(e);hot=true;hoverRing.Set(true);
             if(!pressed && !waitForMove && Control.MouseButtons==MouseButtons.None)panel.ShowBar();
             DrawBall();
         }
-        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);waitForMove=hot=false;DrawBall();}
+        protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);waitForMove=hot=false;hoverRing.Set(false);DrawBall();}
         void DrawBall()
         {
             if(!Visible || IsDisposed || Disposing)return;
             using(var b=Canvas(60,60)){
                 using(var g=BeginPaint(b)){
-                    for(int i=0;i<5;i++)Dot(g,Color.FromArgb(17,17,43,65),30,31.5f,23+i);
-                    float radius=pressed?20:hot?24:22;
-                    var bounds=Rect(30-radius,30-radius,2*radius,2*radius);
-                    using(var color=new LinearGradientBrush(bounds,C(0x16bf96),C(0x067c8e),58f))
-                        g.FillEllipse(color,bounds);
-                    using(var rim=new Pen(Color.FromArgb(222,255,255,255),1.3f))g.DrawEllipse(rim,bounds);
-                    using(var mark=new Pen(Color.White,2.2f){
-                        StartCap=LineCap.Round, EndCap=LineCap.Round, LineJoin=LineJoin.Round}){
-                        foreach(int x in new[]{-1,1})
-                        foreach(int y in new[]{-1,1})
-                            g.DrawLines(mark,new Point[]{new Point(30+5*x,30+10*y),new Point(30+11*x,30+10*y),new Point(30+11*x,30+4*y)});
-                        g.DrawEllipse(mark,25.5f,25.5f,9,9);
-                    }
+                    float t=hoverRing.Value;
+                    float radius=pressed?21:22+2*t;
+                    for(int i=0;i<4;i++)Dot(g,Color.FromArgb(15,10,32,65),30,31.5f,radius+i+1);
+                    if(t>0)Dot(g,Color.FromArgb((int)(88*t),SnapUi.Accent),30,30,radius+3.6f);
+                    Dot(g,Color.White,30,30,radius);
+                    float r=radius*.85f;
+                    g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode=PixelOffsetMode.HighQuality;
+                    g.DrawImage(face,Rect(30-r,30-r,2*r,2*r));
                 }
-                Display(b,Location);
+                // Keep one alpha step so a fully faded ball still receives hover.
+                byte opacity=(byte)(hot || pressed || panel.Visible ? 255 : Math.Max(1,(100-transparency)*255/100));
+                Display(b,Location,opacity);
             }
         }
         protected override void Dispose(bool disposing)
         {
-            if(disposing && panel!=null)panel.Dispose();
+            if(disposing){if(panel!=null)panel.Dispose();face.Dispose();}
             base.Dispose(disposing);
         }
     }

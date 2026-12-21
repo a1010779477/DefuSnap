@@ -96,13 +96,12 @@ namespace DefuSnap
             tipTimer.Stop(); tip=null; Invalidate();
             if (textPopup!=null) textPopup.Dispose();
             ContextMenuStrip menu=textPopup=BuildTextPopup(key);
-            bool above=item.R.Top-monitor.Top > monitor.Bottom-item.R.Bottom;
-            Point pos=new Point(item.R.Left,above?item.R.Top-U(6):item.R.Bottom+U(6));
-            menu.Show(this,pos,above?ToolStripDropDownDirection.AboveRight:ToolStripDropDownDirection.BelowRight);
+            ShowToolPopup(menu,item.R,6);
         }
         ContextMenuStrip BuildTextPopup(string key)
         {
             ContextMenuStrip m=new ContextMenuStrip { ShowImageMargin=false, ShowCheckMargin=true };
+            LightMenu.Style(m);
             if (key=="txtFamily") {
                 string[] families={"Microsoft YaHei UI","SimSun","KaiTi","SimHei","FangSong","DengXian",
                     "Arial","Segoe UI","Times New Roman","Consolas"};
@@ -138,7 +137,7 @@ namespace DefuSnap
                 Action apply=delegate {
                     int n;
                     if (!int.TryParse(entry.Text,out n) || n<MinTextPx || n>MaxTextPx) {
-                        entry.ForeColor=Color.Firebrick; entry.Focus(); entry.SelectAll(); return;
+                        entry.ForeColor=SnapUi.Danger; entry.Focus(); entry.SelectAll(); return;
                     }
                     m.Close();
                     TextLook next=textLook; next.Pixels=n; SetLook(next);
@@ -200,7 +199,10 @@ namespace DefuSnap
                 if (p.X<6 || p.Y<6 || p.X>=6+8*cell || p.Y>=6+3*cell) return -1;
                 return (p.Y-6)/cell*8+(p.X-6)/cell;
             }
-            protected override void OnMouseMove(MouseEventArgs e) { over=At(e.Location); Invalidate(); }
+            protected override void OnMouseMove(MouseEventArgs e) {
+                int next=At(e.Location);
+                if(next!=over){over=next;Invalidate();}
+            }
             protected override void OnMouseLeave(EventArgs e) { over=-1; Invalidate(); }
             protected override void OnMouseDown(MouseEventArgs e) {
                 int i=At(e.Location);
@@ -210,12 +212,12 @@ namespace DefuSnap
             {
                 Graphics g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
                 for(int i=0;i<swatches.Length;i++) {
-                    float r=cell*.34f, x=6+(i%8+.5f)*cell,y=6+(i/8+.5f)*cell;
+                    float r=cell*(i==over?.365f:.325f), x=6+(i%8+.5f)*cell,y=6+(i/8+.5f)*cell;
                     using(var b=new SolidBrush(swatches[i])) g.FillEllipse(b,x-r,y-r,2*r,2*r);
-                    g.DrawEllipse(Pens.LightGray,x-r,y-r,2*r,2*r);
+                    using(var line=new Pen(edge))g.DrawEllipse(line,x-r,y-r,2*r,2*r);
                     if (over==i || current.ToArgb()==swatches[i].ToArgb()) {
                         r=cell*.435f;
-                        using(var p=new Pen(sea,cell*.06f))g.DrawEllipse(p,x-r,y-r,2*r,2*r);
+                        using(var p=new Pen(over==i?accent:sea,cell*.07f))g.DrawEllipse(p,x-r,y-r,2*r,2*r);
                     }
                 }
             }

@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Windows.Forms;
+namespace DefuSnap {
+    // Capture and clipboard pin are global. The editor and pin windows each
+    // have a separate local map.
+    internal static class Shortcuts {
+        internal sealed class Binding {
+            internal readonly string Id,Label;
+            internal readonly Keys Original;
+            internal bool Pin {get{return Id.StartsWith("pin",StringComparison.Ordinal);}}
+            internal Binding(string id,string label,Keys original){Id=id;Label=label;Original=original;}
+        }
+        internal const Keys ClearAllKey=Keys.Control|Keys.Delete;
+        internal static readonly Binding[] All={
+            new Binding("box","方框",Keys.R),new Binding("oval","圆框",Keys.E),
+            new Binding("arrow","箭头",Keys.A),new Binding("line","直线",Keys.L),
+            new Binding("dash","虚线",Keys.D),new Binding("poly","多段折线",Keys.B),
+            new Binding("pen","画笔",Keys.P),new Binding("text","文字",Keys.T),
+            new Binding("number","连续序号",Keys.J),new Binding("lens","局部放大",Keys.G),
+            new Binding("eraser","橡皮擦",Keys.X),new Binding("clearAll","一键清除",ClearAllKey),
+            new Binding("mask","马赛克与贴画",Keys.M),
+            new Binding("crop","图片裁剪",Keys.C),new Binding("ocr","文字识别",Keys.O),
+            new Binding("stick","钉图",Keys.I),new Binding("dup","复制标注",Keys.Control|Keys.D),
+            new Binding("edit","编辑文字",Keys.F2),new Binding("undo","撤销",Keys.Control|Keys.Z),
+            new Binding("redo","重做",Keys.Control|Keys.Y),new Binding("save","另存为",Keys.Control|Keys.S),
+            new Binding("pinEdit","编辑钉图",Keys.F2),new Binding("pinCopy","复制钉图",Keys.Control|Keys.C),
+            new Binding("pinClose","关闭钉图",Keys.Escape),new Binding("pinText","添加文字",Keys.T),
+            new Binding("pinOcr","选取文字",Keys.O),new Binding("pinTop","切换置顶",Keys.I)
+        };
+        internal static bool DoubleClickEdit;
+        static Dictionary<string,Keys> active=Defaults();
+        internal static Dictionary<string,Keys> Defaults(){
+            var d=new Dictionary<string,Keys>();foreach(var b in All)d.Add(b.Id,b.Original);return d;
+        }
+        internal static Dictionary<string,Keys> Snapshot(){return new Dictionary<string,Keys>(active);}
+        internal static bool Match(Keys data,string id){Keys value;return active.TryGetValue(id,out value)&&value!=Keys.None&&data==value;}
+        internal static bool IsModifier(Keys k){
+            return k==Keys.ControlKey || k==Keys.Menu || k==Keys.ShiftKey || k==Keys.LWin || k==Keys.RWin ||
+                k==Keys.LControlKey || k==Keys.RControlKey || k==Keys.LMenu || k==Keys.RMenu || k==Keys.LShiftKey || k==Keys.RShiftKey;
+        }
+        internal static bool Valid(Keys data){
+            Keys k=data&Keys.KeyCode;
+            return ((int)data&~0x7ffff)==0 && (int)k>6 && (int)k<255 && !IsModifier(k) &&
+                (data&Keys.Modifiers)!=(Keys.Control|Keys.Shift|Keys.Alt) && data!=Keys.Tab && data!=(Keys.Shift|Keys.Tab)
+                && data!=(Keys.Alt|Keys.F4) && data!=(Keys.Alt|Keys.Tab) && data!=(Keys.Control|Keys.Escape);
+        }
+        internal static bool ValidClipboardKey(Keys data){
+            Keys k=data&Keys.KeyCode;
+            if(!Valid(data) || data==(Keys.Control|Keys.C) || data==(Keys.Control|Keys.V) ||
+                data==(Keys.Control|Keys.X) || data==(Keys.Control|Keys.A))return false;
+            // Don't steal ordinary typing, including Shift + letters, from other windows.
+            return (k>=Keys.F1 && k<=Keys.F24) || k==Keys.PrintScreen ||
+                (data&(Keys.Control|Keys.Alt))!=0;
+        }
+        internal static string ClipboardConflict(Dictionary<string,Keys> map,Keys global,Keys pin){
+            if(pin==Keys.None)return null;
+            if(!ValidClipboardKey(pin))return "剪切板钉图请使用功能键或含 Ctrl、Alt 的组合键，避开复制、粘贴等常用按键。";
+            if(pin==global)return "剪切板钉图与全局截图键重复，请在「快捷键」中更改或关闭剪切板钉图。";
+            foreach(var b in All)if(map[b.Id]==pin)
+                return "剪切板钉图与「"+b.Label+"」重复，请在「快捷键」中更改。";
+            return null;
+        }
+        internal static string Validate(Dictionary<string,Keys> map,Keys global,Keys pin=Keys.None){
+            if(!Valid(global) || global==Keys.Escape || global==Keys.Enter || global==Keys.Space || global==Keys.Back || global==Keys.Delete)
+                return "请给截图选择其他按键，最多使用两个修饰键。";
+            string conflict=ClipboardConflict(map,global,pin);
+            if(conflict!=null)return conflict;
+            foreach(var b in All){
+                Keys data=map[b.Id];
+                if(data==Keys.None && b.Id=="clearAll")continue;
+                if(!Valid(data))return b.Label+" 的按键不可用。";
+                if(data==global)return "全局截图键与「"+b.Label+"」重复，请更改其中一个。";
+                if(!b.Pin && (data==Keys.Space || data==Keys.Enter || data==Keys.Escape || data==Keys.Delete || data==Keys.Back ||
+                    data==(Keys.Control|Keys.A) || data==(Keys.Control|Keys.C) || data==(Keys.Control|Keys.Shift|Keys.Z)))
+                    return "「"+b.Label+"」与选区或编辑器保留键重复。";
+                foreach(var other in All){
+                    if(other==b)break;
+                    if(other.Pin==b.Pin && map[other.Id]==data)return "「"+other.Label+"」与「"+b.Label+"」按键重复。";
+                }
+            }
+            return null;
+        }
+        internal static string Encode(Dictionary<string,Keys> map){
+            var entries=new List<string>();
+            foreach(var b in All)entries.Add(b.Id+"="+(int)map[b.Id]);
+            return string.Join(",",entries.ToArray());
+        }
+        internal static void Load(string raw,bool edit,Keys capture=Keys.None,Keys pin=Keys.None){
+            var d=Defaults();DoubleClickEdit=edit;
+            if(!string.IsNullOrEmpty(raw))foreach(string entry in raw.Split(',')){
+                var pair=entry.Split('=');int k;
+                if(pair.Length!=2 || !d.ContainsKey(pair[0]) || !int.TryParse(pair[1],out k))continue;
+                if(Valid((Keys)k) || (k==0 && pair[0]=="clearAll"))d[pair[0]]=(Keys)k;
+            }
+            // Older profiles may already use Ctrl+Delete. Keep those bindings
+            // intact and leave the new action available from the eraser menu.
+            var clear=d["clearAll"];
+            if(clear==capture || clear==pin || Array.Exists(All,b=>!b.Pin && b.Id!="clearAll" && d[b.Id]==clear))
+                d["clearAll"]=Keys.None;
+            active=d;
+        }
+        internal static Keys Actual(Keys original){
+            foreach(var b in All)if(!b.Pin&&b.Original==original)return active[b.Id];return original;
+        }
+        internal static bool Translate(ref Keys pressed){
+            bool displaced=false;
+            foreach(var b in All)if(!b.Pin){
+                if(active[b.Id]==pressed){pressed=b.Original;return false;}
+                if(b.Original==pressed)displaced=true;
+            }
+            return displaced;
+        }
+        internal static string Hint(string s){
+            if(string.IsNullOrEmpty(s))return s;
+            foreach(var b in All)if(!b.Pin && active[b.Id]!=b.Original){
+                var name=SettingsForm.FormatHotkey(b.Original).Replace(" ","");
+                if(s.EndsWith(" "+name,StringComparison.Ordinal))return s.Substring(0,s.Length-name.Length)+SettingsForm.FormatHotkey(active[b.Id]);
+            }
+            return s;
+        }
+    }
+    internal sealed partial class EditorForm {
+        bool RemapEditorKey(ref Keys data){return Shortcuts.Translate(ref data);}
+        List<Keys> ScopedCaptureKeys(Keys[] defaults){
+            var result=new List<Keys>();
+            foreach(Keys original in defaults){
+                var key=Shortcuts.Actual(original);
+                if(!result.Contains(key))result.Add(key);
+            }
+            foreach(var b in Shortcuts.All)if(!b.Pin){
+                Keys k=Shortcuts.Actual(b.Original);if(k!=Keys.None && !result.Contains(k))result.Add(k);
+            }
+            return result;
+        }
+    }
+}

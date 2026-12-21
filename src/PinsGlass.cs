@@ -21,10 +21,14 @@ namespace DefuSnap
         [DllImport("gdi32.dll")] static extern bool DeleteDC(IntPtr dc);
         [DllImport("gdi32.dll")] static extern IntPtr SelectObject(IntPtr dc, IntPtr obj);
         [DllImport("gdi32.dll")] static extern bool DeleteObject(IntPtr obj);
+        // Only a clicked desktop pin can receive the user's editing shortcuts.
+        // Showing a new pin, its tools or the rack never steals keyboard focus.
         protected override bool ShowWithoutActivation { get { return true; } }
+        protected virtual bool AcceptFocus { get { return false; } }
         protected override CreateParams CreateParams {
             get {
-                var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x80 | 0x8000008;
+                var p = base.CreateParams; p.ExStyle |= 0x80000 | 0x80;
+                if (!AcceptFocus) p.ExStyle |= 0x08000000;
                 if (Shelf != null && Shelf.PreviewOnly) p.ExStyle |= 0x20; // WS_EX_TRANSPARENT
                 return p;
             }
@@ -32,7 +36,7 @@ namespace DefuSnap
         protected override void WndProc(ref Message m)
         {
             if (m.Msg == 0x84 && Shelf != null && (Shelf.PreviewOnly || Shelf.Capturing)) { m.Result = (IntPtr)(-1); return; }
-            if (m.Msg == 0x21) { m.Result = (IntPtr)3; return; } // MA_NOACTIVATE
+            if (m.Msg == 0x21 && (!AcceptFocus || (ModifierKeys&Keys.Control)!=0)) { m.Result = (IntPtr)3; return; }
             base.WndProc(ref m);
         }
         protected readonly PinShelf Shelf;
@@ -47,8 +51,9 @@ namespace DefuSnap
             StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None;
             ShowInTaskbar = false;
+            TopMost = true;
             FormBorderStyle = FormBorderStyle.None;
-            Text = "德芙截图工具 · 页面钉";
+            Text = "一得截图工具 · 钉图";
             RefreshScale();
         }
         protected void RefreshScale()
@@ -61,24 +66,42 @@ namespace DefuSnap
             if (disposing) { LabelFont.Dispose(); NumberFont.Dispose(); }
             base.Dispose(disposing);
         }
-        protected void Display(Bitmap pixels, Point location)
+        // A desktop pin can reuse its rendered surface for a burst of opacity
+        // changes. Ordinary callers still release the native bitmap immediately.
+        protected sealed class LayerSurface : IDisposable
+        {
+            internal readonly Size Size;
+            internal IntPtr Pixels;
+            internal LayerSurface(Bitmap image){
+                Size=image.Size;
+                Pixels=image.GetHbitmap(Color.FromArgb(0));
+            }
+            public void Dispose(){
+                if(Pixels==IntPtr.Zero)return;
+                DeleteObject(Pixels);Pixels=IntPtr.Zero;
+            }
+        }
+        protected void Display(Bitmap pixels, Point location, byte opacity=255)
+        {
+            if(IsDisposed)return;
+            using(var surface=new LayerSurface(pixels))DisplaySurface(surface,location,opacity);
+        }
+        protected void DisplaySurface(LayerSurface surface,Point location,byte opacity)
         {
             if (IsDisposed) return;
             IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
-            IntPtr hb = IntPtr.Zero, old = IntPtr.Zero;
+            IntPtr old = IntPtr.Zero;
             try {
-                hb = pixels.GetHbitmap(Color.FromArgb(0));
-                old = SelectObject(dc, hb);
+                old = SelectObject(dc,surface.Pixels);
                 var offset = Point.Empty;
-                var blend = new Blend { opacity = 255, alpha = 1 };
-                Size size = pixels.Size;
+                var blend = new Blend { opacity = opacity, alpha = 1 };
+                Size size = surface.Size;
                 Bounds = new Rectangle(location, size);
                 if (!UpdateLayeredWindow(Handle, IntPtr.Zero, ref location, ref size, dc, ref offset, 0, ref blend, 2))
                     throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
                 if (!Visible) Show();
             } finally {
                 if (old != IntPtr.Zero) SelectObject(dc, old);
-                if (hb != IntPtr.Zero) DeleteObject(hb);
                 DeleteDC(dc);
             }
         }
@@ -152,11 +175,11 @@ namespace DefuSnap
                     case 2: return C(0x8d6af2);
                     case 3: return C(0xbb4670);
                     case 4: return C(0xbd671a);
-                    default: return C(0x008665);
+                    default: return SnapUi.Primary;
                 }
             }
         }
-        protected Color Ink { get { return Shelf.Style == 2 || Shelf.Style == 4 ? C(0xf8f8ff) : C(0x263b4b); } }
+        protected Color Ink { get { return Shelf.Style == 2 || Shelf.Style == 4 ? C(0xf8f8ff) : SnapUi.Ink; } }
         protected Color Paper {
             get {
                 switch (Shelf.Style) {

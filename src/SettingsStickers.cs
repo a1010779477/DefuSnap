@@ -27,16 +27,18 @@ namespace DefuSnap
         int page, index, hover = -1;
         bool custom, dropping;
         readonly Panel dropArea;
+        readonly SnapHover dropHover;
+        readonly SnapHover[] highlights = new SnapHover[Page];
         int Count { get { return custom ? files.Count : Decals.Names.Length; } }
         int Pages { get { return Math.Max(1, (Count+Page-1)/Page); } }
         int Selected { get { return page * Page + index; } }
         public StickerPicker(bool manage)
-            : this(manage, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DefuSnap","Stickers")) {}
+            : this(manage, Path.Combine(Program.DataFolder,"Stickers")) {}
         internal StickerPicker(bool manage, string folder)
         {
             this.folder = folder;
             this.manage = manage;
-            Text = (manage ? "管理贴画" : "选择贴画") + " · 德芙截图工具";
+            Text = (manage ? "管理贴画" : "选择贴画") + " · 一得截图工具";
             AutoScaleMode = AutoScaleMode.None;
             BackColor = SnapUi.Background;
             StartPosition = FormStartPosition.CenterScreen;
@@ -51,7 +53,12 @@ namespace DefuSnap
             next = u.Button(this, "下一页", "", "normal", u.R(314,494,88,35), delegate { ShowPage(custom,page+1,0); });
             preview = new SnapPreview(u,true,"贴画预览") { Bounds = u.R(552,96,243,194), AccessibleName = "透明底预览" };
             Controls.Add(preview);
+            for(int i=0;i<Page;i++){
+                Rectangle tile = Tile(i);
+                highlights[i]=new SnapHover(this,false,delegate{Invalidate(tile);});
+            }
             dropArea=new Panel{ Bounds=u.R(548,375,251,83),Cursor=Cursors.Hand,BackColor=Color.White,AccessibleName="拖入图片或点击导入贴画" };
+            dropHover=new SnapHover(dropArea);
             dropArea.Paint+=DrawDropArea;
             dropArea.Click+=delegate{ImportDialog();};
             Controls.Add(dropArea);
@@ -76,8 +83,9 @@ namespace DefuSnap
         {
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
             Rectangle bounds=Rectangle.Inflate(dropArea.ClientRectangle,-u.P(2),-u.P(2));
-            u.Box(g,bounds,8,dropping?Color.FromArgb(201,245,227):Color.FromArgb(244,251,249),Color.Empty);
-            using(var line=new Pen(dropping?SnapUi.Dark:Color.FromArgb(100,187,162),Math.Max(1,u.P(1)))){
+            float fade=dropping ? 1f : dropHover.Value;
+            u.Box(g,bounds,8,SnapUi.Mix(SnapUi.Background,SnapUi.Mint,fade),Color.Empty);
+            using(var line=new Pen(SnapUi.Mix(Color.FromArgb(148,186,228),SnapUi.Primary,fade),Math.Max(1,u.P(1)))){
                 line.DashPattern=new float[]{4,3};
                 g.DrawRectangle(line,bounds);
             }
@@ -208,6 +216,7 @@ namespace DefuSnap
         void ShowPage(bool own, int number, int selected)
         {
             custom=own; page=Math.Max(0,Math.Min(Pages-1,number));
+            if(hover>=0 && hover+page*Page>=Count) SetHover(-1);
             stock.Highlight(!custom); mine.Highlight(custom);
             previous.Enabled = page>0; next.Enabled = page+1<Pages;
             FreeThumbs();
@@ -269,9 +278,17 @@ namespace DefuSnap
         }
         protected override void OnMouseMove(MouseEventArgs e)
         {
-            int hit=Hit(e.Location); if (hit!=hover) { hover=hit; Cursor=hover>=0 ? Cursors.Hand : Cursors.Default; Invalidate(); }
+            SetHover(Hit(e.Location));
         }
-        protected override void OnMouseLeave(EventArgs e) { hover=-1; Cursor=Cursors.Default; Invalidate(); }
+        void SetHover(int hit)
+        {
+            if(hit==hover)return;
+            if(hover>=0)highlights[hover].Set(false);
+            hover=hit;
+            if(hover>=0)highlights[hover].Set(true);
+            Cursor=hover>=0 ? Cursors.Hand : Cursors.Default;
+        }
+        protected override void OnMouseLeave(EventArgs e) { SetHover(-1); }
         protected override void OnMouseDown(MouseEventArgs e)
         {
             int i=Hit(e.Location); if (e.Button==MouseButtons.Left && i>=0) SelectTile(i);
@@ -317,10 +334,13 @@ namespace DefuSnap
             for (int i=0;i<Page && i+page*Page<Count;i++)
             {
                 Rectangle r=Tile(i);
-                u.Box(g,r,10,i==index?SnapUi.Mint:Color.White,i==hover||i==index ? SnapUi.Accent : SnapUi.Line);
+                if(!e.ClipRectangle.IntersectsWith(r))continue;
+                float t=highlights[i].Value;
+                u.Box(g,r,10,i==index?SnapUi.Mint:SnapUi.Mix(Color.White,SnapUi.Hover,t),
+                    i==index?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,t));
                 if (thumbs[i]!=null) g.DrawImageUnscaled(thumbs[i],r.Left+(r.Width-thumbs[i].Width)/2,r.Top+u.P(8));
                 else u.Glyph(g,"info",SnapUi.Danger,r.Left+r.Width/2,r.Top+u.P(47),32);
-                u.Text(g,NameAt(i+page*Page),u.Mid,i==index ? SnapUi.Dark : SnapUi.Ink,
+                u.Text(g,NameAt(i+page*Page),u.Mid,i==index ? SnapUi.Dark : SnapUi.Mix(SnapUi.Ink,SnapUi.Dark,t),
                     new Rectangle(r.Left+u.P(5),r.Top+u.P(88),r.Width-u.P(10),u.P(27)),ContentAlignment.MiddleCenter);
             }
             string current = Count>0 ? NameAt(Selected) : "图片规格";

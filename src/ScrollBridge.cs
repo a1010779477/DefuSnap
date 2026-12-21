@@ -315,7 +315,7 @@ namespace DefuSnap
         {
             ShowInTaskbar=false;StartPosition=FormStartPosition.Manual;
             FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
-            BackColor=Color.FromArgb(10,190,145);
+            BackColor=SnapUi.Accent;
             var b=area;b.Inflate(thickness,thickness);Bounds=b;
             Region=new Region(ClientRectangle);
             Region.Exclude(new Rectangle(thickness,thickness,area.Width,area.Height));

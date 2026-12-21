@@ -8,12 +8,13 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("德芙截图工具安装程序")]
-[assembly: AssemblyProduct("德芙截图工具")]
+[assembly: AssemblyTitle("一得截图工具安装程序")]
+[assembly: AssemblyProduct("一得截图工具")]
 
 internal static class Setup
 {
-    private const string Title = "德芙截图工具 · 安装程序";
+    private const string Title = InstallLocation.Product+" · 安装程序";
+    private static string requested;
     private static bool quiet;
     private static readonly Assembly Self = typeof(Setup).Assembly;
 
@@ -86,13 +87,29 @@ internal static class Setup
             }
         }
         string name = "DefuSnap-" + current[1] + "-" + current[2] + ".msi";
-        string msi = Extract(dir, current[3], name);
-        // Regular installs, maintenance and subsequent upgrades stay inside MSI.
-        if (old == null || MsiQueryProductState(current[0]) == 5)
-            return Install(msi, "", quiet);
+        if (MsiQueryProductState(current[0]) == 5)
+        {
+            if (requested != null) throw new InvalidOperationException("已安装此版本。更换位置请先卸载，再重新安装。");
+            return Install(Extract(dir, current[3], name), "", quiet);
+        }
+        string before=InstallLocation.Existing;
+        string path=requested??before??InstallLocation.Default;
+        if(!quiet){
+            using(var picker=new InstallLocation(path,current[1],current[2],before!=null || old!=null)){
+                if(picker.ShowDialog()!=DialogResult.OK)return 1602;
+                path=picker.Selected;
+            }
+        }else path=InstallLocation.ValidateDirectory(path);
+        string options="APPDIR=\""+path+"\" YIDESELECTED=1";
+        string msi=Extract(dir,current[3],name);
+        if(old==null){
+            int installed=Install(msi,options,quiet);
+            if(Success(installed))InstallLocation.FollowMove(before,path);
+            return installed;
+        }
 
         string legacy = Extract(Path.Combine(dir, "previous"), old[3], Info(old[0], "PackageName"));
-        if (!quiet && MessageBox.Show("将德芙截图工具 " + old[1] + " 升级到 " + current[1] +
+        if (!quiet && MessageBox.Show("将一得截图工具 " + old[1] + " 升级到 " + current[1] +
             "（" + current[2] + "）？\r\n\r\n安装程序会自动处理旧版，保留设置、历史截图和自定义贴画。",
             Title, MessageBoxButtons.OKCancel, MessageBoxIcon.Information) != DialogResult.OK)
             return 1602;
@@ -106,7 +123,7 @@ internal static class Setup
         int result = 1603;
         try
         {
-            result = Install(msi, "", true);
+            result = Install(msi, options, true);
             if (Success(result) && MsiQueryProductState(current[0]) != 5) result = 1603;
         }
         finally
@@ -122,8 +139,9 @@ internal static class Setup
         }
         if (Success(result))
         {
+            InstallLocation.FollowMove(before,path);
             if (removed == 3010) result = 3010;
-            Notify("已更新到德芙截图工具 " + current[1] + "。" +
+            Notify("已更新到一得截图工具 " + current[1] + "。" +
                 (result == 3010 ? "请重启电脑后使用。" : "可从桌面或开始菜单打开。"), false);
         }
         return result;
@@ -132,8 +150,11 @@ internal static class Setup
     [STAThread]
     private static int Main(string[] args)
     {
-        quiet = args.Length == 1 && String.Equals(args[0], "/quiet", StringComparison.OrdinalIgnoreCase);
-        if (args.Length != 0 && !quiet) return 1639;
+        foreach(string arg in args){
+            if(!quiet&&String.Equals(arg,"/quiet",StringComparison.OrdinalIgnoreCase))quiet=true;
+            else if(requested==null&&arg.StartsWith("/dir=",StringComparison.OrdinalIgnoreCase))requested=arg.Substring(5);
+            else return 1639;
+        }
         Application.EnableVisualStyles();
         string dir = Path.Combine(Path.GetTempPath(), "DefuSnap-" + Guid.NewGuid().ToString("N"));
         try
@@ -143,11 +164,11 @@ internal static class Setup
             {
                 if (!first) { Notify("另一个安装程序正在运行。", true); return 1618; }
                 Mutex running;
-                while (Mutex.TryOpenExisting(@"Local\DefuSnap.Main.12CADBB3", out running))
+                while (Mutex.TryOpenExisting(InstallLocation.MainMutex, out running))
                 {
                     running.Dispose();
                     if (quiet) return 1618;
-                    if (MessageBox.Show("请先右击系统托盘中的德芙截图工具，选择「退出」，再点「重试」。",
+                    if (MessageBox.Show("请先右击系统托盘中的"+InstallLocation.Product+"，选择「退出」，再点「重试」。",
                         Title, MessageBoxButtons.RetryCancel, MessageBoxIcon.Information) != DialogResult.Retry)
                         return 1602;
                 }

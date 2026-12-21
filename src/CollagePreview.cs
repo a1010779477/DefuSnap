@@ -26,17 +26,19 @@ namespace DefuSnap
         CollageSheet sheet;
         CollageLayout layout;
         readonly PreviewTrace trace;
+        int hotBlock=-1;
+        Drag hotHandle;
 
         public CollagePreview(SnapUi ui, Action save, Action refresh, Action<int> choose)
         {
             trace=new PreviewTrace(this,"拼图预览");
             u=ui; before=save; changed=refresh; select=choose;
             DoubleBuffered=true; ResizeRedraw=true;
-            BackColor=Color.FromArgb(232,238,241);
+            BackColor=Color.FromArgb(238,243,250);
             int step=Math.Max(9,u.P(17)),dot=Math.Max(1,u.P(1));
             using(var tile=new Bitmap(step,step)) {
                 using(var g=Graphics.FromImage(tile))
-                using(var pen=new SolidBrush(Color.FromArgb(205,214,220))) {
+                using(var pen=new SolidBrush(Color.FromArgb(182,200,223))) {
                     g.Clear(BackColor);
                     g.FillRectangle(pen,step/2,step/2,dot,dot);
                 }
@@ -51,6 +53,7 @@ namespace DefuSnap
 
         public void ShowLayout(CollageSheet value,CollageLayout frame) {
             sheet=value; layout=frame;
+            hotBlock=-1;hotHandle=Drag.None;
             if(frame!=null)trace.Expect();else trace.Cancel();
             Fit(); Invalidate();
         }
@@ -69,6 +72,7 @@ namespace DefuSnap
         PointF World(Point point) { return new PointF((point.X-offsetX)/zoom,(point.Y-offsetY)/zoom); }
         public void SetCropping(bool value) {
             EndDrag();
+            hotBlock=-1;hotHandle=Drag.None;
             Cropping=value;
             cropBox=RectangleF.Empty;
             Cursor=value?Cursors.Cross:Cursors.Default;
@@ -87,7 +91,7 @@ namespace DefuSnap
             RectangleF box=cropBox.IsEmpty?layout.Area:cropBox;
             var frame=new RectangleF(Display(box.Location),new SizeF(box.Width*zoom,box.Height*zoom));
             using(var shade=new Region(paper))
-            using(var brush=new SolidBrush(Color.FromArgb(145,19,36,48))) {
+            using(var brush=new SolidBrush(Color.FromArgb(145,SnapUi.Ink))) {
                 shade.Exclude(frame);g.FillRegion(brush,shade);
             }
             using(var pen=new Pen(SnapUi.Accent,Math.Max(1.5f,u.Scale*2)))
@@ -133,6 +137,14 @@ namespace DefuSnap
             for(int i=layout.Blocks.Count-1;i>=0;i--)if(layout.Blocks[i].Contains(at))return i;
             return -1;
         }
+        void HoverTarget(int index,Drag handle) {
+            if(hotBlock==index && hotHandle==handle)return;
+            hotBlock=index;hotHandle=handle;Invalidate();
+        }
+        protected override void OnMouseLeave(EventArgs e) {
+            base.OnMouseLeave(e);
+            HoverTarget(-1,Drag.None);
+        }
 
         protected override void OnMouseDown(MouseEventArgs e) {
             base.OnMouseDown(e);
@@ -144,6 +156,7 @@ namespace DefuSnap
                 drag=Drag.Crop; Capture=true;return;
             }
             if(layout.Cropped)return;
+            HoverTarget(-1,Drag.None);
             Drag kind=HandleAt(e.Location);
             if(kind==Drag.None){
                 int index=Hit(e.Location);
@@ -167,8 +180,10 @@ namespace DefuSnap
             if(layout.Cropped){Cursor=Cursors.Default;return;}
             if(drag==Drag.None) {
                 var kind=HandleAt(e.Location);
+                int target=kind==Drag.None?Hit(e.Location):-1;
+                HoverTarget(target==sheet.Selected?-1:target,kind);
                 Cursor=kind==Drag.Rotate?Cursors.Hand:kind==Drag.Scale?Cursors.SizeNWSE:
-                    Hit(e.Location)<0?Cursors.Default:sheet.Free?Cursors.SizeAll:Cursors.Hand;
+                    target<0?Cursors.Default:sheet.Free?Cursors.SizeAll:Cursors.Hand;
                 return;
             }
             if(e.Button!=MouseButtons.Left)return;
@@ -240,7 +255,7 @@ namespace DefuSnap
             var paper=VisibleArea;
             PointF top=Display(paper.Location);
             float w=zoom*paper.Width,h=zoom*paper.Height;
-            using(var shadow=new SolidBrush(Color.FromArgb(20,53,80,99)))
+            using(var shadow=new SolidBrush(Color.FromArgb(26,SnapUi.Ink)))
                 g.FillRectangle(shadow,top.X+u.P(2),top.Y+u.P(3),w,h);
             g.FillRectangle(Brushes.White,top.X,top.Y,w,h);
             var frame=new RectangleF(top.X,top.Y,w,h);
@@ -259,6 +274,9 @@ namespace DefuSnap
             g.SmoothingMode=SmoothingMode.AntiAlias;
             if(Cropping){DrawCrop(g,frame);return;}
             if(layout.Cropped){g.ResetClip();return;}
+            if(!Dragging && hotBlock>=0 && hotBlock<layout.Blocks.Count && hotBlock!=sheet.Selected)
+                using(var outlinePen=new Pen(Color.FromArgb(180,SnapUi.Accent),Math.Max(1,u.Scale*1.6f)) {DashStyle=DashStyle.Dash})
+                    g.DrawPolygon(outlinePen,Outline(layout.Blocks[hotBlock]));
             var chosen=layout.Blocks[sheet.Selected];
             var outline=Outline(chosen);
             using(var pen=new Pen(SnapUi.Accent,Math.Max(1.4f,u.Scale*1.7f))) {
@@ -269,13 +287,14 @@ namespace DefuSnap
                 if(!sheet.Free)return;
                 var handle=RotateHandle(chosen);
                 g.DrawLine(pen,Display(chosen.Map(0,-chosen.OuterHeight/2)),handle);
-                int r=Math.Max(3,u.P(4));
+                int r=Math.Max(3,u.P(hotHandle==Drag.Scale?5:4));
                 foreach(var p in outline) {
                     g.FillEllipse(Brushes.White,p.X-r,p.Y-r,r*2,r*2);
                     g.DrawEllipse(pen,p.X-r,p.Y-r,r*2,r*2);
                 }
                 r=u.P(10);
-                g.FillEllipse(Brushes.White,handle.X-r,handle.Y-r,r*2,r*2);
+                using(var fill=new SolidBrush(hotHandle==Drag.Rotate?SnapUi.Mint:Color.White))
+                    g.FillEllipse(fill,handle.X-r,handle.Y-r,r*2,r*2);
                 g.DrawEllipse(pen,handle.X-r,handle.Y-r,r*2,r*2);
                 float a=r*.49f;
                 g.DrawArc(pen,handle.X-a,handle.Y-a,2*a,2*a,15,285);
@@ -290,11 +309,14 @@ namespace DefuSnap
         readonly SnapUi u;
         readonly VScrollBar bar=new VScrollBar();
         readonly Action<int> select;
+        readonly SnapHover hover;
+        int hot=-1;
         CollageSheet sheet;
         int Row { get { return u.P(49); } }
         public CollageStrip(SnapUi ui,Action<int> choose) {
             u=ui; select=choose; DoubleBuffered=true; ResizeRedraw=true; BackColor=Color.White;
-            bar.Dock=DockStyle.Right; bar.Visible=false; bar.ValueChanged+=delegate{Invalidate();};
+            hover=new SnapHover(this,false);
+            bar.Dock=DockStyle.Right; bar.Visible=false; bar.ValueChanged+=delegate{SetHot(-1);Invalidate();};
             Controls.Add(bar); AccessibleName="图片顺序";
         }
         public void Bind(CollageSheet value) {
@@ -314,6 +336,23 @@ namespace DefuSnap
         protected override void OnMouseWheel(MouseEventArgs e) {
             if(!bar.Visible)return;
             bar.Value=Math.Max(0,Math.Min(bar.Maximum-bar.LargeChange+1,bar.Value-Math.Sign(e.Delta)));
+            HoverAt(e.Location);
+        }
+        void SetHot(int index) {
+            if(index==hot)return;
+            hot=index;
+            Cursor=hot<0?Cursors.Default:Cursors.Hand;
+            hover.Reset();hover.Set(hot>=0);Invalidate();
+        }
+        void HoverAt(Point at) {
+            int index=bar.Value+at.Y/Row;
+            SetHot(sheet!=null && ClientRectangle.Contains(at) && index<sheet.Pieces.Count?index:-1);
+        }
+        protected override void OnMouseMove(MouseEventArgs e) {
+            base.OnMouseMove(e);HoverAt(e.Location);
+        }
+        protected override void OnMouseLeave(EventArgs e) {
+            base.OnMouseLeave(e);SetHot(-1);
         }
         protected override void OnMouseDown(MouseEventArgs e) {
             base.OnMouseDown(e);
@@ -333,7 +372,10 @@ namespace DefuSnap
                 var source=sheet.Pieces[i].Image;
                 bool active=i==sheet.Selected;
                 var row=new Rectangle(0,y,width,Row-u.P(3));
-                u.Box(g,row,6,active?SnapUi.Mint:SnapUi.Background,active?SnapUi.Accent:SnapUi.Line);
+                Color fill=active?SnapUi.Mint:SnapUi.Background;
+                if(hot==i)fill=SnapUi.Mix(fill,active?Color.FromArgb(206,229,255):SnapUi.Hover,hover.Value);
+                u.Box(g,row,8,fill,active?SnapUi.Accent:hot==i?SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hover.Value):SnapUi.Line);
+                if(active)u.Box(g,new Rectangle(0,y+u.P(11),u.P(4),u.P(24)),2,SnapUi.Primary,Color.Empty);
                 u.Text(g,(i+1).ToString("00"),u.Small,active?SnapUi.Dark:SnapUi.Muted,
                        new Rectangle(0,y,u.P(31),row.Height),ContentAlignment.MiddleCenter);
                 float ratio=Math.Min(u.P(45)/(float)source.Width,u.P(32)/(float)source.Height);

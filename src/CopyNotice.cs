@@ -9,7 +9,7 @@ namespace DefuSnap {
         CopyNotice(Rectangle work){
             AutoScaleMode=AutoScaleMode.None;ShowInTaskbar=false;
             StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;
-            DoubleBuffered=true;BackColor=Color.FromArgb(26,45,56);
+            DoubleBuffered=true;BackColor=SnapUi.Ink;
             int w=u.P(236),h=u.P(49);
             Bounds=new Rectangle(work.Left+(work.Width-w)/2,work.Top+Math.Min(work.Height/4,u.P(66)),w,h);
             lifetime.Tick+=delegate{Close();};
@@ -26,7 +26,7 @@ namespace DefuSnap {
             base.OnPaint(e);
             var g=e.Graphics;
             g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using(var p=new Pen(Color.FromArgb(110,246,204),u.P(2))){
+            using(var p=new Pen(Color.FromArgb(119,188,255),u.P(2))){
                 g.DrawLines(p,new[]{new Point(u.P(30),u.P(24)),new Point(u.P(36),u.P(30)),new Point(u.P(46),u.P(18))});
             }
             u.Text(g,"识别文字已复制",u.Strong,Color.White,u.R(53,0,158,49),ContentAlignment.MiddleCenter);
