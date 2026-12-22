@@ -209,7 +209,8 @@ namespace DefuSnap
         readonly CheckBox inherit,activate,automatic;
         readonly Label sample,caption;
         readonly SnapButton remove;
-        readonly HistoryStore store;
+        HistoryStore store;
+        internal void SetStore(HistoryStore value){store=value;Preview();}
         readonly string[] custom;
         readonly Panel tokens;
         bool loading;
@@ -257,11 +258,11 @@ namespace DefuSnap
             sample=LabelAt("",u.Strong,22,310,505,33);
             sample.BackColor=SnapUi.Hover;sample.Padding=new Padding(u.P(9),0,0,0);
             LabelAt("可混排文字和字段。序号从 001 开始，数字从 1 开始，每组单独计数。",u.Small,22,345,508,24);
-            LabelAt("仅影响新截图。导出时沿用图片名称，同名文件自动加编号。",u.Small,22,371,508,25);
+            LabelAt("点「保存」后生效。设置期间的新截图仍保存到上一次选定的组。",u.Small,22,371,508,25);
             automatic=Check("达到上限时自动清理最早的截图，不再弹窗",22,401,504);
             automatic.Checked=store.AutoTrim;
             remove=u.Button(this,"删除空组","","danger",u.R(14,451,112,40),Forget);
-            CancelButton=u.Button(this,"取消","","normal",u.R(285,451,99,40),delegate{DialogResult=DialogResult.Cancel;});
+            CancelButton=u.Button(this,"取消","","normal",u.R(285,451,99,40),delegate{DialogResult=DialogResult.Cancel;if(!Modal)Close();});
             AcceptButton=u.Button(this,"保存","check","primary",u.R(394,451,133,40),delegate{Save(false);});
             groups.SelectedIndexChanged+=delegate{UpdateGroup();};
             inherit.CheckedChanged+=delegate{Preview();};
@@ -327,8 +328,11 @@ namespace DefuSnap
         void Preview()
         {
             if(loading)return;
-            pattern.Enabled=tokens.Enabled=Daily||!inherit.Checked;
-            if(!pattern.Enabled)pattern.Text=store.RuleFor("");
+            // A capture disables the whole window. An inherited Enabled=false
+            // must not discard a partially typed rule when the list refreshes.
+            bool own=Daily||!inherit.Checked;
+            pattern.Enabled=tokens.Enabled=own;
+            if(!own)pattern.Text=store.RuleFor("");
             try{
                 string key=Daily?HistoryStore.Day(DateTime.Now):NameKey;
                 if(key=="")key="新组";
@@ -347,9 +351,10 @@ namespace DefuSnap
             try{
                 if(NewGroup&&Array.Exists(custom,s=>String.Equals(s,NameKey,StringComparison.OrdinalIgnoreCase)))throw new ArgumentException("这个组名已被使用。");
                 if(NewGroup&&!HistoryStore.CustomName(NameKey))throw new ArgumentException("请输入有效组名。不可留空，也不能与日期组名称相同。");
-                if(pattern.Enabled&&pattern.Text.Length==0&&!forget)throw new ArgumentException("请输入文件命名规则。");
+                if((Daily||!inherit.Checked)&&pattern.Text.Length==0&&!forget)throw new ArgumentException("请输入文件命名规则。");
                 store.Configure(NameKey,Rule,activate.Checked,forget,automatic.Checked);
                 DialogResult=DialogResult.OK;
+                if(!Modal)Close();
             }catch(Exception ex){MessageBox.Show(this,ex.Message,"历史组设置未保存",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         }
         protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing)u.Dispose();}

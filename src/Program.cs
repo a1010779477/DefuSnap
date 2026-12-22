@@ -9,18 +9,18 @@ using System.Threading;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("一得截图工具")]
-[assembly:AssemblyInformationalVersion("2.0.0")]
-[assembly:AssemblyDescription("一得截图工具 2.0.0 正式版")]
+[assembly:AssemblyInformationalVersion("2.1.0")]
+[assembly:AssemblyDescription("一得截图工具 2.1.0 正式版")]
 [assembly:AssemblyProduct("一得截图工具")]
-[assembly:AssemblyVersion("2.0.0.0")]
-[assembly:AssemblyFileVersion("2.0.0.0")]
+[assembly:AssemblyVersion("2.1.0.0")]
+[assembly:AssemblyFileVersion("2.1.0.0")]
 
 namespace DefuSnap
 {
     internal static class Program
     {
         internal static string DataFolder {
-            get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DefuSnap");}
+            get{return StoragePaths.Current.DataFolder;}
         }
         [STAThread] static void Main(string[] args)
         {
@@ -29,8 +29,8 @@ namespace DefuSnap
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             bool primary;
-            using(var gate=new Mutex(true,@"Local\DefuSnap.Main.12CADBB3",out primary))
-            using(var show=new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\DefuSnap.Show.12CADBB3"))
+            using(var gate=new Mutex(true,StoragePaths.Current.MutexName,out primary))
+            using(var show=new EventWaitHandle(false, EventResetMode.AutoReset, StoragePaths.Current.ShowName))
             {
                 if(!primary) {if(!quiet)show.Set();return;}
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
@@ -53,6 +53,8 @@ namespace DefuSnap
         }
 
         [DllImport("user32.dll")] internal static extern IntPtr GetDC(IntPtr window);
+        [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+        internal static bool EscapeDown {get{return GetAsyncKeyState((int)Keys.Escape)<0;}}
         [DllImport("user32.dll")] internal static extern int ReleaseDC(IntPtr window,IntPtr dc);
         [DllImport("gdi32.dll")] static extern bool BitBlt(IntPtr dest,int x,int y,int w,int h,IntPtr source,int sx,int sy,uint op);
         static bool CopyWithLayers(Graphics canvas,Rectangle area){
@@ -66,9 +68,9 @@ namespace DefuSnap
                 finally{canvas.ReleaseHdc(target);}
             }finally{ReleaseDC(IntPtr.Zero,screen);}
         }
-        internal static Bitmap Grab(Rectangle area)
+        internal static Bitmap Grab(Rectangle area,Bitmap reusable=null)
         {
-            var image = new Bitmap(area.Width,area.Height,PixelFormat.Format32bppRgb);
+            var image = reusable??new Bitmap(area.Width,area.Height,PixelFormat.Format32bppRgb);
             try {
                 using(var g=Graphics.FromImage(image))
                     if(!CopyWithLayers(g,area))g.CopyFromScreen(area.Location,Point.Empty,area.Size,CopyPixelOperation.SourceCopy);
@@ -106,43 +108,45 @@ namespace DefuSnap
             try{
                 WithImageData(image,file,d=>Clipboard.SetDataObject(d,true,8,60));
                 return true;
-            }catch(Exception ex){AppLog.Fault("复制图片",ex);Error("写入剪贴板失败，请稍后从历史记录重试。\n"+ex.Message);return false;}
+            }catch(Exception ex){AppLog.Fault("复制图片",ex);Error("写入剪贴板失败，请稍后重试。\n"+ex.Message);return false;}
         }
     }
 
     internal sealed partial class SnapContext: ApplicationContext
     {
         const string StartupPath=@"Software\Microsoft\Windows\CurrentVersion\Run";
-        const string RunName="DefuSnap";
+        static string RunName {get{return StoragePaths.Current.RunName;}}
         readonly KeyWindow keys=new KeyWindow();
         readonly NotifyIcon tray=new NotifyIcon();
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         readonly Icon mark=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         readonly Timer activate=new Timer();
         readonly Timer delay=new Timer();
+        long captureAt;
         readonly Timer settle=new Timer{Interval=7000};
         readonly string optionsFile;
         HistoryStore store;
         readonly QuickBall ball;
-        bool autoText,ballEnabled;
+        bool autoText,ballEnabled,autoDetect=true;
         ScrollPopup screenPopup;
         readonly PinShelf pins=new PinShelf();
         bool pinsEnabled=true;
         int pinStyle,pinOffset,pinPercent=100;
         Keys hotkey=Keys.Control|Keys.Alt|Keys.F8;
         int limit=10,ballFade;
-        bool pinTop=true,quickRack;
+        bool pinTop=true,pinToRack;
         DesktopPinOptions desktopPins=new DesktopPinOptions();
         string pendingCapture;
         string committedExtra="1|0|0|0|0|";
         void LoadExtra(string raw,Keys capture,bool enablePins){
             var extras=raw.Split('|');int alpha,mode;
-            if((extras.Length<6 || extras.Length>10) || !int.TryParse(extras[2],out alpha) || !int.TryParse(extras[3],out mode))return;
+            if((extras.Length<6 || extras.Length>13) || !int.TryParse(extras[2],out alpha) || !int.TryParse(extras[3],out mode))return;
             desktopPins=DesktopPinOptions.Parse(extras);
+            pins.ShowShadow=desktopPins.Shadow;
             pins.PinTransparency=desktopPins.Transparency;
             pins.StackPins=extras.Length>6 && extras[6]=="1";
             if(!pins.StackPins)pins.Landing=PinPosition.Default;
-            pinTop=extras[0]!="0";quickRack=extras[1]=="1";ballFade=Math.Max(0,Math.Min(100,alpha));
+            pinTop=extras[0]!="0";pinToRack=extras[1]=="1";ballFade=Math.Max(0,Math.Min(100,alpha));
             HdrCapture.Mode=Math.Max(0,Math.Min(2,mode));
             Shortcuts.Load(extras[5],extras[4]=="1",capture,enablePins && desktopPins.Enabled?desktopPins.Key:Keys.None);
             committedExtra=raw;
@@ -174,7 +178,7 @@ namespace DefuSnap
             string path=Program.DataFolder;
             Directory.CreateDirectory(path);
             optionsFile=Path.Combine(path,"options.ini");
-            ReleasePreferences.ImportNewSettings(path,optionsFile);
+            if(!StoragePaths.Current.Portable)ReleasePreferences.ImportNewSettings(path,optionsFile);
             store=new HistoryStore(HistoryStore.InitialFolder(path));
             if(File.Exists(optionsFile)){
                 try{
@@ -193,9 +197,14 @@ namespace DefuSnap
                         if(data.Length>8)pins.RackEnabled=data[8]=="1";
                         if(data.Length>9)autoText=data[9]=="1";
                         if(data.Length>10)ballEnabled=data[10]=="1";
-                        if(data.Length>11 && Path.IsPathRooted(data[11]))store=new HistoryStore(data[11]);
+                        if(data.Length>11){
+                            string folder=StoragePaths.Current.ResolveHistory(data[11]);
+                            if(folder!=null)store=new HistoryStore(folder);
+                        }
                         if(data.Length>12)LoadExtra(data[12],hotkey,pinsEnabled);
                         if(pins.StackPins && data.Length>13)pins.Landing=PinPosition.Decode(data[13]);
+                        if(data.Length>14)access=AccessKeys.Parse(data[14]);
+                        autoDetect=ReadAutoDetect(data);
                     }
                     int q;
                     if(data.Length>=3 && int.TryParse(data[2],out q) && q>=0 && q<=2)Exporter.Quality=q;
@@ -205,7 +214,7 @@ namespace DefuSnap
             EditorForm.LoadToolbar();
             quick=new QuickPreferences(path);
             ball=new QuickBall(BallCommand,SaveButtons,quick.Slots){Transparency=ballFade};
-            pins.SetDefaults(pinTop,quickRack);
+            pins.SetDefaults(pinTop,pinToRack);
             pins.Style=pinStyle;pins.SetLayout(pinOffset,pinPercent);
             pins.HideHintsRequested+=HideHints;
             pins.PlacementRequested+=SavePlacement;
@@ -220,6 +229,8 @@ namespace DefuSnap
                 if(settings!=null && settings.RecordingHotkey){settings.RecordCurrentHotkey(actual);return;}
                 if(actual==keys.Bindings.Pin){PinClipboard();return;}
                 if(committingSettings)return;
+                if(actual==keys.Bindings.History){if(!Busy)History();return;}
+                if(actual==keys.Bindings.Rack){RevealRack();return;}
                 if(rolling!=null){rolling.Finish();return;}
                 if(quick.DelayHotkey)StartCountdown();
                 else HotkeyCapture();
@@ -255,8 +266,12 @@ namespace DefuSnap
             tray.MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left){AppLog.Write("左键托盘截图");Capture();}};
             tray.BalloonTipClicked+=delegate{ShowSettings();};
             UpdateLabel();tray.Visible=true;SyncShelf();
-            delay.Interval=90;
-            delay.Tick+=delegate{delay.Stop();CaptureFrame();};
+            delay.Interval=15;
+            delay.Tick+=delegate{
+                if(Program.EscapeDown){delay.Stop();pendingCapture=null;SyncShelf();return;}
+                if(System.Diagnostics.Stopwatch.GetTimestamp()<captureAt)return;
+                delay.Stop();CaptureFrame();
+            };
             settle.Tick+=delegate{
                 settle.Stop();
                 if(exiting || Busy || showingDialog)return;
@@ -278,10 +293,12 @@ namespace DefuSnap
             Keys failed;
             var bindings=keys.Bindings;
             shortcutWarning=bindings.Change(hotkey,bindings.Pin,out failed)?null:Conflict(hotkey,false);
-            if(!pinsEnabled || !desktopPins.Enabled)return;
-            string error=Shortcuts.ClipboardConflict(Shortcuts.Snapshot(),hotkey,desktopPins.Key);
-            if(error==null && !bindings.Change(bindings.Capture,desktopPins.Key,out failed))error=Conflict(failed,true);
-            if(shortcutWarning==null)shortcutWarning=error;
+            if(pinsEnabled && desktopPins.Enabled){
+                string error=Shortcuts.ClipboardConflict(Shortcuts.Snapshot(),hotkey,desktopPins.Key);
+                if(error==null && !bindings.Change(bindings.Capture,desktopPins.Key,out failed))error=Conflict(failed,true);
+                if(shortcutWarning==null)shortcutWarning=error;
+            }
+            RegisterAccess();
         }
         bool readingClipboard;
         void PinClipboard(){
@@ -299,10 +316,10 @@ namespace DefuSnap
                 // Add takes ownership. Avoid the capture publishing path, which
                 // writes history and replaces the clipboard with a bitmap.
                 pins.Add(image,plainText:original);
-                if(pins.PinTransparency==100)PinNotice("已钉到桌面。贴图透明度为 100%，可在「钉图与悬浮球」中恢复可见。");
+                if(!pins.ToRack && pins.PinTransparency==100)PinNotice("已钉到桌面。贴图透明度为 100%，可在「钉图与悬浮球」中恢复可见。");
             }catch(InvalidDataException e){PinNotice(e.Message);}
             catch(ExternalException){PinNotice("剪贴板正忙，请稍后再试。");}
-            catch(Exception){PinNotice("未能钉到桌面，请重新复制文字或图片后再试。");}
+            catch(Exception){PinNotice("未能钉图，请重新复制文字或图片后再试。");}
             finally{readingClipboard=false;ScheduleCleanup();}
         }
         void PinNotice(string message){
@@ -313,7 +330,7 @@ namespace DefuSnap
             wordMenu.Configure(registered && (keys.Bindings.Capture & Keys.Alt)!=0 && !quick.DelayHotkey);
             clipboardPin.ShortcutKeyDisplayString=keys.Bindings.Pin==Keys.None?"":SettingsForm.FormatHotkey(keys.Bindings.Pin);
             string text=registered?SettingsForm.FormatHotkey(hotkey):"快捷键冲突";
-            tray.Text="一得截图工具 2.0.0 正式版  ·  "+text;
+            tray.Text=AppLog.Product+"  ·  "+text;
             bool timed=quick.DelayHotkey && registered;
             snap.ShortcutKeyDisplayString=registered && !timed?text:"";
             LightMenu.FitShortcuts(menu);
@@ -333,9 +350,12 @@ namespace DefuSnap
                 Program.Error("钉图已移动，但未能保存重叠位置。请右键钉图重新设置。");
             }
         }
-        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null){
+        // Older settings end at the access keys. Only an explicit 0 disables detection.
+        internal static bool ReadAutoDetect(string[] data){return data.Length<=15 || data[15]!="0";}
+        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null){
             return new string[]{((int)key).ToString(),count.ToString(),quality.ToString(),enabled?"1":"0",
-                style.ToString(),offset.ToString(),percent.ToString(),hints?"1":"0",rack?"1":"0",copy?"1":"0",floating?"1":"0",folder,extra,(location??pins.Landing).Encode()};
+                style.ToString(),offset.ToString(),percent.ToString(),hints?"1":"0",rack?"1":"0",copy?"1":"0",floating?"1":"0",
+                StoragePaths.Current.EncodeHistory(folder),extra,(location??pins.Landing).Encode(),(shortcuts??access).Encode(),(detect??autoDetect)?"1":"0"};
         }
         void CommitSettings(string temp){
             if(File.Exists(optionsFile))File.Replace(temp,optionsFile,null);
@@ -377,9 +397,11 @@ namespace DefuSnap
             bool changedStartup=false, previous=false;
             string temp=optionsFile+".tmp";
             Keys failed,pinKey=settings.ActiveClipboardKey;
+            var nextAccess=settings.Access;
+            bool nextDetect=settings.AutoDetect;
             try{
-                if(!keys.Bindings.Change(key,pinKey,out failed,delegate{
-                    File.WriteAllLines(temp,Options(key,count,quality,enabled,style,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.AutoText,settings.BallEnabled,nextStore.Folder,settings.Extra,settings.StackPins?pins.Landing:PinPosition.Default));
+                if(!keys.Bindings.Change(key,pinKey,nextAccess.ActiveHistory,nextAccess.ActiveRack,out failed,delegate{
+                    File.WriteAllLines(temp,Options(key,count,quality,enabled,style,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.AutoText,settings.BallEnabled,nextStore.Folder,settings.Extra,settings.StackPins?pins.Landing:PinPosition.Default,nextAccess,nextDetect));
                     previous=Startup;
                     if(previous!=startup){SetStartup(startup);changedStartup=true;}
                     if(move){
@@ -387,16 +409,17 @@ namespace DefuSnap
                         try{SyncShelf();HistoryTransfer.Run(settings,migration,delegate{CommitSettings(temp);});}
                         finally{showingDialog=false;SyncShelf();}
                     }else CommitSettings(temp);
-                }))return Conflict(failed,failed==pinKey);
+                }))return failed==key || failed==pinKey ? Conflict(failed,failed==pinKey) : AccessWarning(failed,failed==nextAccess.ActiveRack);
             }catch(Exception e){
                 try{if(changedStartup)SetStartup(previous);File.Delete(temp);}catch{}
                 if(move)AppLog.Fault("迁移历史截图",e);
                 UpdateLabel();return (move?"历史迁移失败，仍使用原目录。":"设置保存失败：")+e.Message;
             }
             if(move)foreach(var page in pins.Pages)page.RemapHistory(migration.Moved);
+            access=nextAccess;autoDetect=nextDetect;
             store=nextStore;store.MakeCurrent();ballEnabled=settings.BallEnabled;autoText=settings.AutoText;
             LoadExtra(settings.Extra,key,enabled);ball.Transparency=ballFade;
-            pins.RackEnabled=settings.Rack;pins.SetDefaults(pinTop,quickRack);SyncShelf();AppLog.Write("保存设置"+(move?" · 切换历史目录":""));
+            pins.RackEnabled=settings.Rack;pins.SetDefaults(pinTop,pinToRack);SyncShelf();AppLog.Write("保存设置"+(move?" · 切换历史目录":""));
             pinsEnabled=enabled;pinStyle=style;pins.ShowHints=settings.PinHints;
             pinOffset=settings.PinOffset;pinPercent=settings.PinPercent;
             pins.SetLayout(pinOffset,pinPercent);
@@ -405,6 +428,7 @@ namespace DefuSnap
             hotkey=key;limit=count;Exporter.Quality=quality;shortcutWarning=hint=null;UpdateLabel();
             try{store.Trim(limit);}catch(Exception ex){Program.Error("设置已保存，部分历史未能清理："+ex.Message);}
             if(move&&migration.Warning!=null)Program.Error("历史迁移已完成。"+migration.Warning);
+            RefreshHistory();
             return null;
         }
         void ShowSettings(){
@@ -413,7 +437,8 @@ namespace DefuSnap
             if(settings!=null){settings.WindowState=FormWindowState.Normal;settings.Show();settings.Activate();return;}
             if(shortcutWarning!=null){RegisterHotkeys();UpdateLabel();}
             settings=new SettingsForm(hotkey,Startup,limit,Exporter.Quality,shortcutWarning??hint,Apply,Capture,History,Help,pinsEnabled,pinStyle,pinOffset,pinPercent,pins.ShowHints);
-            settings.ConfigureMore(store.Folder,autoText,ballEnabled,pins.RackEnabled,pinTop,quickRack,ballFade,HdrCapture.Mode,pins.StackPins,desktopPins);
+            settings.ConfigureMore(store.Folder,autoText,ballEnabled,pins.RackEnabled,pinTop,pinToRack,ballFade,HdrCapture.Mode,pins.StackPins,desktopPins,autoDetect);
+            settings.ConfigureAccess(access);
             settings.PinTransparencyPreview+=delegate(int value){pins.PinTransparency=value;};
             settings.TransparencyPreview+=delegate(int value){ball.Transparency=value;};
             settings.ResetBallRequested+=ball.ResetPosition;
@@ -451,8 +476,9 @@ namespace DefuSnap
         void SyncShelf(){
             ScheduleCleanup();
             if(!Busy)captureSession=false;
+            if(historyWindow!=null)historyWindow.SuspendForCapture(Busy || showingDialog || exiting);
             if(ball!=null&&!ball.IsDisposed)ball.Visible=ballEnabled && !Busy && !showingDialog && !exiting;
-            pins.Suspended=exiting || (!captureSession && (Busy || showingDialog));
+            pins.Suspended=exiting || (captureSession ? desktopPins.HideDuringCapture : Busy || showingDialog);
             pins.Capturing=captureSession && !exiting;
         }
         void Pictures(string[] files)
@@ -474,21 +500,43 @@ namespace DefuSnap
                 else OpenPicture(output,null,true);
             }
         }
+        HistoryForm historyWindow;
+        void RefreshHistory(){
+            if(historyWindow!=null)historyWindow.RefreshStore(store,pinsEnabled);
+        }
         void History(){
             if(showingDialog || countdown!=null || delay.Enabled || rolling!=null)return;
+            if(editor==null && historyWindow!=null){
+                historyWindow.ShowFront();
+                return;
+            }
             Bitmap edit=null;string[] selected=null;
-            var dialog=new HistoryForm(store,Program.Copy){PinsEnabled=pinsEnabled};
+            var dialog=new HistoryForm(store,Program.Copy){PinsEnabled=pinsEnabled,Icon=mark};
+            dialog.Renamed+=delegate(string from,string to){
+                var names=new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){{from,to}};
+                foreach(var page in pins.Pages)page.RemapHistory(names);
+            };
             dialog.EditRequested+=delegate(Bitmap b){edit=b;};
             dialog.PinsRequested+=delegate(string[] files){selected=files;};
-            Modal(dialog);
-            if(selected!=null && pinsEnabled){
-                pins.AddFiles(selected);
-                // Keep any active edit intact. The shelf opens once that edit ends.
+            Action finish=delegate{
+                if(exiting){if(edit!=null)edit.Dispose();return;}
+                if(selected!=null && pinsEnabled)pins.AddFiles(selected);
+                if(edit!=null){
+                    if(dialog.SavedDirectly)Publish(edit,null,false,true);
+                    else OpenPicture(edit,null,dialog.IsCollage,dialog.EditPath);
+                }
+            };
+            if(editor!=null){
+                Modal(dialog);
+                RefreshHistory();
+                finish();
+                return;
             }
-            if(edit!=null){
-                if(dialog.SavedDirectly)Publish(edit,null,false,true);
-                else OpenPicture(edit,null,dialog.IsCollage,dialog.EditPath);
-            }
+            // Only the picker opened inside a running editor needs a modal owner.
+            historyWindow=dialog;
+            dialog.FormClosed+=delegate{historyWindow=null;finish();ScheduleCleanup();};
+            try{dialog.ShowFront();}
+            catch{historyWindow=null;dialog.Dispose();throw;}
         }
         void OpenPicture(Bitmap bitmap,int? pin,bool collage=false,string path=null){
             if(exiting){bitmap.Dispose();return;}
@@ -516,6 +564,8 @@ namespace DefuSnap
             var parent=editor;
             using(var child=prepared??new EditorForm(bitmap,bounds,true)){
                 child.Icon=mark;
+                child.MakeImageWindow();
+                child.TopMost=parent.TopMost;
                 Attach(child,pin,collage?"拼图编辑":"图片编辑",collage);
                 editor=child;
                 try{child.ShowDialog(parent);}
@@ -529,6 +579,7 @@ namespace DefuSnap
             // without closing them, and only block overlapping capture sessions.
             if(Busy||exiting)return;
             captureSession=true;
+            captureAt=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency*90/1000;
             menu.Close();delay.Start();SyncShelf();
             if(instant){delay.Stop();CaptureFrame();}
         }
@@ -537,10 +588,14 @@ namespace DefuSnap
             try{
                 var area=SystemInformation.VirtualScreen;
                 var timing=System.Diagnostics.Stopwatch.StartNew();
+                // Instant hotkeys can capture the previous composed desktop
+                // before Windows has removed the newly hidden layered pins.
+                if(desktopPins.HideDuringCapture && pins.Pages.Count>0)try{ScrollBridge.DwmFlush();}catch{}
                 var frame=Program.Grab(area);
                 // Window enumeration can be slower than the compositor's next
                 // frame. Freeze the pixels first, then collect hit targets.
                 try{screenPopup=ScrollPopup.Snapshot();}catch{frame.Dispose();throw;}
+                if(Program.EscapeDown){frame.Dispose();SyncShelf();return;}
                 // Freeze first, so disk I/O does not interfere with a transient popup.
                 AppLog.Stage("截图","桌面采集完成",timing.ElapsedMilliseconds,area.Width,area.Height);
                 AppLog.Write(screenPopup.HasPopup?"截取下拉菜单画面":"截取桌面");
@@ -550,13 +605,13 @@ namespace DefuSnap
         void Edit(Bitmap image,Rectangle bounds,bool isLong,int? pin=null,string label=null,bool collage=false,EditorForm prepared=null,string action=null)
         {
             if(exiting){if(prepared!=null)prepared.Dispose();else image.Dispose();return;}
-            try{editor=prepared??new EditorForm(image,bounds,isLong);if(!isLong)editor.PrepareCapture(screenPopup);}
+            try{editor=prepared??new EditorForm(image,bounds,isLong);if(!isLong)editor.PrepareCapture(screenPopup,action,autoDetect);}
             catch{if(editor!=null)editor.Dispose();else if(image!=null)image.Dispose();editor=null;throw;}
             editor.Icon=mark;
             Rectangle requested=Rectangle.Empty;int direction=0;
             SyncShelf();
             Attach(editor,pin,label,collage);
-            if(pin.HasValue)editor.MakePinWindow();
+            if(isLong)editor.MakeImageWindow();
             if(action=="ocr"||action=="pin")editor.DirectAction=action;
             else if(!string.IsNullOrEmpty(action))editor.SetInitialShape(action);
             editor.LongRequested+=delegate(Rectangle selected,int axis){requested=selected;direction=axis;};
@@ -582,7 +637,9 @@ namespace DefuSnap
         {
             using(result){
                 bool copied=false;string file=null;string step="成图编码";
-                AppLog.Write(pinNow?"钉图并保存":"确认并复制");
+                bool updatePin=pinsEnabled && (pin.HasValue || pinNow);
+                bool saveHistory=!updatePin || desktopPins.AddToHistory;
+                AppLog.Write(updatePin?(saveHistory?"钉图并保存":"钉图并复制，跳过历史"):"确认并复制");
                 try {
                     AppLog.Runtime("成图尺寸 "+result.Width+"×"+result.Height+" · 质量 "+(lossless?0:Exporter.Quality));
                     var timing=System.Diagnostics.Stopwatch.StartNew();
@@ -593,9 +650,11 @@ namespace DefuSnap
                     else using(var stream=new MemoryStream(encoded,false))
                         using(var decoded=new Bitmap(stream))copied=Program.Copy(decoded,encoded);
                     AppLog.Stage("确认截图",copied?"剪贴板写入完成":"剪贴板写入失败",timing.ElapsedMilliseconds,result.Width,result.Height);
-                    step="历史存储";AppLog.Checkpoint("开始保存历史成图");timing.Restart();
-                    file=store.AddInteractive(encoded,limit,form,ChangeLimit);
-                    AppLog.Stage("确认截图",file==null?"用户跳过历史保存":"历史成图保存完成",timing.ElapsedMilliseconds,result.Width,result.Height);
+                    if(saveHistory){
+                        step="历史存储";AppLog.Checkpoint("开始保存历史成图");timing.Restart();
+                        file=store.AddInteractive(encoded,limit,form,ChangeLimit);
+                        AppLog.Stage("确认截图",file==null?"用户跳过历史保存":"历史成图保存完成",timing.ElapsedMilliseconds,result.Width,result.Height);
+                    }
                     if(form!=null && file!=null)try{
                         AppLog.Checkpoint("检查并保存可编辑标注");timing.Restart();
                         form.SaveProject(file,encoded);
@@ -604,15 +663,16 @@ namespace DefuSnap
                     catch(Exception layerError){AppLog.Fault("保存图层",layerError);Program.Error("成图已保存，但未能保存可编辑标注。");}
                 }catch(Exception ex){
                     AppLog.Fault(step,ex);if(!copied)copied=Program.Copy(result);
-                    Program.Error((copied?"已复制，但历史未保存。":"历史未保存。")+"\n"+ex.Message);
+                    Program.Error((saveHistory?(copied?"已复制，但历史未保存。":"历史未保存。"):"处理钉图时出错。")+"\n"+ex.Message);
                 }
-                if(pinsEnabled && (pin.HasValue || pinNow)){
+                if(updatePin){
                     try {
                         AppLog.Checkpoint("更新钉图");
                         if(pin.HasValue)pins.Replace(pin.Value,(Bitmap)result.Clone(),file,lossless || Exporter.Quality==0);
-                        else pins.Add((Bitmap)result.Clone(),form==null?null:form.DesktopOrigin,file,lossless || Exporter.Quality==0,form!=null && form.DirectAction=="pin");
+                        else pins.Add((Bitmap)result.Clone(),form==null?null:form.DesktopOrigin,file,lossless || Exporter.Quality==0);
                     }catch(Exception ex){AppLog.Fault("钉图更新",ex);Program.Error("钉图未能更新。\n"+ex.Message);}
                 }
+                RefreshHistory();
                 AppLog.Checkpoint("本次截图处理结束");
             }
         }
@@ -633,6 +693,7 @@ namespace DefuSnap
             if(settings!=null)settings.Close();
             if(settings!=null)return;
             exiting=true;delay.Stop();
+            if(historyWindow!=null)historyWindow.Close();
             if(countdown!=null)countdown.End(false);
             if(rolling!=null)rolling.Close();
             if(editor!=null)editor.Close();

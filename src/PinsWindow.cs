@@ -134,7 +134,7 @@ namespace DefuSnap
                 // Capture the rendered pin once, never the desktop. A slider
                 // gesture then changes just the constant blend alpha.
                 PrepareView();
-                using(var b=Render(view,image.Size,pad,S,editingStamp,page.Size))
+                using(var b=Render(view,image.Size,pad,Shelf.ShowShadow,editingStamp,page.Size))
                     opacitySurface=new LayerSurface(b);
             }
             dropView.Stop();dropView.Interval=750;dropView.Start();
@@ -153,7 +153,7 @@ namespace DefuSnap
             if (!Shelf.Active || IsDisposed || Shelf.Capturing) return;
             ReleaseOpacitySurface();
             PrepareView();
-            using(var b=Render(view,image.Size,pad,S,editingStamp,page.Size)){
+            using(var b=Render(view,image.Size,pad,Shelf.ShowShadow,editingStamp,page.Size)){
                 Display(b,new Point(image.X-pad,image.Y-pad),Shelf.PinAlpha);
                 dirty=false;
             }
@@ -162,15 +162,17 @@ namespace DefuSnap
             if((long)view.Width*view.Height>=128*1024)dropView.Start();
             if(tools!=null && tools.Visible)tools.Open();
         }
-        internal static Bitmap Render(Bitmap pixels,Size size,int pad,float scale,PinStamp active=null,Size source=default(Size))
+        internal static Bitmap Render(Bitmap pixels,Size size,int pad,bool shadow,PinStamp active=null,Size source=default(Size))
         {
             var result=new Bitmap(size.Width+2*pad,size.Height+2*pad,PixelFormat.Format32bppPArgb);
             try{
                 using(var g=Graphics.FromImage(result)){
                     var frame=new Rectangle(pad,pad,size.Width,size.Height);
-                    for(int i=pad-1;i>=1;--i)
-                    using(var p=new Pen(Color.FromArgb(i==1?120:Math.Max(6,60-60*i/pad),17,36,57)))
-                        g.DrawRectangle(p,pad-i,pad-i,size.Width+i*2-1,size.Height+i*2-1);
+                    if(shadow){
+                        for(int i=pad-1;i>=1;--i)
+                        using(var p=new Pen(Color.FromArgb(i==1?120:Math.Max(6,60-60*i/pad),17,36,57)))
+                            g.DrawRectangle(p,pad-i,pad-i,size.Width+i*2-1,size.Height+i*2-1);
+                    }
                     // Transparent pixels must also respond to drag/resize.
                     using(var hit=new SolidBrush(Color.FromArgb(1,255,255,255)))g.FillRectangle(hit,frame);
                     if(size==pixels.Size)g.DrawImageUnscaled(pixels,pad,pad);
@@ -183,18 +185,6 @@ namespace DefuSnap
                         }
                     }
                     if(active!=null)active.DrawPreview(g,frame,source);
-                    // Four corner grips sit entirely outside the captured pixels.
-                    if(Math.Min(size.Width,size.Height)>=12*scale){
-                        int len=(int)(8*scale);
-                        using(var pen=new Pen(SnapUi.Accent,Math.Max(2,2*scale))){
-                            foreach(int x in new int[]{-1,1})
-                            foreach(int y in new int[]{-1,1}){
-                                int left=x<0 ? pad-1-(int)scale : frame.Right+(int)scale;
-                                int top=y<0 ? pad-1-(int)scale : frame.Bottom+(int)scale;
-                                g.DrawLines(pen,new Point[]{new Point(left-x*len,top),new Point(left,top),new Point(left,top-y*len)});
-                            }
-                        }
-                    }
                 }
                 return result;
             }catch{result.Dispose();throw;}
@@ -252,9 +242,12 @@ namespace DefuSnap
                 return;
             }
             BringToFront();
-            if(InlineDown(e))return;
             anchor=PointToScreen(e.Location); origin=image;
             Hit(anchor,out gx,out gy);
+            // With no painted shadow, a text line can fill a corner. Leave
+            // that corner available for resizing unless explicitly selecting.
+            if(gx!=0 && gy!=0 && mode==PinMode.Move && (ModifierKeys&Keys.Shift)==0)EndInline();
+            else if(InlineDown(e))return;
             exporting=(ModifierKeys&Keys.Control)!=0;
             pressed=true; moving=false; Capture=true;
         }
@@ -272,7 +265,7 @@ namespace DefuSnap
             if (!pressed){
                 int x,y; Hit(current,out x,out y);
                 bool text=(ModifierKeys&Keys.Control)==0 && ((ModifierKeys&Keys.Shift)!=0 ||
-                    (image.Contains(current) && TextAtPoint(e.Location)!=null));
+                    ((x==0 || y==0) && image.Contains(current) && TextAtPoint(e.Location)!=null));
                 Cursor=text ? Cursors.IBeam : x==0&&y==0 ? Cursors.SizeAll :
                     y==0 ? Cursors.SizeWE : x==0 ? Cursors.SizeNS :
                     x==y ? Cursors.SizeNWSE : Cursors.SizeNESW;
@@ -386,7 +379,7 @@ namespace DefuSnap
                     case "copy":return "复制";
                     case "save":return "另存";
                     case "top":return pin.page.OnTop?"已置顶":"置顶";
-                    case "rack":return "挂入晾衣架";
+                    case "rack":return "挂上晾衣架";
                     case "undo":return "撤销";
                     case "ocr":return pin.copying==null?"复制文字":"识别中…";
                     case "marker":return "荧光笔";

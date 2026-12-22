@@ -90,7 +90,7 @@ namespace DefuSnap
                 for(int i=0;i<labels.Length;i++)secondary.Add(Tool("uiErase"+i,65,labels[i],help[i],eraseType==i));
                 if(eraseType<2){secondary.Add(Divider());secondary.Add(Tool("uiSlider",213,"","拖动调整橡皮擦直径"));}
                 secondary.Add(Divider());
-                secondary.Add(Tool("uiClearAll",92,"一键清除","清除所有可编辑标注、马赛克和贴画  Ctrl+Delete",false,decals.Count==0));
+                secondary.Add(Tool("uiClearAll",34,"清","清除所有可编辑标注、马赛克和贴画  Ctrl+Delete",false,decals.Count==0));
                 return;
             }
             if(mode==Mode.Number){
@@ -139,19 +139,22 @@ namespace DefuSnap
             for(int i=0;i<count;i++){
                 int index=i;
                 var row=new ToolStripMenuItem(number?numberStyles[i]:lensLevels[i]+"×"){Checked=(number?numberFormat:lensZoom)==index};
-                row.Click+=delegate{
-                    if(number)numberFormat=index;else lensZoom=index;
-                    if(MarkSelected){
-                        var d=decals[active];
-                        if(number)d.Style=index;else d.Value=index;
-                        if(!number && !SampleMark(ref d,active))return;
-                        ModifyMark(d);
-                    }
-                    LayoutTools();Invalidate();
-                };
+                row.Click+=delegate{PickOption(number,index);};
                 menu.Items.Add(row);
             }
             ShowToolPopup(menu,item.R,5);
+        }
+        void PickOption(bool number,int index)
+        {
+            if(MarkSelected){
+                var d=decals[active];
+                if(number)d.Style=index;else d.Value=index;
+                if(!number && !SampleMark(ref d,active))return;
+                ModifyMark(d);
+            }
+            if(number)numberFormat=index;else lensZoom=index;
+            SaveToolValue(number?"Style":"Zoom",index);
+            LayoutTools();Invalidate();
         }
         void ExtraOption(string key)
         {
@@ -163,9 +166,10 @@ namespace DefuSnap
             if(key=="uiStyle" || key=="uiZoom"){OptionPopup(key);return;}
             if(key=="uiEnd")CommitPolyline();
             if(key=="uiBack" && bends.Count>0)bends.RemoveAt(bends.Count-1);
-            if(key.StartsWith("uiErase"))eraseType=int.Parse(key.Substring(7));
+            if(key.StartsWith("uiErase")){eraseType=int.Parse(key.Substring(7));SaveToolValue("Type",eraseType);}
             if(key=="uiCircle" || key=="uiSquare"){
                 lensShape=key=="uiCircle"?1:0;
+                SaveToolValue("Shape",lensShape);
                 if(MarkSelected){var d=decals[active];d.Shape=lensShape;ModifyMark(d);}
             }
             LayoutTools();RefreshHover();Invalidate();

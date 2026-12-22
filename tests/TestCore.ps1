@@ -22,7 +22,8 @@ $platforms = if ($Platform -ne 'all') {
 
 $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
 $sources = (Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName
-$test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs','TestV140.cs','TestPinStack.cs','TestClipboardPin.cs','TestGlobalHotkeys.cs','TestLayout.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+$test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs','TestV140.cs','TestPinStack.cs','TestClipboardPin.cs','TestGlobalHotkeys.cs','TestLayout.cs',
+    'TestEditor210.cs','TestLong210.cs','TestAutoPan.cs','TestWordPan.cs','TestFastPan.cs','TestPins210.cs','TestHistory210.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
 if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
 
@@ -40,6 +41,9 @@ foreach ($arch in $platforms) {
     New-Item -Path $stage -ItemType Directory | Out-Null
     try {
         $env:TEMP = $env:TMP = $stage
+        # Keep default paths used by UI tests inside the disposable test directory.
+        [IO.File]::WriteAllText((Join-Path $stage 'DefuSnap.portable'),'')
+        [void][IO.Directory]::CreateDirectory((Join-Path $stage 'Data'))
         $xml = if ($arch -eq 'x86') {
             $manifest.Replace('processorArchitecture="amd64"','processorArchitecture="x86"')
         } else { $manifest }

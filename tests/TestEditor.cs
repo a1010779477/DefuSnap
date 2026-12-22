@@ -224,7 +224,7 @@ namespace DefuSnap
                 Toolbar=new ToolbarLayout();
                 using(var form=new EditorForm(new Bitmap(1024,768))){
                     form.Configure(true,"",false);
-                    RequireEditor(form.primary.Count==26 && form.primary[1].Key=="Box" && form.primary[25].Key=="customize","default toolbar",ref count);
+                    RequireEditor(form.primary.Count==27 && form.primary[1].Key=="Box" && form.primary[26].Key=="customize","default toolbar",ref count);
                     foreach(float scale in new[]{.65f,1,1.25f,1.5f,1.75f,2,2.5f}){
                         form.dpi=scale;form.monitor=new Rectangle(0,0,(int)(scale*1010),768);form.LayoutTools();
                         var bounds=form.monitor;var row=form.bar;
@@ -260,11 +260,36 @@ namespace DefuSnap
                 }
                 File.WriteAllLines(file,new[]{"-Line","Line","obsolete"});
                 var migrated=ToolbarLayout.Load(file);
-                RequireEditor(migrated.Count==23 && migrated.KeyAt(0)=="Line" && !migrated.IsVisible(0),"unknown and duplicate tools",ref count);
+                RequireEditor(migrated.Count==24 && migrated.KeyAt(0)=="Line" && !migrated.IsVisible(0),"unknown and duplicate tools",ref count);
             }finally{Toolbar=saved;if(File.Exists(file))File.Delete(file);}
         }
         static void TestClearAll(ref int count)
         {
+            using(var icons=new EditorForm(new Bitmap(1280,940))){
+                icons.Choose(Mode.Eraser);
+                foreach(float scale in new[]{1f,1.25f,1.5f,1.75f,2f,2.5f}){
+                    icons.dpi=scale;
+                    var bounds=icons.monitor=new Rectangle(0,0,icons.U(1280),icons.U(940));
+                    for(int i=0;i<4;i++){
+                        icons.eraseType=i;icons.LayoutTools();
+                        var main=icons.primary.Find(b=>b.Key=="clearAll");
+                        var sub=icons.secondary.Find(b=>b.Key=="uiClearAll");
+                        RequireEditor(main!=null && sub!=null && sub.Label=="清" && sub.Width==main.Width && bounds.Contains(sub.R),
+                            "eraser clear layout "+i+" at "+scale,ref count);
+                        int side=icons.U(32);
+                        using(var image=new Bitmap(side*2,side)){
+                            main.R=new Rectangle(0,0,side,side);sub.R=new Rectangle(side,0,side,side);
+                            using(var g=Graphics.FromImage(image)){icons.PaintButton(g,main);icons.PaintButton(g,sub);}
+                            bool ink=false,match=true;
+                            for(int x=0;x<side;x++)for(int y=0;y<side;y++){
+                                var pixel=image.GetPixel(x,y);
+                                ink|=pixel.A!=0;match&=pixel.ToArgb()==image.GetPixel(x+side,y).ToArgb();
+                            }
+                            RequireEditor(ink && match,"eraser clear icon "+i+" at "+scale,ref count);
+                        }
+                    }
+                }
+            }
             using(var form=new EditorForm(new Bitmap(1280,940))){
                 var selected=form.selection=new Rectangle(100,90,500,400);
                 using(var g=Graphics.FromImage(form.source))g.Clear(Color.MediumPurple);
@@ -272,10 +297,14 @@ namespace DefuSnap
                 form.mode=Mode.Box;form.CommitVector(ends);
                 form.mode=Mode.Mask;form.CommitVector(ends);
                 form.Choose(Mode.Eraser);
-                RequireEditor(form.secondary.Exists(b=>b.Key=="uiClearAll" && !b.Off),"eraser clear button",ref count);
+                var clear=form.secondary.Find(b=>b.Key=="uiClearAll");
+                RequireEditor(clear!=null && !clear.Off && clear.Label=="清" && clear.Width==form.MainTool("clearAll").Width,
+                    "eraser clear button matches the toolbar",ref count);
+                RequireEditor(clear.Help=="清除所有可编辑标注、马赛克和贴画  Ctrl+Delete","eraser clear tooltip",ref count);
                 int before=form.undo.Count;
                 form.InvokeTool("uiClearAll");
                 RequireEditor(form.decals.Count==0 && form.undo.Count==before+1,"clear marks in one step",ref count);
+                RequireEditor(form.secondary.Exists(b=>b.Key=="uiClearAll" && b.Label=="清" && b.Off),"disable clear on empty canvas",ref count);
                 using(var flat=form.FlattenSelection())
                     RequireEditor(form.selection==selected && flat.Size==selected.Size && flat.GetPixel(60,30).ToArgb()==Color.MediumPurple.ToArgb(),"clear preserves selection and pixels",ref count);
                 var msg=new Message();
@@ -301,6 +330,9 @@ namespace DefuSnap
                     var custom=Keys.Control|Keys.Shift|Keys.K;
                     map["clearAll"]=custom;
                     Shortcuts.Load(Shortcuts.Encode(map),edit);
+                    form.Choose(Mode.Eraser);
+                    RequireEditor(form.secondary.Exists(b=>b.Key=="uiClearAll" && b.Help.EndsWith(SettingsForm.FormatHotkey(custom))),
+                        "eraser clear tooltip follows custom shortcut",ref count);
                     form.ProcessCmdKey(ref msg,key);
                     RequireEditor(form.decals.Count==2,"old clear shortcut released",ref count);
                     RequireEditor(form.ProcessCmdKey(ref msg,custom) && form.decals.Count==0,"custom clear shortcut",ref count);

@@ -104,11 +104,15 @@ namespace DefuSnap
             internal DelayCheck(SnapUi ui){
                 this.ui=ui;
                 hover=new SnapHover(this);
+                UseVisualStyleBackColor=false;
+                BackColor=SnapUi.Background;
                 DoubleBuffered=true;
                 AutoSize=false;
             }
             protected override void OnPaint(PaintEventArgs e){
-                var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
+                var g=e.Graphics;
+                g.Clear(BackColor);
+                g.SmoothingMode=SmoothingMode.AntiAlias;
                 var box=ui.R(3,7,20,20);
                 var fill=Checked?SnapUi.Mix(SnapUi.Primary,SnapUi.Dark,hover.Value):SnapUi.Mix(Color.White,SnapUi.Hover,hover.Value);
                 ui.Box(g,box,5,fill,Checked?Color.Empty:SnapUi.Mix(SnapUi.Muted,SnapUi.Primary,hover.Value));
@@ -186,7 +190,8 @@ namespace DefuSnap
         }
         void Tick(object sender,EventArgs args){
             if(done)return;
-            if(clock.ElapsedMilliseconds>=duration)End(true);
+            if(Program.EscapeDown)End(false);
+            else if(clock.ElapsedMilliseconds>=duration)End(true);
             else Invalidate();
         }
         protected override void OnPaint(PaintEventArgs e){

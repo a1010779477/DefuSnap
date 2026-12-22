@@ -54,8 +54,15 @@ namespace DefuSnap
         static void Migration()
         {
             string root = Path.Combine(Folder,"migration");
-            string old = Directory.CreateDirectory(Path.Combine(root,"preview130")).FullName;
+            string trial = Directory.CreateDirectory(Path.Combine(root,"preview210")).FullName;
             string options = Path.Combine(root,"options.ini");
+            foreach(string name in new[]{"options.ini","drawing.ini","quick.ini"})
+                File.WriteAllText(Path.Combine(trial,name),"trial");
+            ReleasePreferences.ImportNewSettings(root,options);
+            foreach(string name in new[]{"options.ini","drawing.ini","quick.ini"})
+                Check(!File.Exists(Path.Combine(root,name))&&File.ReadAllText(Path.Combine(trial,name))=="trial",
+                    "2.1 trial files must remain isolated: "+name);
+            string old = Directory.CreateDirectory(Path.Combine(root,"preview130")).FullName;
             string preview = Path.Combine(root,"preview-130.ini");
             string quick = Path.Combine(root,"quick.ini");
             string drawing = Path.Combine(root,"drawing.ini");
@@ -169,10 +176,37 @@ namespace DefuSnap
             Check(Stitcher.OutputSize(thirdFrame) == new Size(7542,8485), "Scale oversized output");
             Check(Stitcher.OutputSize(new Size(8000,8000)) == new Size(8000,8000), "Keep native detail");
             Check(Stitcher.OutputSize(new Size(180000,600)) == new Size(60000,200), "Longest edge");
-            Check(Stitcher.FitsCanvas(new Size(240000,128)) && !Stitcher.FitsCanvas(new Size(240001,128)), "Canvas edge");
-            int maxHeight = Environment.Is64BitProcess ? 16000 : 6000;
+            Check(Stitcher.FitsCanvas(new Size(480000,128)) && !Stitcher.FitsCanvas(new Size(480001,128)), "Canvas edge");
+            int maxHeight = Environment.Is64BitProcess ? 64000 : 8000;
             Check(Stitcher.FitsCanvas(new Size(16000,maxHeight)) &&
                 !Stitcher.FitsCanvas(new Size(16000,maxHeight+1)), "Architecture-specific area budget");
+            if(Environment.Is64BitProcess){
+                Check(Stitcher.FitsCanvas(new Size(32000,32000)) &&
+                      Stitcher.OutputSize(new Size(32000,32000))==new Size(8000,8000),"large square map");
+            }
+            // Traverse two edges of the largest supported rectangle without
+            // allocating the untouched interior or rendering a huge bitmap.
+            int width=Environment.Is64BitProcess?32000:16000;
+            int height=Environment.Is64BitProcess?32000:8000;
+            using(var tile=new Bitmap(256,256))
+            using(var g=Graphics.FromImage(tile)){
+                g.Clear(Color.RoyalBlue);
+                using(var engine=new Stitcher(tile,2)){
+                    bool ok=true;
+                    while(ok && engine.Size.Height<height)ok=engine.AddAt(tile,new Point(0,-Math.Min(208,height-engine.Size.Height)));
+                    while(ok && engine.Size.Width<width)ok=engine.AddAt(tile,new Point(Math.Min(208,width-engine.Size.Width),0));
+                    Check(ok && engine.Size==new Size(width,height) && engine.HasHoles,"sparse map large perimeter");
+                    double missing=(double)(width-tile.Width)*(height-tile.Height)/(width*height);
+                    Check(Math.Abs(1-engine.Coverage-missing)<1e-9,"large map coverage");
+                    var position=engine.Position;
+                    Check(!engine.AddAt(tile,new Point(1,0)) && engine.AtLimit && engine.Position==position,
+                        "preserve accepted tiles after capacity warning");
+                    using(var small=engine.Preview(256,256,false)){
+                        Check(small.GetPixel(0,0).ToArgb()==Color.RoyalBlue.ToArgb() &&
+                            small.GetPixel(small.Width-1,small.Height-1).ToArgb()==Color.White.ToArgb(),"large map preview");
+                    }
+                }
+            }
 
             // Exercise the resampler with a reduced output budget so x86 CI
             // does not need to allocate a full 8K canvas.
@@ -222,6 +256,9 @@ namespace DefuSnap
             try {
                 string arch = Environment.Is64BitProcess ? "x64" : "x86";
                 Check(args.Length == 1 && args[0] == arch, "Unexpected process architecture");
+                var version=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Program).Assembly.Location);
+                Check(version.ProductVersion=="2.1.0" && version.FileVersion=="2.1.0.0" &&
+                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.1.0 正式版","release metadata");
                 Migration();
                 Preferences();
                 Scroll(0,117); Scroll(0,-117); Scroll(201,0); Scroll(-201,0);
@@ -234,6 +271,13 @@ namespace DefuSnap
                 checks+=TestPinStack.Run();
                 checks+=TestClipboardPin.Run();
                 checks+=TestGlobalHotkeys.Run();
+                checks+=TestEditor210.Run();
+                checks+=TestLong210.Run();
+                checks+=TestAutoPan.Run();
+                checks+=TestWordPan.Run();
+                checks+=TestFastPan.Run();
+                checks+=TestPins210.Run();
+                checks+=TestHistory210.Run();
                 checks+=TestLayout.Run();
                 if(TestHistory.Main(new[]{"ui","stress"})!=0)throw new InvalidOperationException("History checks");
                 Console.WriteLine("PASS {0} ({1} checks): core, editor, shortcuts, HDR, plus separate history checks",arch,checks);

@@ -31,6 +31,7 @@ namespace DefuSnap
         void InvokeTool(string key)
         {
             if (key=="customize") { CustomizeToolbar(); return; }
+            if (key=="clearAll") { ClearAllMarks(); return; }
             if (key=="ratio") { CommitPolyline(); ShowRatios(); return; }
             if (key.StartsWith("ui")) { ExtraOption(key); return; }
             if(key=="undo" && bends.Count>0){bends.RemoveAt(bends.Count-1);LayoutTools();Invalidate();return;}
@@ -53,8 +54,8 @@ namespace DefuSnap
             }
             else if (key.StartsWith("color")) ApplySample("ink",palette[int.Parse(key.Substring(5))]);
             else if(key.StartsWith("style") || key.StartsWith("shape") || key.StartsWith("diam")) {
-                if(key.StartsWith("style"))style=int.Parse(key.Substring(5));
-                if(key.StartsWith("shape"))shape=int.Parse(key.Substring(5));
+                if(key.StartsWith("style")){style=int.Parse(key.Substring(5));SaveToolValue("Style",style);}
+                if(key.StartsWith("shape")){shape=int.Parse(key.Substring(5));SaveToolValue("Shape",shape);}
                 if(key.StartsWith("diam")){diameter=int.Parse(key.Substring(4));SaveToolSize();}
                 if(MarkSelected && mode==Mode.Mask){
                     var d=decals[active];d.Style=style;
@@ -121,6 +122,7 @@ namespace DefuSnap
                 case "Line":return "直线"; case "Dash":return "虚线"; case "Polyline":return "多段折线";
                 case "Pen":return "画笔"; case "Text":return "文字"; case "Number":return "序号";
                 case "Lens":return "局部放大"; case "Eraser":return "橡皮擦"; case "Mask":return "马赛克贴画";
+                case "clearAll":return "一键清除";
                 case "Long":return "长截图"; case "ratio":return "比例与形状"; case "Crop":return "裁剪";
                 case "ocr":return "文字识别"; case "pin":return "钉图"; case "history":return "历史截图";
                 case "undo":return "撤销"; case "redo":return "重做"; case "save":return "另存为";
@@ -142,18 +144,19 @@ namespace DefuSnap
                 case "Number": return Tool(key,34,"","逐个标序号  J",mode==Mode.Number);
                 case "Lens": return Tool(key,34,"","局部放大  G    拖动圈出放大范围",mode==Mode.Lens);
                 case "Eraser": return Tool(key,34,"","橡皮擦  X    可用整笔、痕迹、矩形和圆形擦除",mode==Mode.Eraser);
+                case "clearAll": return Tool(key,34,"清","一键清除可编辑标注、马赛克和贴画  Ctrl+Delete",false,decals.Count==0 && bends.Count<2);
                 case "Mask": return Tool(key,78,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker);
                 case "Long": return !panoramic && !IsShaped?Tool(key,78,"长截图","竖向、横向或全向长截图",mode==Mode.Long):null;
                 case "ratio": return !panoramic?Tool(key,84,"比例 / 形状","坐标截图、固定比例、圆角矩形、正圆、椭圆、三角形、手绘套索和多边形"):null;
                 case "Crop": return panoramic?Tool(key,34,"","裁剪图片  C",mode==Mode.Crop):null;
                 case "ocr": return Tool(key,36,"","文字识别  O");
-                case "pin": return PinEnabled?Tool(key,36,"","钉在桌面并保存历史  I"):null;
+                case "pin": return PinEnabled?Tool(key,36,"","钉图  I"):null;
                 case "history": return Tool(key,34,"","历史截图、二次编辑与拼图");
                 case "undo": return Tool(key,34,"","撤销  Ctrl+Z",false,undo.Count==0 && bends.Count==0);
                 case "redo": return Tool(key,34,"","重做  Ctrl+Y",false,redo.Count==0);
                 case "save": return Tool(key,34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S");
                 case "cancel": return Tool(key,34,"","取消截图  Esc");
-                case "confirm": return Tool(key,74,"完成","复制到剪贴板并保存到历史  Enter");
+                case "confirm": return Tool(key,74,"完成",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":"复制到剪贴板并保存到历史  Enter");
                 default:return null;
             }
         }
@@ -173,7 +176,7 @@ namespace DefuSnap
             }
             primary.Add(Tool("customize",34,"","自定义工具栏 · 排序或隐藏工具"));
             if(BarWidth(primary)+2*U(9)>monitor.Width)
-                foreach(var button in primary)if(button.Width==34)button.Width=32;
+                foreach(var button in primary)if(button.Width==34)button.Width=30;
         }
 
         void LayoutTools()
@@ -188,9 +191,10 @@ namespace DefuSnap
                 ExtraTools();
             else if (mode==Mode.Long)
             {
-                secondary.Add(Tool("axis0",87,"竖向","上下滚动拼接"));
-                secondary.Add(Tool("axis1",87,"横向","左右滚动拼接"));
-                secondary.Add(Tool("axis2",87,"全向","上下左右分段拼接"));
+                int axis=Preference("Long.Axis",0,2);
+                secondary.Add(Tool("axis0",87,"竖向","上下滚动拼接",axis==0));
+                secondary.Add(Tool("axis1",87,"横向","左右滚动拼接",axis==1));
+                secondary.Add(Tool("axis2",87,"全向","上下左右分段拼接",axis==2));
             }
             else if (mode==Mode.Mask)
             {

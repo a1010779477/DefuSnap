@@ -19,7 +19,9 @@ namespace DefuSnap
         bool suspended, disposed, reveal, dragging, beforeSuspend, resume;
         int nextId, style;
         bool showHints = true, capturing, rackEnabled;
-        bool topmost = true, quickToRack;
+        bool topmost = true, pinToRack;
+        internal bool ShowShadow=true;
+        internal bool ToRack {get{return RackEnabled && pinToRack;}}
         int pinTransparency;
         internal int PinTransparency {
             get { return pinTransparency; }
@@ -33,7 +35,7 @@ namespace DefuSnap
         internal byte PinAlpha {get{return (byte)(((100-pinTransparency)*255+50)/100);}}
         internal void SetDefaults(bool onTop, bool toRack)
         {
-            quickToRack = toRack;
+            pinToRack = toRack;
             // An unrelated preference save must not undo per-image overrides.
             if (disposed || topmost==onTop) return;
             topmost = onTop;
@@ -81,6 +83,12 @@ namespace DefuSnap
             set {
                 if (disposed || capturing==value || PreviewOnly) return;
                 capturing=value;
+                // A settings preview may be borrowing real pins. Hide those
+                // thumbnails too, without discarding the preview or its page.
+                if (previewShelf!=null && previewShelf.borrowed) {
+                    previewShelf.Suspended=value && suspended;
+                    if (!value && !previewShelf.strip.Visible) previewShelf.strip.Open(false);
+                }
                 if (value) {
                     // Keep the current layered surfaces intact. Do not raise a
                     // window or change thumbnails while selecting the capture.
@@ -175,14 +183,22 @@ namespace DefuSnap
             }
             return new PinnedPage(id,image,historyPath,plainText);
         }
-        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false,bool quick=false,string plainText=null)
+        internal bool RevealRack()
+        {
+            if (!Active || !RackEnabled || capturing || PreviewOnly) return false;
+            strip.Open(false);
+            strip.BringToFront();
+            strip.Delay(3700);
+            return true;
+        }
+        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false,string plainText=null)
         {
             using (image) {
                 if (disposed || image == null) return;
                 var item=Source(++nextId,image,historyPath,lossless,plainText);
                 item.OnTop=topmost;
                 try {
-                    if (quick && quickToRack && RackEnabled) {
+                    if (ToRack) {
                         item.LastBounds=origin;
                         item.RequestThumbnail();
                         reveal=true;
@@ -197,15 +213,18 @@ namespace DefuSnap
         public void AddFiles(string[] files)
         {
             if (disposed || files == null) return;
-            AppLog.Write(RackEnabled?"历史钉图 · 挂入晾衣架":"历史钉图 · 桌面");
+            AppLog.Write(ToRack?"历史钉图 · 挂入晾衣架":"历史钉图 · 桌面");
             int failed = 0, added = 0;
             foreach (var path in files) {
                 try { Pages.Insert(added, new PinnedPage(++nextId,path){OnTop=topmost}); ++added; }
                 catch (Exception ex) { ++failed; AppLog.Fault("历史钉图",ex); }
             }
             if (added > 0) {
-                if(RackEnabled){strip.WarmFirst();reveal = true;}
-                else for(int i=0;i<added;i++) Float(Pages[i],null,i,added);
+                if(ToRack){strip.WarmFirst();reveal = true;}
+                else {
+                    for(int i=0;i<added;i++)Float(Pages[i],null,i,added);
+                    if(strip.Visible){strip.CancelPreview();strip.First=0;strip.Draw();}
+                }
                 RefreshVisibility();
             }
             if (failed > 0) Program.Error("有 " + failed + " 张历史图片已移除或无法读取。");
@@ -297,7 +316,7 @@ namespace DefuSnap
                 menu.Items.Add("按住 Ctrl 拖出图片").Enabled=false;
             }
             if(RackEnabled)
-                menu.Items.Add(Floating(page) ? "挂到晾衣架" : "钉到桌面",null,delegate { Toggle(page); });
+                menu.Items.Add(Floating(page) ? "挂上晾衣架" : "钉到桌面",null,delegate { Toggle(page); });
             if (sender == strip) {
                 menu.Items.Add(new ToolStripSeparator());
                 if (strip.CanPrev || strip.CanNext) {

@@ -35,18 +35,15 @@ namespace DefuSnap
             catch(Exception ex){AppLog.Fault("预览截图名称",ex);}
             return "截图_"+DateTime.Now.ToString("yyyyMMdd_HHmmss",Inv);
         }
-        static string dataRoot=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DefuSnap");
+        static string dataRoot=Program.DataFolder;
         static string OldFolder {get{return Path.Combine(dataRoot,"History");}}
         internal static string DefaultFolder {
             get {
                 try {
-                    // Do not put private screenshots alongside a portable copy in
-                    // Downloads, a removable drive or an arbitrary shared folder.
-                    string key=@"Software\DefuSnap\Installer"+(Environment.Is64BitProcess?"":"-x86");
-                    using(var installed=Registry.CurrentUser.OpenSubKey(key)){
+                    if(StoragePaths.Current.Portable)return StoragePaths.Current.PortableHistory;
+                    using(var installed=Registry.CurrentUser.OpenSubKey(StoragePaths.InstallerKey)){
                         string location=installed==null?null:installed.GetValue("InstallPath") as string;
-                        if(String.IsNullOrEmpty(location) || !Paths.Equals(Path.GetFullPath(location).TrimEnd('\\'),
-                            AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\')))return OldFolder;
+                        if(!StoragePaths.Current.InstalledAt(location))return OldFolder;
                         string dir=Path.Combine(location,"历史截图");
                         if(!SafeFolder(dir))return OldFolder;
                         string probe=Path.Combine(Directory.Exists(dir)?dir:location,".yide-"+Guid.NewGuid().ToString("N"));
@@ -59,6 +56,7 @@ namespace DefuSnap
         internal static string InitialFolder(string data)
         {
             dataRoot=data;
+            if(StoragePaths.Current.Portable)return DefaultFolder;
             string old=OldFolder;
             if(Directory.Exists(old)){
                 try{
@@ -303,6 +301,53 @@ namespace DefuSnap
         internal static string ExportName(string file)
         {
             return Legacy.IsMatch(Path.GetFileName(file))?"截图_"+Date(file).ToString("yyyyMMdd_HHmmss",Inv):Path.GetFileNameWithoutExtension(file);
+        }
+        internal string Rename(string file,string stem)
+        {
+            if(!ValidName(stem,150)||Regex.IsMatch(stem,@"\.(png|jpe?g)\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant))
+                throw new ArgumentException("请输入 1–150 个字符的有效文件名，不含扩展名。");
+            lock(gate){
+                EnsureLoaded();
+                Entry previous;
+                bool managed=entries.TryGetValue(file,out previous);
+                if(!managed && (!Paths.Equals(Path.GetDirectoryName(file),path) || !Legacy.IsMatch(Path.GetFileName(file))))
+                    throw new IOException("没有找到这条历史记录。");
+                if(!SafeFolder(path)||!SafeFolder(Path.GetDirectoryName(file))||!SafeFile(file))
+                    throw new IOException("原图片已移动或不可用。");
+                if(stem==ExportName(file))return file;
+                string group=GroupOf(file),dir=Path.Combine(path,group);
+                string name=stem+Path.GetExtension(file),target=Path.Combine(dir,name);
+                string layer=EditArchive.FileFor(file),newLayer=EditArchive.FileFor(target);
+                if(!SafeFolder(dir)||!SafeFolder(Path.GetDirectoryName(layer))||!SafeFolder(Path.GetDirectoryName(newLayer)))
+                    throw new IOException("历史组或标注目录无法使用。");
+                if(!Paths.Equals(target,file) && (entries.ContainsKey(target)||File.Exists(target)||Directory.Exists(target)||
+                    File.Exists(newLayer)||Directory.Exists(newLayer)))throw new IOException("组中已有同名文件，请换一个名称。");
+                string hash=Digest(file);
+                if(managed && hash!=previous.Hash)throw new IOException("图片已被其他程序修改，请另存后再操作。");
+                bool hasLayer=EditArchive.LocalFile(layer);
+                if(!hasLayer && (File.Exists(layer)||Directory.Exists(layer)))throw new IOException("标注文件不可用。");
+                long time=managed?previous.Utc:Date(file).ToUniversalTime().Ticks;
+                long size=new FileInfo(file).Length;
+                bool moved=false,layerMoved=false,created=!Directory.Exists(dir);
+                try{
+                    if(created)Directory.CreateDirectory(dir);
+                    if(hasLayer)Directory.CreateDirectory(Path.GetDirectoryName(newLayer));
+                    File.Move(file,target);moved=true;
+                    if(hasLayer){File.Move(layer,newLayer);layerMoved=true;}
+                    if(!groups.ContainsKey(group))groups.Add(group,new Group{Created=created});
+                    entries.Remove(file);
+                    entries.Add(target,new Entry{Group=group,Name=name,Utc=time,Size=size,Hash=hash});
+                    Save();
+                    return target;
+                }catch{
+                    loaded=false;
+                    // Never overwrite a file created by someone else during a failed rename.
+                    try{if(layerMoved)File.Move(newLayer,layer);}
+                    finally{if(moved)File.Move(target,file);}
+                    if(created){TryEmpty(Path.GetDirectoryName(newLayer));TryEmpty(dir);}
+                    throw;
+                }
+            }
         }
         internal string[] List()
         {

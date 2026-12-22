@@ -80,7 +80,7 @@ namespace DefuSnap
         {
             base.OnShown(e);
             firstFrame.Expect();Invalidate();
-            if(pinWindow)RefreshPinCanvas();
+            if(imageWindow)RefreshImageCanvas();
             else SetWindowPos(Handle, new IntPtr(-1), area.X, area.Y, area.Width, area.Height, protecting ? 0x50u : 0x40u);
             if(protecting)StartCaptureKeys();else {Activate();Focus();}
             RefreshHover();
@@ -312,7 +312,7 @@ namespace DefuSnap
             else if (mode==Mode.Text) { StartText(); return; }
             else if (ExtraMarkDown(e)) return;
             else { active=-1; drag=Drag.Mark; points.Clear(); points.Add(start); }
-            if(relay==null||!relay.Routing)Capture=true;
+            if(IsHandleCreated && (relay==null||!relay.Routing))Capture=true;
             RefreshHover(); Invalidate();
         }
         void UpdateDrag()
@@ -363,7 +363,10 @@ namespace DefuSnap
             Drag old=drag; drag=Drag.None; if(Capture)Capture=false;
             if(old!=Drag.Panel && old!=Drag.Pan)AppLog.Write("编辑 "+old+" · "+mode);
             if(old==Drag.Vertex){EndVertex(true);if(!manualBar)PickMonitor(mouse);}
-            else if(old==Drag.Radius && previousRounding!=rounding){var c=SelectionState();c.Rounding=previousRounding;Remember(c);}
+            else if(old==Drag.Radius && previousRounding!=rounding){
+                var c=SelectionState();c.Rounding=previousRounding;Remember(c);
+                SavePreference("Capture.Radius",rounding);
+            }
             else if (old==Drag.Mark) ApplyMark();
             else if (old==Drag.Slider) FinishSlider(true);
             else if (old==Drag.Crop)
@@ -378,9 +381,9 @@ namespace DefuSnap
                 if(old==Drag.New && Math.Abs(mouse.X-down.X)<Math.Max(3,U(3)) && Math.Abs(mouse.Y-down.Y)<Math.Max(3,U(3))){
                     if(!before.IsEmpty){
                         selection=ExpandToPoint(whole,before,start,ratio);AppLog.Write("单击扩展选区");
-                    }else if(downTarget.Contains(down)){
+                    }else if(targets!=null && downTarget.Contains(down)){
                         selection=InsideRatio(downTarget,ratio);AppLog.Write("单击锁定识别区域");
-                    }
+                    }else selection=Rectangle.Empty; // A fixed ratio otherwise creates a box even for a click.
                 }
                 if (selection.Width<2 || selection.Height<2) selection=before;
                 if (!before.IsEmpty && selection!=before) { Rectangle r=selection; selection=before; RememberSelection(); selection=r; }
@@ -481,6 +484,7 @@ namespace DefuSnap
             if (decals.Count>0 &&
                 MessageBox.Show(this,"长截图将重新采集屏幕，当前标记会丢失。继续吗？", "开始长截图", MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) return;
             Rectangle r=selection; r.Offset(area.Location);
+            SavePreference("Long.Axis",axis);
             StopCaptureKeys();Hide();
             try { if (LongRequested!=null) LongRequested(r,axis); }
             finally { Close(); }

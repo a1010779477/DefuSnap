@@ -26,7 +26,7 @@ namespace DefuSnap
         bool moving,panning;
         public Point Offset { get; private set; }
 
-        public AlignDialog(Bitmap previous,Bitmap current,int axis,int hint)
+        public AlignDialog(Bitmap previous,Bitmap current,int axis,int hint,Point? estimate=null)
         {
             this.previous=previous; this.current=current; this.axis=axis;
             Text="手动对齐 · 一得截图工具";
@@ -50,6 +50,11 @@ namespace DefuSnap
                 ? new[]{"向下","向右","向上","向左"}[hint] : "";
             string target=axis==0?"同一行":axis==1?"同一列":"同一个位置";
             tip=where+"拖动当前帧，让两帧的"+target+"重合，直到文字或线条不再有重影。";
+            if(axis==2 && estimate.HasValue){
+                Text="确认地图拖动距离 · 一得截图工具";
+                Offset=estimate.Value;
+                tip="地标不足，按拖动距离估算。若松手后地图滑动，请微调或取消。";
+            }
             overlay.SetColorMatrix(new ColorMatrix{ Matrix33=.50f });
             overlay.SetWrapMode(WrapMode.TileFlipXY);
             undo=u.Button(this,"撤销","","normal",u.R(549,26,71,35),Undo);

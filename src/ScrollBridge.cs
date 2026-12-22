@@ -8,8 +8,9 @@ namespace DefuSnap
 {
     // A capture owns exactly one top-level destination. The hook records wheel
     // detents only. The capture timer chooses when to post each individual step.
-    internal sealed class ScrollBridge : IDisposable
+    internal sealed partial class ScrollBridge : IDisposable
     {
+        internal const int Automatic=3;
         const int WM_MOUSEWHEEL=0x20A, WM_MOUSEHWHEEL=0x20E, WM_HSCROLL=0x114;
         const int WM_QUIT=0x12, WH_MOUSE_LL=14, GA_ROOT=2, GWL_STYLE=-16;
         const int WS_HSCROLL=0x00100000, MK_SHIFT=4, WHEEL_DELTA=120;
@@ -36,6 +37,7 @@ namespace DefuSnap
         [DllImport("user32.dll")]static extern int GetMessage(out NativeMessage msg,IntPtr hwnd,uint min,uint max);
         [DllImport("user32.dll")]static extern bool PostThreadMessage(uint thread,uint msg,IntPtr w,IntPtr l);
         [DllImport("user32.dll")]static extern IntPtr WindowFromPoint(Point pt);
+        [DllImport("user32.dll")]static extern bool GetWindowRect(IntPtr hwnd,out Rectangle rect);
         [DllImport("user32.dll")]static extern IntPtr GetAncestor(IntPtr win,int ancestor);
         [DllImport("user32.dll")]static extern IntPtr GetParent(IntPtr win);
         [DllImport("user32.dll")]static extern int GetWindowLong(IntPtr hwnd,int index);
@@ -46,6 +48,9 @@ namespace DefuSnap
         [DllImport("user32.dll")]static extern bool IsHungAppWindow(IntPtr hwnd);
         [DllImport("user32.dll",SetLastError=true)]static extern bool PostMessage(IntPtr hwnd,int msg,IntPtr wparam,IntPtr lparam);
         [DllImport("user32.dll")]static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+        [DllImport("user32.dll")]static extern uint GetDpiForWindow(IntPtr hwnd);
+        [DllImport("oleacc.dll")]static extern int AccessibleObjectFromWindow(IntPtr hwnd,uint id,
+            ref Guid guid,[MarshalAs(UnmanagedType.IDispatch)] out object result);
         [DllImport("user32.dll")]internal static extern bool RegisterHotKey(IntPtr hwnd,int id,uint mod,uint key);
         [DllImport("user32.dll")]internal static extern bool UnregisterHotKey(IntPtr hwnd,int id);
         [DllImport("user32.dll")]internal static extern bool SetWindowDisplayAffinity(IntPtr hwnd,int flag);
@@ -53,15 +58,16 @@ namespace DefuSnap
 
         // Single producer (hook) / single consumer (capture UI). Saturating a
         // burst cannot produce an unbounded series of future scroll operations.
-        sealed class WheelBuffer
+        internal sealed class WheelBuffer
         {
-            const int Slots=129;
+            const int Slots=13;
             readonly int[] directions=new int[Slots];
             readonly Point[] points=new Point[Slots];
             volatile int head,tail;
             int fraction, previous=-1;
             uint lastTime;
             public int Count { get { return (tail-head+Slots)%Slots; } }
+            public bool ChangedDirection(int direction){return previous!=direction && Count!=0;}
             public void Push(int direction,int units,Point point,uint time)
             {
                 if(previous!=direction || unchecked(time-lastTime)>800)fraction=0;
@@ -94,20 +100,68 @@ namespace DefuSnap
         readonly int axis;
         readonly Point centre;
         readonly LowProc proc;
-        volatile WheelBuffer queue=new WheelBuffer();
+        WheelBuffer queue=new WheelBuffer();
         volatile uint hookThread;
         volatile bool disposed,hooked,denied,pace=true;
         Point anchor;
         public volatile bool Horizontal;
-        public int Method;
+        int method=Automatic,chosen=-1,lastMethod=-1;
+        public int Method {
+            get{return method;}
+            set{method=value;chosen=lastMethod=-1;}
+        }
+        internal bool CanRetry {get{return Method==Automatic && chosen<0 && lastMethod>=0;}}
+        internal void Matched(){if(CanRetry)chosen=lastMethod;}
         public bool Hooked { get { return hooked && !disposed && !denied; } }
         public bool Pace
         {
             get { return pace; }
             set { if(value==pace)return; pace=false; ClearQueue(); pace=value; }
         }
-        public int Pending { get { return queue.Count; } }
-        public int Dequeue() { return queue.Pop(ref anchor); }
+        public int Pending { get { return Volatile.Read(ref queue).Count; } }
+        public int Dequeue() { return Volatile.Read(ref queue).Pop(ref anchor); }
+        // Optional, per-session map alignment. Only the two endpoints of a
+        // left drag in the selected window are needed. Never consume clicks.
+        sealed class MapStroke {
+            internal readonly Point point;
+            internal readonly bool done;
+            internal readonly int time;
+            internal MapStroke(Point point,bool done){
+                this.point=point;this.done=done;time=Environment.TickCount;
+            }
+        }
+        volatile bool mapDrag;
+        MapStroke stroke;
+        internal bool MapDrag{
+            get{return mapDrag;}
+            set{mapDrag=false;Interlocked.Exchange(ref stroke,null);mapDrag=value && axis==2;}
+        }
+        internal static Point MapOffset(Point first,Point last,Size view){
+            int x=first.X-last.X,y=first.Y-last.Y;
+            if(Math.Max(Math.Abs(x),Math.Abs(y))<10 ||
+                 Math.Abs(x)*10>view.Width*9 || Math.Abs(y)*10>view.Height*9)return Point.Empty;
+            return new Point(x,y);
+        }
+        void MapButton(bool down,MouseData data){
+            MapStroke start=Interlocked.Exchange(ref stroke,null);
+            if((data.flags&3)!=0 || !area.Contains(data.pt) || !SameWindow(WindowFromPoint(data.pt)))return;
+            if(down)Interlocked.Exchange(ref stroke,new MapStroke(data.pt,false));
+            else if(start!=null && !start.done){
+                var delta=MapOffset(start.point,data.pt,area.Size);
+                if(!delta.IsEmpty)Interlocked.Exchange(ref stroke,new MapStroke(delta,true));
+            }
+        }
+        internal bool WaitForMap(out Point estimate){
+            estimate=Point.Empty;
+            var s=Volatile.Read(ref stroke);
+            if(s==null || !mapDrag)return false;
+            int age=unchecked(Environment.TickCount-s.time);
+            if(!s.done && (GetAsyncKeyState(1)<0 || age<70))return true;
+            if(s.done && age<170)return true;
+            if(Interlocked.CompareExchange(ref stroke,null,s)!=s)return true;
+            if(s.done && age<1400)estimate=s.point;
+            return false;
+        }
         [StructLayout(LayoutKind.Sequential)]
         struct ScrollInfo { public int size,mask,min,max,page,pos,track; }
         [DllImport("user32.dll")]static extern bool GetScrollInfo(IntPtr hwnd,int bar,ref ScrollInfo info);
@@ -115,6 +169,10 @@ namespace DefuSnap
         internal struct Metric {
             internal IntPtr window;
             internal int page,unit,min,max,position;
+            internal bool? AtEnd(int sign){
+                if(window==IntPtr.Zero || page<=0 || (long)max-min+1<page)return null;
+                return sign<0?position<=min:(long)position+page-1>=max;
+            }
             internal int Delta(Metric from){
                 if(window==IntPtr.Zero || window!=from.window || page!=from.page || unit!=from.unit ||
                    min!=from.min || max!=from.max)return 0;
@@ -125,6 +183,9 @@ namespace DefuSnap
         internal struct NativeView {
             internal Metric columns,rows;
             internal Point Since(NativeView from){return new Point(columns.Delta(from.columns),rows.Delta(from.rows));}
+            internal bool? AtEnd(int direction){
+                return (direction%2==0?rows:columns).AtEnd(direction<2?1:-1);
+            }
         }
         // Only use scroll positions with known units. For owner-drawn lists
         // and browsers, normal visual registration remains the default.
@@ -135,10 +196,14 @@ namespace DefuSnap
             int unit=info.page==span?1:0;
             if(!horizontal && unit==0 && info.page>=2 && span%info.page==0 && span/info.page>=8 &&
                 WindowClass(window)=="ComboLBox")unit=span/info.page;
-            if(unit<=0)return new Metric();
+            // Unknown units can still tell us if the thumb is at its limit.
+            // Delta returns zero for these, never a guess in pixels.
             return new Metric {window=window,page=info.page,unit=unit,min=info.min,max=info.max,position=info.pos};
         }
         internal NativeView ReadView(){
+#if TEST_LAYOUT
+            if(testBridge)return TestReadView();
+#endif
             var result=new NativeView();
             IntPtr hit=WindowFromPoint(centre);
             if(!SameWindow(hit))return result;
@@ -155,7 +220,7 @@ namespace DefuSnap
             }
             return result;
         }
-        public void ClearQueue() { queue=new WheelBuffer(); anchor=centre; }
+        public void ClearQueue() { Interlocked.Exchange(ref queue,new WheelBuffer()); anchor=centre; }
 
         public ScrollBridge(Rectangle rect,IntPtr bar,int axis,IntPtr popup=default(IntPtr))
         {
@@ -209,11 +274,15 @@ namespace DefuSnap
         }
         IntPtr Wheel(int n,IntPtr w,IntPtr l)
         {
+            if(n==0 && mapDrag && !disposed && (w.ToInt32()==0x201 || w.ToInt32()==0x202))
+                MapButton(w.ToInt32()==0x201,(MouseData)Marshal.PtrToStructure(l,typeof(MouseData)));
             if(n==0 && pace && !disposed && !denied){
                 int msg=w.ToInt32();
                 if(msg==WM_MOUSEWHEEL || msg==WM_MOUSEHWHEEL){
                     var data=(MouseData)Marshal.PtrToStructure(l,typeof(MouseData));
-                    if((data.flags&3)==0 && area.Contains(data.pt) &&
+                    // Precision touchpads and vendor wheel drivers can synthesize
+                    // their own detents. We only post window messages, never input.
+                    if((data.flags&2)==0 && area.Contains(data.pt) &&
                         GetAsyncKeyState(17)>=0 && GetAsyncKeyState(18)>=0 &&
                         GetAsyncKeyState(91)>=0 && GetAsyncKeyState(92)>=0 &&
                         BufferWheel(msg,data,GetAsyncKeyState(16)<0))return new IntPtr(1);
@@ -221,18 +290,27 @@ namespace DefuSnap
             }
             return CallNextHookEx(IntPtr.Zero,n,w,l);
         }
-        bool BufferWheel(int msg,MouseData data,bool shift)
-        {
-            var current=queue;
-            int delta=unchecked((short)(data.mouseData>>16));
-            bool side=msg==WM_MOUSEHWHEEL;
-            if(delta==0 || (side && axis==0) || !SameWindow(WindowFromPoint(data.pt)))return false;
-            bool horizontal=side || (axis==1 || (axis==2 && (Horizontal^shift)));
+        internal static int MapWheel(int mode,bool across,bool side,bool shift,int delta){
+            if(delta==0 || (side && mode==0))return -1;
+            bool horizontal=side || (mode==1 || (mode==2 && (across^shift)));
             // WM_MOUSEHWHEEL has the opposite sign convention to a regular
             // wheel mapped to horizontal scrolling.
             bool forward=side ? delta>0 : delta<0;
-            int direction=(horizontal?1:0)+(forward?0:2);
-            if(!pace || disposed || denied || current!=queue)return false;
+            return (horizontal?1:0)+(forward?0:2);
+        }
+        bool BufferWheel(int msg,MouseData data,bool shift)
+        {
+            var current=Volatile.Read(ref queue);
+            int delta=unchecked((short)(data.mouseData>>16));
+            int direction=MapWheel(axis,Horizontal,msg==WM_MOUSEHWHEEL,shift,delta);
+            if(direction<0 || !SameWindow(WindowFromPoint(data.pt)))return false;
+            if(!pace || disposed || denied || current!=Volatile.Read(ref queue))return false;
+            // Do not replay a stale burst downwards after a turn to the right.
+            if(current.ChangedDirection(direction)){
+                var fresh=new WheelBuffer();
+                if(Interlocked.CompareExchange(ref queue,fresh,current)!=current)return false;
+                current=fresh;
+            }
             current.Push(direction,Math.Abs(delta),data.pt,data.time);
             return true;
         }
@@ -261,10 +339,22 @@ namespace DefuSnap
             // Some custom controls implement WM_HSCROLL without WS_HSCROLL.
             return hit;
         }
-        public bool Step(bool horizontal,int sign) { return Step(horizontal,sign,WHEEL_DELTA); }
-        public bool Step(bool horizontal,int sign,int units)
+        internal string LastFailure {get;private set;}
+        internal bool TargetCovered(){
+#if TEST_LAYOUT
+            if(testBridge)return testCovered;
+#endif
+            if(root==IntPtr.Zero)return false;
+            IntPtr hit=WindowFromPoint(centre);
+            return hit!=host && !SameWindow(hit);
+        }
+        public bool Step(bool horizontal,int sign,bool retry=false,bool fine=false)
         {
-            if(disposed || denied || root==IntPtr.Zero || sign==0 || units<1 || units>short.MaxValue)return false;
+            LastFailure=null;ResetWordStep();
+#if TEST_LAYOUT
+            if(testBridge)return TestStep(horizontal,sign,retry,fine);
+#endif
+            if(disposed || denied || root==IntPtr.Zero || sign==0)return false;
             Point pt=anchor;
             IntPtr hit=WindowFromPoint(pt);
             if(hit==host && pt==centre){
@@ -279,16 +369,33 @@ namespace DefuSnap
             // Refresh the child under the original wheel point (web views can
             // recreate it), but never follow an unrelated window or process.
             if(!SameWindow(hit) || !IsWindowEnabled(hit) || IsHungAppWindow(hit))return false;
+            if(WindowClass(hit)=="_WwG"){
+                var moved=TryWord(hit,pt,horizontal,sign,fine || retry);
+                if(moved.HasValue){lastMethod=-1;return moved.Value;}
+                if(fine || retry)return false;
+            }
+            if(disposed || WindowFromPoint(pt)!=hit)return false;
             IntPtr destination=hit,w,l;
             int msg;
-            if(horizontal && Method==2){
+            int use=Method;
+            if(horizontal && Method==Automatic){
+                if(retry && CanRetry)use=lastMethod==0?2:0;
+                else if(chosen>=0)use=chosen;
+                else{
+                    IntPtr control;
+                    var owner=ScrollOwner(hit,out control);
+                    use=control!=IntPtr.Zero || (GetWindowLong(owner,GWL_STYLE)&WS_HSCROLL)!=0?2:0;
+                }
+            }
+            lastMethod=horizontal?use:-1;
+            if(horizontal && use==2){
                 msg=WM_HSCROLL;
                 destination=ScrollOwner(hit,out l);
                 w=new IntPtr(sign>0?1:0);
             }else{
-                bool shifted=horizontal && Method==1;
+                bool shifted=horizontal && use==1;
                 msg=horizontal && !shifted ? WM_MOUSEHWHEEL : WM_MOUSEWHEEL;
-                int delta=(msg==WM_MOUSEHWHEEL?1:-1)*Math.Sign(sign)*units;
+                int delta=(msg==WM_MOUSEHWHEEL?1:-1)*Math.Sign(sign)*(fine?WHEEL_DELTA/3:WHEEL_DELTA);
                 w=new IntPtr(unchecked((delta<<16)|(shifted?MK_SHIFT:0)));
                 l=new IntPtr(unchecked((pt.Y<<16)|(pt.X&65535)));
             }
@@ -302,7 +409,7 @@ namespace DefuSnap
         public void Dispose()
         {
             if(disposed)return;
-            disposed=true;
+            disposed=true;ResetWordStep();
             uint tid=hookThread;
             if(tid!=0)PostThreadMessage(tid,WM_QUIT,IntPtr.Zero,IntPtr.Zero);
             ClearQueue();

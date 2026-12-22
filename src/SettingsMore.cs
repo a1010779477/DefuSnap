@@ -10,7 +10,9 @@ namespace DefuSnap {
         internal bool Rack {get;private set;}
         internal string Folder {get;private set;}
         internal bool AutoText {get;private set;}
+        internal bool AutoDetect {get{return detectToggle==null || detectToggle.Checked;}}
         internal bool PinTopmost=true, PinToRack;
+        DesktopPinOptions pinOptions=new DesktopPinOptions();
         internal bool StackPins {get{return stackToggle!=null && stackToggle.Checked;}}
         internal bool BallEnabled {get{return ballToggle!=null && ballToggle.Checked;}}
         internal int BallTransparency {get{return fade.Value;}}
@@ -18,31 +20,48 @@ namespace DefuSnap {
         internal event Action<int> TransparencyPreview,PinTransparencyPreview;
         internal Keys ActiveClipboardKey{get{return pinToggle.Checked && clipboardToggle.Checked?clipboardBox.Value:Keys.None;}}
         internal static string DefaultFolder{get{return HistoryStore.DefaultFolder;}}
-        bool savedBall,savedRack,savedText,editDouble;
+        bool savedBall,savedRack,savedText,savedDetect=true,editDouble;
         int hdr;
         string savedFolder,savedExtra;
         SnapButton textManual,textAuto,closePin,editPin;
         readonly SnapButton[] hdrChoices=new SnapButton[3];
-        Toggle ballToggle,stackToggle,clipboardToggle;
+        Toggle ballToggle,stackToggle,clipboardToggle,detectToggle;
         KeyBox clipboardBox;
         TextBox path;
         TrackBar fade,pinFade;
         readonly Dictionary<string,KeyBox> boxes=new Dictionary<string,KeyBox>();
         KeyBox RecordingBox{
-            get{if(key!=null&&key.Recording)return key;if(clipboardBox!=null && clipboardBox.Recording)return clipboardBox;foreach(var b in boxes.Values)if(b.Recording)return b;return null;}
+            get{
+                if(key!=null&&key.Recording)return key;
+                if(clipboardBox!=null && clipboardBox.Recording)return clipboardBox;
+                if(historyBox!=null && historyBox.Recording)return historyBox;
+                if(rackBox!=null && rackBox.Recording)return rackBox;
+                foreach(var b in boxes.Values)if(b.Recording)return b;
+                return null;
+            }
         }
         internal Dictionary<string,Keys> Bindings{
             get{var map=Shortcuts.Defaults();foreach(var entry in boxes)map[entry.Key]=entry.Value.Value;return map;}
         }
-        internal string Extra{get{return (PinTopmost?"1":"0")+"|"+(PinToRack?"1":"0")+"|"+BallTransparency+"|"+hdr+"|"+(editDouble?"1":"0")+"|"+Shortcuts.Encode(Bindings)+"|"+(StackPins?"1":"0")+"|"+new DesktopPinOptions(clipboardBox.Value,clipboardToggle.Checked,pinFade.Value).Encode();}}
-        bool MoreDirty {get{return savedBall!=BallEnabled || savedRack!=Rack || savedText!=AutoText || !string.Equals(savedFolder,Folder,StringComparison.OrdinalIgnoreCase) || (savedExtra!=null && savedExtra!=Extra);}}
-        void SaveMoreState(){savedBall=BallEnabled;savedRack=Rack;savedText=AutoText;savedFolder=Folder;savedExtra=Extra;}
-        internal void ConfigureMore(string location,bool copy,bool ball,bool rack,bool top=true,bool toRack=false,int alpha=0,int mode=0,bool stack=false,DesktopPinOptions desktop=null){
+        internal string Extra{
+            get{
+                var desktop=new DesktopPinOptions(clipboardBox.Value,clipboardToggle.Checked,pinFade.Value,
+                    pinOptions.Shadow,pinOptions.AddToHistory,pinOptions.HideDuringCapture);
+                return (PinTopmost?"1":"0")+"|"+(PinToRack?"1":"0")+"|"+BallTransparency+"|"+hdr+"|"+
+                    (editDouble?"1":"0")+"|"+Shortcuts.Encode(Bindings)+"|"+(StackPins?"1":"0")+"|"+desktop.Encode();
+            }
+        }
+        bool MoreDirty {get{return savedBall!=BallEnabled || savedRack!=Rack || savedText!=AutoText || savedDetect!=AutoDetect ||
+            !string.Equals(savedFolder,Folder,StringComparison.OrdinalIgnoreCase) || (savedExtra!=null && savedExtra!=Extra);}}
+        void SaveMoreState(){savedBall=BallEnabled;savedRack=Rack;savedText=AutoText;savedDetect=AutoDetect;savedFolder=Folder;savedExtra=Extra;}
+        internal void ConfigureMore(string location,bool copy,bool ball,bool rack,bool top=true,bool toRack=false,int alpha=0,int mode=0,bool stack=false,DesktopPinOptions desktop=null,bool autoDetect=true){
             if(desktop==null)desktop=new DesktopPinOptions();
+            pinOptions=desktop;
             clipboardBox.Stop(desktop.Key);clipboardToggle.Checked=desktop.Enabled;pinFade.Value=desktop.Transparency;
             Folder=location;path.Text=location;path.Select(0,0);
             Rack=rack;PinTopmost=top;PinToRack=toRack;ballToggle.Checked=ball;stackToggle.Checked=stack;
             fade.Value=Math.Max(0,Math.Min(100,alpha));
+            detectToggle.Checked=autoDetect;
             SelectOCR(copy);SelectHDR(mode);DoubleAction(Shortcuts.DoubleClickEdit);
             SaveMoreState();UpdateState();
         }
@@ -51,17 +70,22 @@ namespace DefuSnap {
         void DoubleAction(bool edit){editDouble=edit;editPin.Highlight(edit);closePin.Highlight(!edit);Changed();}
         void CreateMore(Panel storage){
             var screen=pages[1];Header(screen,"截图与识别");
-            Card(screen,44,193,118);
-            Row(screen,54,"文字识别","从悬浮球识别时不保存图片",354);
-            textManual=u.Button(screen,"逐字选择","","record",u.R(354,63,107,37),delegate{SelectOCR(false);});
-            textAuto=u.Button(screen,"直接复制","","normal",u.R(470,63,105,37),delegate{SelectOCR(true);});
-            Row(screen,128,"HDR 防过曝","按显示器单独处理",273);
+            Card(screen,44,267,118,192);
+            const string detection="自动识别窗口和控件";
+            const string description="开启后，指向窗口或控件，单击选中。关闭后只能手动拖选。";
+            Row(screen,54,detection,description,528);
+            detectToggle=Switch(screen,69,detection,true);
+            detectToggle.AccessibleDescription=description;
+            Row(screen,128,"文字识别","从悬浮球识别时不保存图片",354);
+            textManual=u.Button(screen,"逐字选择","","record",u.R(354,137,107,37),delegate{SelectOCR(false);});
+            textAuto=u.Button(screen,"直接复制","","normal",u.R(470,137,105,37),delegate{SelectOCR(true);});
+            Row(screen,202,"HDR 防过曝","按显示器单独处理",273);
             string[] modes={"智能适配","强制开启","关闭"};
-            for(int i=0;i<3;i++){int j=i;hdrChoices[i]=u.Button(screen,modes[i],"","normal",u.R(273+103*i,138,97,37),delegate{SelectHDR(j);});}
-            Note(screen,"开启 HDR 的屏幕会尝试转换为适合分享的普通图片。设备不支持时沿用常规截图。",207);
-            Caption(screen,"选区操作",9,267,500,25,u.Strong,SnapUi.Dark);
-            Caption(screen,"单击选中窗口，或按住左键框选。少框了一块，点选区外的目标位置即可扩展。",9,300,569,27,u.Mid,SnapUi.Muted);
-            Caption(screen,"在比例栏选择异形截图，保存 PNG 可保留轮廓外的透明区域。",9,333,569,28,u.Mid,SnapUi.Muted);
+            for(int i=0;i<3;i++){int j=i;hdrChoices[i]=u.Button(screen,modes[i],"","normal",u.R(273+103*i,212,97,37),delegate{SelectHDR(j);});}
+            Note(screen,"开启 HDR 的屏幕会尝试转换为适合分享的普通图片。设备不支持时沿用常规截图。",279);
+            Caption(screen,"选区操作",9,320,500,25,u.Strong,SnapUi.Dark);
+            Caption(screen,"按住左键拖动框选。少框了一块，点选区外的目标位置即可扩展。",9,353,569,27,u.Mid,SnapUi.Muted);
+            Caption(screen,"在比例栏选择异形截图，保存 PNG 可保留轮廓外的透明区域。",9,386,569,28,u.Mid,SnapUi.Muted);
             var pin=pages[3];
             Row(pin,196,"重叠钉图","首次拖放记住右上角。以后可右键钉图重设位置");
             stackToggle=Switch(pin,211,"重叠钉图，按图片右上角对齐",false);
@@ -76,7 +100,7 @@ namespace DefuSnap {
                 if(TransparencyPreview!=null)TransparencyPreview(value);
             });
             u.Button(pin,"重置位置","","normal",u.R(471,348,105,35),delegate{if(ResetBallRequested!=null)ResetBallRequested();});
-            Note(pin,"0% 完全可见，100% 完全透明。贴图透明度只影响桌面显示，不改变原图。",395);
+            Note(pin,"向左变浅，最左 100% 完全透明。向右变深，最右 0% 完全可见。原图不变。",395);
             Folder=savedFolder=DefaultFolder;
             Caption(storage,"历史截图保存路径",14,134,228,31,u.Strong,SnapUi.Ink);
             path=new TextBox{ReadOnly=true,Font=u.Mid,BackColor=SnapUi.Background,ForeColor=SnapUi.Ink,AccessibleName="历史截图保存路径",Text=Folder,Bounds=u.R(9,177,565,33)};
@@ -98,8 +122,8 @@ namespace DefuSnap {
             slider.ValueChanged+=delegate{amount.Text=slider.Value+"%";preview(slider.Value);Changed();};
             return slider;
         }
-        // Retain the native TrackBar input, accessibility and value mapping.
-        // Use its own thumb rectangle so painted and draggable positions agree.
+        // Reverse the native thumb, preserving the stored transparency and
+        // accessibility value. Read its physical position for custom painting.
         sealed class TransparencyTrack : TrackBar
         {
             const int GetThumbRect=0x419,GetChannelRect=0x41a;
@@ -111,6 +135,7 @@ namespace DefuSnap {
             readonly SnapHover hover;
             internal TransparencyTrack(SnapUi u){
                 ui=u;hover=new SnapHover(this);
+                RightToLeft=RightToLeft.Yes;
                 BackColor=Color.White;Cursor=Cursors.Hand;TickStyle=TickStyle.None;
                 SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
             }
@@ -129,23 +154,22 @@ namespace DefuSnap {
         void CreateKeys(){
             var host=pages[2];
             Header(host,"快捷键");
-            Card(host,71,200,148);
+            Card(host,71,290,118,163,238);
             u.Button(host,"恢复默认","","normal",u.R(417,3,130,34),delegate{
                 foreach(var b in Shortcuts.All)boxes[b.Id].Stop(b.Original);
-                key.Stop(Keys.Control|Keys.Alt|Keys.F8);clipboardBox.Stop(Keys.F3);clipboardToggle.Checked=true;DoubleAction(false);
+                key.Stop(Keys.Control|Keys.Alt|Keys.F8);clipboardBox.Stop(Keys.F3);clipboardToggle.Checked=true;SetAccess(new AccessKeys());DoubleAction(false);
             });
             Caption(host,"全局截图键在「通用设置」。单击按键框录入，保存设置后生效。",9,43,540,27,u.Small,SnapUi.Muted);
-            Caption(host,"剪切板钉图",9,77,213,34,u.Strong,SnapUi.Ink);
-            clipboardBox=new KeyBox(u,Keys.F3){Bounds=u.R(246,76,226,36),AccessibleName="剪切板钉图全局快捷键"};
-            clipboardBox.Changed+=Changed;host.Controls.Add(clipboardBox);
-            clipboardToggle=new Toggle(u){AccessibleName="启用剪切板钉图快捷键",Bounds=u.R(500,81,46,25),Checked=true};
-            clipboardToggle.CheckedChanged+=delegate{clipboardBox.Enabled=clipboardToggle.Checked;Changed();};
-            host.Controls.Add(clipboardToggle);
-            Caption(host,"需启用钉图。按键将文字或图片钉到桌面，关闭右侧开关可释放全局键。",9,115,540,27,u.Small,SnapUi.Muted);
-            Caption(host,"双击钉图",9,160,220,34,u.Strong,SnapUi.Ink);
-            closePin=u.Button(host,"关闭钉图","","record",u.R(320,158,109,36),delegate{DoubleAction(false);});
-            editPin=u.Button(host,"进入编辑","","normal",u.R(437,158,110,36),delegate{DoubleAction(true);});
-            int y=205;
+            var defaults=new AccessKeys();
+            clipboardBox=GlobalRow(host,"剪切板钉图",76,Keys.F3,out clipboardToggle);
+            historyBox=GlobalRow(host,"历史截图",123,defaults.History,out historyToggle);
+            rackBox=GlobalRow(host,"晾衣架",168,defaults.Rack,out rackToggle);
+            savedAccess=Access.Encode();
+            Caption(host,"右侧开关可释放全局键。调出晾衣架前，请先在「钉图设置」开启并挂图。",9,206,540,27,u.Small,SnapUi.Muted);
+            Caption(host,"双击钉图",9,248,220,34,u.Strong,SnapUi.Ink);
+            closePin=u.Button(host,"关闭钉图","","record",u.R(320,246,109,36),delegate{DoubleAction(false);});
+            editPin=u.Button(host,"进入编辑","","normal",u.R(437,246,110,36),delegate{DoubleAction(true);});
+            int y=295;
             var now=Shortcuts.Snapshot();
             foreach(bool pin in new[]{true,false}){
                 Caption(host,pin?"钉图操作":"截图与编辑",9,y,540,36,u.Strong,SnapUi.Dark);

@@ -42,7 +42,7 @@ namespace DefuSnap
                 ratio=1;
                 if(!selection.IsEmpty)selection=InsideRatio(selection,1);
             }else ratio=0;
-            if(NeedsTrace && protecting)EnableEditing();
+            SavePreference("Capture.Profile",-(int)next);
             mode=Mode.Select;active=-1;
             LayoutTools();RefreshHover();Invalidate();
         }
@@ -97,14 +97,15 @@ namespace DefuSnap
             }
         }
         string SelectionHint(){
-            if(outline==Outline.Free)return "按住左键画轮廓 · 松开自动闭合 · Esc 返回";
+            if(outline==Outline.Free)return "按住左键画轮廓 · 松开自动闭合 · Esc 取消";
             if(outline==Outline.Polygon)return "逐点单击 · 双击或回车闭合 · 退格撤回";
             if(DirectAction=="ocr")return "框选后直接识别文字 · Esc 退出";
             if(DirectAction=="pin")return "框选后直接钉图 · Esc 退出";
             if(outline==Outline.Round)return "框选后拖动右上蓝色圆点调圆角";
             if(outline==Outline.Ellipse)return "拖动框选椭圆 · 拉动边框可调整宽高";
             if(outline==Outline.Triangle)return "框选后可单独拖动三个蓝色顶点";
-            return (IsShaped?profileNames[(int)outline]+" · ":"")+"单击选窗口 · 拖动框选 · Tab 切换区域 · Esc 退出";
+            return (IsShaped?profileNames[(int)outline]+" · ":"")+
+                (targets!=null?"单击选窗口 · 拖动框选 · Tab 切换区域 · Esc 退出":"拖动框选 · Esc 退出");
         }
         bool ProfilePress(Rectangle panel){
             if(ShapeButton(panel).Contains(mouse)){
@@ -198,6 +199,7 @@ namespace DefuSnap
                 return true;
             }
             if(e.Button!=MouseButtons.Left)return false;
+            if(protecting)EnableEditing();
             Point p=Clamp(Local(mouse),whole);
             bool close=trace.Count>2 && Math.Abs(p.X-trace[0].X)<U(9) && Math.Abs(p.Y-trace[0].Y)<U(9);
             if(!close)AddTracePoint(p);
@@ -208,7 +210,10 @@ namespace DefuSnap
         bool TraceKey(Keys key)
         {
             if(!NeedsTrace || !selection.IsEmpty)return false;
-            if(key==Keys.Escape)ClearTrace();
+            if(key==Keys.Escape){
+                if(trace.Count==0 && pendingShape==null)Close();
+                else ClearTrace();
+            }
             else if(key==Keys.Enter && drag==Drag.None)FinishTrace();
             else if(key==Keys.Back || key==(Keys.Control|Keys.Z)){
                 if(trace.Count>0)trace.RemoveAt(trace.Count-1);Invalidate();

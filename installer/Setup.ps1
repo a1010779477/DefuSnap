@@ -67,7 +67,15 @@ function New-DefuSetup {
         $manifest=[IO.File]::ReadAllText("$src\DefuSnap.manifest").Replace('name="DefuSnap"','name="DefuSnap.Setup"')
         if ($Platform -eq 'x86') { $manifest=$manifest.Replace('processorArchitecture="amd64"','processorArchitecture="x86"') }
         [IO.File]::WriteAllText("$stage\Setup.manifest",$manifest)
-        [IO.File]::WriteAllText("$stage\Version.cs",('[assembly:System.Reflection.AssemblyVersion("'+$version+'.0")]'))
+        $trial=$current.UpgradeCode -in '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}','{8764BA15-E185-4AE1-878C-5222C632429B}'
+        $suffix=if($trial){'Preview210'}else{''}
+        $label=if($trial){' 试用版'}else{''}
+        $metadata='[assembly:System.Reflection.AssemblyVersion("'+$version+'.0")]'
+        $metadata+='[assembly:System.Reflection.AssemblyFileVersion("'+$version+'.0")]'
+        $displayVersion=if($trial){$version+'-preview'}else{$version}
+        $metadata+='[assembly:System.Reflection.AssemblyInformationalVersion("'+$displayVersion+'")]'
+        $metadata+='internal static class SetupChannel { internal const string Suffix="'+$suffix+'", Label="'+$label+'"; }'
+        [IO.File]::WriteAllText("$stage\Version.cs",$metadata)
         & $csc /nologo /codepage:65001 /optimize+ /target:winexe "/platform:$Platform" "/win32manifest:$stage\Setup.manifest" "/win32icon:$src\Brand.ico" "/resource:$src\Brand.png,Defu.Brand.png" "/out:$stage\Setup.exe" "/resource:$stage\list.txt,packages" @resources "$src\Brand.cs" "$stage\Version.cs" "$PSScriptRoot\Setup.cs" "$PSScriptRoot\InstallLocation.cs"
         if ($LASTEXITCODE) { throw 'Setup build failed' }
         [IO.File]::Copy("$stage\Setup.exe",$target,$true)

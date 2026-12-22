@@ -24,14 +24,20 @@ namespace DefuSnap
         internal int PinPercent {get;private set;}
         internal int PinStyle {get{return pinStyle;}}
         public event Action PinSettingsRequested;
-        internal void Appearance(int style,int offset,int percent,bool hints,bool rack,bool top,bool toRack){
-            PinTopmost=top;PinToRack=toRack;
-            Rack=rack;
-            PinHints=hints;
-            pinStyle=style;PinOffset=offset;PinPercent=percent;
-            pinToggle.Checked=true;
+        internal void ReflectPinSettings(PinSettingsForm dialog){
+            PinTopmost=dialog.PinTopmost;PinToRack=dialog.PinToRack;
+            savedRack=Rack=dialog.RackEnabled;
+            savedHints=PinHints=dialog.ShowHints;
+            savedStyle=pinStyle=dialog.StyleIndex;
+            savedOffset=PinOffset=dialog.TopOffset;
+            savedPercent=PinPercent=dialog.ScalePercent;
+            savedExtra=DesktopPinOptions.ApplyPinSettings(savedExtra,dialog);
+            pinOptions=DesktopPinOptions.Parse(savedExtra.Split('|'));
+            savedPins=pinToggle.Checked=true;
             pinToggle.Parent.Invalidate();
-            Changed();
+            notice="钉图设置已保存并生效。";
+            UpdateState();
+            if(Dirty && !RecordingHotkey)summary.Text="钉图设置已生效。其他修改请点「保存设置」。";
         }
         bool savedPins;
         int savedStyle;
@@ -69,7 +75,7 @@ namespace DefuSnap
             savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "一得截图工具 · 2.0.0 正式版";
+            Text = "一得截图工具 · 2.1.0 正式版";
             AutoScaleMode=AutoScaleMode.None;Font=u.Normal;BackColor=Color.White;
             StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;ClientSize=u.R(0,0,810,600).Size;DoubleBuffered=true;
@@ -79,7 +85,7 @@ namespace DefuSnap
                 e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 e.Graphics.DrawImage(logo,u.R(14,20,44,44));
                 u.Text(e.Graphics,"一得截图工具",u.Strong,SnapUi.Ink,u.R(65,18,107,25));
-                u.Text(e.Graphics,"2.0.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
+                u.Text(e.Graphics,"2.1.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
                 using(var line=new Pen(SnapUi.Line,Math.Max(1,u.Scale))){
                     e.Graphics.DrawLine(line,rail.Width-1,0,rail.Width-1,rail.Height);
                     e.Graphics.DrawLine(line,u.P(19),u.P(382),u.P(157),u.P(382));
@@ -153,9 +159,9 @@ namespace DefuSnap
             Note(storage,"普通标注可以再次编辑。马赛克和遮挡贴画在确认后永久合并。",329);
             var pin=pages[3];Header(pin,"钉图与悬浮球");
             Card(pin,44,389,117,188,258,307,343);
-            Row(pin,54,"启用钉图","可从截图工具栏或历史记录钉到桌面");
+            Row(pin,54,"启用钉图","可从截图工具栏或历史记录钉到桌面或晾衣架");
             pinToggle=Switch(pin,64,"启用钉图",enablePins);
-            Row(pin,127,"钉图方式与晾衣架","统一置顶、快捷钉图去向、晾绳高度和挂图大小");
+            Row(pin,127,"钉图方式与晾衣架","置顶、阴影、保存历史、截图时隐藏和钉图去向");
             u.Button(pin,"钉图设置","pin","normal",u.R(428,134,148,39),delegate{if(PinSettingsRequested!=null)PinSettingsRequested();});
             var save=u.Button(this,"保存设置","check","primary",u.R(664,541,120,40),delegate{Save();});
             AcceptButton=save;
@@ -241,7 +247,7 @@ namespace DefuSnap
         {
             get { int n; return Int32.TryParse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0; }
         }
-        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty); } }
+        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty || (savedAccess!=null && savedAccess!=Access.Encode())); } }
         void Step(int d) { number.Text = Math.Min(1000, Math.Max(1, Limit + d)).ToString(); }
         bool Save()
         {
@@ -251,7 +257,7 @@ namespace DefuSnap
                 MessageBox.Show(this, "请输入 1 到 1000 之间的整数。", "保留历史截图", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 number.Focus(); number.SelectAll(); return false;
             }
-            string error=Shortcuts.Validate(Bindings,key.Value,ActiveClipboardKey);
+            string error=Shortcuts.Validate(Bindings,key.Value,ActiveClipboardKey,Access.ActiveHistory,Access.ActiveRack);
             if(error!=null){MessageBox.Show(this,error,"请调整快捷键");return false;}
             try { error = apply(key.Value, auto.Checked, n, quality, pinToggle.Checked, pinStyle); }
             catch (Exception ex) { error = ex.Message; }
@@ -260,7 +266,7 @@ namespace DefuSnap
                 MessageBox.Show(this, error, "设置未保存", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return false;
             }
-            SaveMoreState();
+            SaveMoreState();savedAccess=Access.Encode();
             savedPins=pinToggle.Checked; savedStyle=pinStyle;savedOffset=PinOffset;savedPercent=PinPercent;savedHints=PinHints;
             savedLimit = n; savedAuto = auto.Checked; savedKey = key.Value; savedQuality = quality;
             number.Text = n.ToString(); warning = ""; notice = "设置已保存。"; UpdateState(); return true;

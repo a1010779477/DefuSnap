@@ -103,7 +103,7 @@ namespace DefuSnap
                 shelf.SetDefaults(true,true);
                 shelf.Add(new Bitmap(192,80),plainText:text);
                 var card=shelf.Pages[0];
-                Check(shelf.Floating(card) && card.HistoryPath==null,"text card goes to desktop without history");
+                Check(!shelf.Floating(card) && card.HistoryPath==null,"text card follows rack destination without history");
                 Check(card.PlainText==text,"original text preserves whitespace and punctuation");
                 using(var pixels=card.Read(Size.Empty))
                 using(var copy=new PinnedPage(501,pixels))
@@ -209,7 +209,7 @@ namespace DefuSnap
                 shelf.Add(new Bitmap(179,69),new Rectangle(0,0,179,69));
                 var second=windows[shelf.Pages[0].Id];
                 Check(second.ImageBounds==new Rectangle(where.Right-179,where.Top,179,69),"second pins to exact corner");
-                shelf.Add(new Bitmap(36,82),new Rectangle(10,10,36,82),null,false,true);
+                shelf.Add(new Bitmap(36,82),new Rectangle(10,10,36,82));
                 var quick=windows[shelf.Pages[0].Id];
                 Check(quick.ImageBounds==new Rectangle(where.Right-36,where.Top,36,82),"quick capture with different size");
                 shelf.RememberDrop(shifted,true);

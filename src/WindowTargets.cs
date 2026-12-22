@@ -8,7 +8,7 @@ namespace DefuSnap
 {
     // Snapshot z-order before showing the overlay. Do not query text, automation
     // providers or send messages to an unresponsive application while selecting.
-    internal sealed class WindowTargets {
+    internal sealed partial class WindowTargets {
         [StructLayout(LayoutKind.Sequential)]
         struct Bounds {public int l,t,r,b;public Rectangle Rect{get{return Rectangle.FromLTRB(l,t,r,b);}}}
         delegate bool Visitor(IntPtr h,IntPtr param);
@@ -25,6 +25,11 @@ namespace DefuSnap
         readonly Bitmap screen;
         public WindowTargets(Rectangle desktop,Bitmap frozen){
             area=desktop;screen=frozen;
+#if !TEST_LAYOUT
+            Snapshot();
+#endif
+        }
+        void Snapshot(){
             EnumWindows(delegate(IntPtr h,IntPtr unused){
                 if(!IsWindowVisible(h)||IsIconic(h))return true;
                 int hidden;

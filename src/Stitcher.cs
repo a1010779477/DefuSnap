@@ -9,14 +9,16 @@ namespace DefuSnap
 {
     // Translation-only registration.  The last accepted frame remains the
     // reference after an uncertain match: the user can always scroll back.
-    internal sealed class Stitcher : IDisposable
+    internal sealed partial class Stitcher : IDisposable
     {
         // Scroll coordinates and registration stay at native resolution.
         // Only the final bitmap must fit in the editor / image import budget.
-        // 240000 px occupies at most 1876 columns, below TileKey's stride.
+        // 480000 px occupies at most 3751 columns, below TileKey's stride.
         const int Side=128, OutputSide=60000, OutputPixels=64000000;
-        const int CanvasSide=240000;
-        static readonly int CanvasPixels=Environment.Is64BitProcess?256000000:96000000;
+        const int CanvasSide=480000;
+        // Only visited tiles are allocated. Leave room for the export and
+        // check available RAM and address space on each expansion in Reserve.
+        static readonly int CanvasPixels=Environment.Is64BitProcess?1024000000:128000000;
         internal bool AtLimit {get;private set;}
         internal Size RequestedSize {get;private set;}
         internal static bool FitsCanvas(Size size){
@@ -72,6 +74,8 @@ namespace DefuSnap
         Point? rejectedOffset;
         Point rejectedNative;
         public Point NativeHint {get;set;}
+        internal int WordPixels {get;set;}
+        internal bool WordHorizontal {get;set;}
         int rejectedDirection;
         bool rejectedLock;
         readonly Dictionary<int,int> uniqueLines=new Dictionary<int,int>();
@@ -168,6 +172,9 @@ namespace DefuSnap
         // dominating the estimate. Only changed pixels can propose a motion.
         bool Prepare()
         {
+            // On a map the next viewport may bring a shore back into the
+            // previous label's rectangle. Only mask the current comparison.
+            if(axis==2)overlay=null;
             sampleCount=0;
             int step=Math.Max(1,(int)Math.Ceiling(Math.Sqrt(w*h/160000.0)));
             int mx=Math.Min(21,Math.Max(7,w/26)),my=Math.Min(21,Math.Max(7,h/26));
@@ -204,11 +211,13 @@ namespace DefuSnap
             return !Unchanged;
         }
         const int Bands=48;
-        bool[] overlay;
+        bool[] overlay,panMask;
         void ClearOverlay()
         {
+            if(axis==2 && overlay==null)overlay=panMask;
             if(overlay==null)overlay=new bool[w*h];
             else Array.Clear(overlay,0,overlay.Length);
+            if(axis==2)panMask=overlay;
         }
         void Mask(int left,int top,int right,int bottom,int pad)
         {
@@ -415,23 +424,37 @@ namespace DefuSnap
         {
             Array.Clear(heads,0,heads.Length); Array.Clear(frequency,0,frequency.Length);
             int count = 0, skip = Math.Max(1,(sampleCount+6399)/6400);
-            for(int i=0;i<sampleCount;i+=skip)
+            // A fast turn may leave only a narrow strip in common. If
+            // texture is sparse, try a second interleaved set of anchors
+            // without paying for a second scan of the incoming frame.
+            for(int pass=0;pass<2;pass++)
             {
-                int p=samples[i];
-                if (!Edge(before,p,1) || !Edge(before,p,w)) continue;
-                int key=Fingerprint(before,p), index=key&65535;
-                if (frequency[index] >= 14) continue;
-                frequency[index]++;
-                count++;
-                keys[count]=key; anchors[count]=p;
-                links[count]=heads[index]; heads[index]=count;
+                if(pass!=0 && (skip==1 || count>=1000))break;
+                for(int i=pass*(skip/2);i<sampleCount && count+1<keys.Length;i+=skip)
+                {
+                    int p=samples[i];
+                    if (!Edge(before,p,1) || !Edge(before,p,w)) continue;
+                    int key=Fingerprint(before,p), index=key&65535;
+                    if (frequency[index] >= 14) continue;
+                    frequency[index]++;
+                    count++;
+                    keys[count]=key; anchors[count]=p;
+                    links[count]=heads[index]; heads[index]=count;
+                }
             }
             if (count<3) return;
+            int usable=0;
+            for(int i=1;i<=count;i++)if(frequency[keys[i]&65535]<14)usable++;
+            if(usable<3)return;
+            // Scan every row with a different horizontal phase. A fixed pixel
+            // lattice can miss *all* anchors after a one-pixel diagonal turn.
+            // Keep the full scan when only a few landmarks are available.
+            int stride=Math.Min(1+(w*h-1)/1050000,Math.Max(1,usable/112));
             Dictionary<int,int> bins = new Dictionary<int,int>();
             for (int y=7;y<h-7;y++)
             {
-                int p=y*w+7;
-                for (int x=7;x<w-7;x++,p++)
+                int first=7+(int)(unchecked((uint)y*2654435761u)>>16)%stride;
+                for (int x=first,p=y*w+x;x<w-7;x+=stride,p+=stride)
                 {
                     if (after[p]==before[p] || !Edge(after,p,1) || !Edge(after,p,w)) continue;
                     int key=Fingerprint(after,p), index=key&65535;
@@ -441,7 +464,7 @@ namespace DefuSnap
                         if (key!=keys[j]) continue;
                         int q=anchors[j];
                         int dy=q/w-y, dx=q%w-x;
-                        if (dx==0 || dy==0 || Math.Abs(dy)>h*6/7 || Math.Abs(dx)>w*6/7) continue;
+                        if (dx==0 || dy==0 || Math.Abs(dy)*10>h*9 || Math.Abs(dx)*10>w*9) continue;
                         int id=(dy+h)*(w*2)+dx+w;
                         int n;
                         if (!bins.TryGetValue(id,out n) && bins.Count>64000) continue;
@@ -502,6 +525,37 @@ namespace DefuSnap
                 r+=a>b?a-b:b-a;
             }
             return r;
+        }
+        // A caret and several proofing marks can change independently during
+        // a Word redraw. Only tolerate such scattered outliers if distinctive
+        // scan lines at widely separated positions prove the same translation.
+        // Repeated paragraphs, grid lines and whitespace cast no votes.
+        bool DocumentLines(Point d)
+        {
+            if((d.X==0)==(d.Y==0) || !AlignedWithHint(d))return false;
+            bool vertical=d.Y!=0;
+            int move=vertical?d.Y:d.X,stride=vertical?w:1,step=vertical?1:w;
+            int start=vertical?y0:x0,end=vertical?y1:x1;
+            int cross=vertical?x0:y0,width=(vertical?x1:y1)-cross;
+            int lo=start+Math.Max(0,-move),hi=end-Math.Max(0,move);
+            if(hi-lo<72 || width<96)return false;
+            uniqueLines.Clear();currentLines.Clear();
+            for(int i=start;i<end;i++){
+                int p=i*stride+cross*step;
+                int a=LineHash(before,p,step,width),b=LineHash(after,p,step,width);
+                uniqueLines[a]=uniqueLines.ContainsKey(a)?-1:i;
+                currentLines[b]=currentLines.ContainsKey(b)?-1:i;
+            }
+            int votesFor=0,votesAgainst=0,areas=0,mask=0;
+            foreach(var line in currentLines){
+                int src,dst=line.Value;
+                if(dst<lo || dst>=hi || !uniqueLines.TryGetValue(line.Key,out src) || src<0 || src==dst)continue;
+                if(src-dst!=move){votesAgainst++;continue;}
+                int bit=1<<((dst-lo)*6/(hi-lo));
+                if((mask&bit)==0){areas++;mask|=bit;}
+                votesFor++;
+            }
+            return areas>=3 && votesFor>=Math.Max(9,(hi-lo)/32) && votesFor>votesAgainst*5;
         }
         double Validate(Point d)
         {
@@ -565,8 +619,9 @@ namespace DefuSnap
                 // table rows with different labels instead disagree throughout
                 // the viewport. Never discard a whole differing column.
                 int badWidth=lastBadX-firstBadX,badHeight=lastBadY-firstBadY;
-                if(badHeight*5>height || badWidth<width/4 && bad>Math.Max(3,count/70))
-                    return 2.0;
+                if(badHeight*5>height || badWidth<width/4 && bad>Math.Max(3,count/70)){
+                    if(bad*40>count || residual*16>signal || !DocumentLines(d))return 2.0;
+                }
             }
             return (double)residual/signal;
         }
@@ -611,6 +666,54 @@ namespace DefuSnap
             int c=a.error.CompareTo(b.error);
             return c==0?b.strength.CompareTo(a.strength):c;
         }
+        // A panning map redraws labels and loads tiles independently. One
+        // late tile must not invalidate a translation proved across the rest
+        // of the view. A static margin, moving popup or repeated grid alone
+        // is not sufficient evidence. Test changed corners in both directions.
+        double PanScore(Point d,double error)
+        {
+            if(axis!=2 || ExpectedOffset.HasValue || !NativeHint.IsEmpty ||
+               w<480 || h<320 || sampleCount<140 || !AlignedWithHint(d))return 2;
+            int l=8+Math.Max(0,-d.X),t=8+Math.Max(0,-d.Y);
+            int width=w-Math.Abs(d.X)-16,height=h-Math.Abs(d.Y)-16;
+            if(width<Math.Max(240,w/3) || height<Math.Max(160,h/3))
+                return FastPanScore(d,l,t,width,height);
+            if(error>0.48)return 2;
+            int shift=d.X+d.Y*w,skip=Math.Max(1,sampleCount/6000);
+            var votes=new int[48];
+            var counts=new int[48];
+            var distinct=new HashSet<int>();
+            int good=0,total=0;
+            for(int i=skip/2;i<sampleCount;i+=skip){
+                int p=samples[i];
+                if(Dist(before[p],after[p])<55)continue;
+                for(int reverse=0;reverse<=1;reverse++){
+                    int x=p%w-l-reverse*d.X,y=p/w-t-reverse*d.Y;
+                    if((uint)x>=width || (uint)y>=height)continue;
+                    int[] a=reverse==0?after:before,b=reverse==0?before:after;
+                    int q=reverse==0?p+shift:p-shift;
+                    if(!Edge(a,p,1) || !Edge(a,p,w))continue;
+                    int cell=y*6/height*8+x*8/width;
+                    counts[cell]++;total++;
+                    if(Dist(a[p],b[q])>72 ||
+                       Dist(a[p-3],b[q-3])+Dist(a[p+3],b[q+3])+
+                       Dist(a[p-3*w],b[q-3*w])+Dist(a[p+3*w],b[q+3*w])>132)continue;
+                    good++;votes[cell]++;
+                    if(distinct.Count<32)distinct.Add(Fingerprint(a,p));
+                }
+            }
+            if(distinct.Count<24 || good<48 || good*10<total*7)return 2;
+            int active=0,agree=0,regions=0;
+            for(int i=0;i<votes.Length;i++){
+                if(counts[i]<3)continue;
+                active++;
+                if(votes[i]<3 || votes[i]*4<counts[i]*3)continue;
+                agree++;regions|=1<<((i/24)*2+(i%8)/4);
+            }
+            if(agree<12 || agree*3<active*2 || regions!=15)return 2;
+            return 0.18+0.4*error+0.3*(total-good)/total;
+        }
+        bool partialPan;
         bool Choose(out Point delta,out bool ambiguous)
         {
             delta=Point.Empty; ambiguous=false;
@@ -629,6 +732,8 @@ namespace DefuSnap
                 if(c.error>0.86 || tried>=8 || (best<0.002 && c.error>0.008))break;
                 tried++;
                 double score=Validate(c.delta);
+                bool partial=score>=0.50;
+                if(partial)score=PanScore(c.delta,c.error);
                 if(score<0.002 && best<0.002 && support>0)
                 {
                     int area=(w-Math.Abs(c.delta.X))*(h-Math.Abs(c.delta.Y));
@@ -637,6 +742,7 @@ namespace DefuSnap
                 }
                 if(score<best)
                 {
+                    partialPan=partial;
                     second=best;
                     best=score;
                     delta=c.delta;
@@ -689,30 +795,57 @@ namespace DefuSnap
         }
         void IndexCanvas()
         {
-            landmarkIndex=new Dictionary<int,Point>();
             int step=Math.Max(2,(int)Math.Ceiling(Math.Sqrt(Bounds.Width*Bounds.Height/900000.0)));
+            int capacity=Bounds.Width*Bounds.Height/(step*step*2);
+            landmarkIndex=new Dictionary<int,Point>(Math.Min(capacity,400000));
             int margin=w<120?7:30;
-            for(int y=Bounds.Top>>7;y<=((Bounds.Bottom-1)>>7);y++)
-            for(int x=Bounds.Left>>7;x<=((Bounds.Right-1)>>7);x++)
+            for(int pass=0;pass<2;pass++)
             {
-                Tile tile;
-                if(!tiles.TryGetValue(TileKey(x*Side,y*Side),out tile))continue;
-                int[] a=tile.color;
-                for(int j=7;j<Side-7;j+=step)
-                for(int i=margin+((j/step*17)%step);i<Side-margin;i+=step)
+                // The wide marker skips 30 pixels on either side of a tile.
+                // Sparse labels can all land in those seams. Only then build
+                // a small reusable strip spanning two neighbouring tiles.
+                if(pass!=0 && (margin==7 || landmarkIndex.Count>=4096))break;
+                int stride=pass==0?Side:4*margin;
+                int[] seam=pass==0?null:new int[stride*Side];
+                for(int y=Bounds.Top>>7;y<=((Bounds.Bottom-1)>>7);y++)
+                for(int x=Bounds.Left>>7;x<=((Bounds.Right-1)>>7);x++)
                 {
-                    int k=j*Side+i;
-                    if(a[k]==0 || !Edge(a,k,1) || !Edge(a,k,Side)) continue;
-                    int signature=Landmark(a,k,Side);
-                    if(landmarkIndex.ContainsKey(signature))landmarkIndex[signature]=Repeated;
-                    else landmarkIndex[signature]=new Point(x*Side+i,y*Side+j);
+                    int id=TileKey(x*Side,y*Side),left=x*Side;
+                    Tile tile;
+                    if(!tiles.TryGetValue(id,out tile))continue;
+                    int[] a=tile.color;
+                    if(pass!=0){
+                        Tile next;
+                        if(!tiles.TryGetValue(id+1,out next))continue;
+                        left+=Side-2*margin;
+                        for(int row=0;row<Side;row++){
+                            Array.Copy(a,(row+1)*Side-2*margin,seam,row*stride,2*margin);
+                            Array.Copy(next.color,row*Side,seam,row*stride+2*margin,2*margin);
+                        }
+                        a=seam;
+                    }
+                    int phase=(int)(unchecked((uint)id*2246822519u)>>16);
+                    for(int j=7+phase%step;j<Side-7;j+=step)
+                    for(int i=margin+((phase+j/step*17)%step);i<stride-margin;i+=step)
+                    {
+                        int k=j*stride+i;
+                        if(a[k]==0 || !Edge(a,k,1) || !Edge(a,k,stride)) continue;
+                        int signature=Landmark(a,k,stride);
+                        Point prior;
+                        if(landmarkIndex.TryGetValue(signature,out prior)){
+                            if(prior!=Repeated)landmarkIndex[signature]=Repeated;
+                        }
+                        else landmarkIndex[signature]=new Point(left+i,y*Side+j);
+                    }
                 }
             }
         }
-        bool CheckCanvas(Point origin)
+        bool CheckCanvas(Point origin,bool strong)
         {
             int step=Math.Max(1,(int)Math.Sqrt((w*h)/66000.0)),n=0,different=0,detail=0;
             int edgeX=Math.Max(x0,Math.Max(4,w/18)),edgeY=Math.Max(y0,Math.Max(4,h/18));
+            ulong matched=0,changed=0;
+            int regions=0,outliers=0;
             for(int y=edgeY;y<y1 && y<h-3;y+=step)
             {
                 int sy=y+origin.Y;
@@ -730,11 +863,24 @@ namespace DefuSnap
                     if(c==0)continue;
                     int p=y*w+x;
                     n++;
-                    if(Dist(c,after[p])>86)different++;
-                    else if(Edge(after,p,1)&&Edge(after,p,w))detail++;
+                    if(Dist(c,after[p])>86){
+                        different++;
+                        ulong bit=1UL<<(y*6/h*8+x*8/w);
+                        if((changed&bit)==0){changed|=bit;outliers++;}
+                    }else if(Edge(after,p,1)&&Edge(after,p,w)){
+                        detail++;
+                        ulong bit=1UL<<(y*6/h*8+x*8/w);
+                        if((matched&bit)==0){matched|=bit;regions++;}
+                    }
                 }
             }
-            return n>Math.Min(1300,w*h/5) && detail>=22 && different<=Math.Max(2,detail/65);
+            if(n<=Math.Min(1300,w*h/5) || detail<22)return false;
+            if(different<=Math.Max(2,detail/65))return true;
+            // Inside an already visited map a fixed zoom button can differ
+            // from the imagery preserved in the canvas. Require distributed
+            // texture and only a few localized mismatches for this recovery.
+            return strong && axis==2 && Bounds.Contains(new Rectangle(origin,new Size(w,h))) &&
+                regions>=12 && outliers<=5 && different*120<=n && different*5<=detail;
         }
         bool Relocate(out Point delta)
         {
@@ -745,18 +891,34 @@ namespace DefuSnap
             int highest=0,second=0;
             long winner=0;
             int margin=w<120?7:30;
-            for(int y=7;y<h-7;y++)
-            for(int x=margin,p=y*w+x;x<w-margin;x++,p++)
+            // Full patch hashing at every pixel stalls large maps on each
+            // rejected frame. Probe the whole viewport at bounded density.
+            // For sparse text, repeat more densely without double voting.
+            int stride=1+(w*h-1)/220000;
+            for(int pass=0;pass<2;pass++)
             {
-                if(!Edge(after,p,1)||!Edge(after,p,w))continue;
-                Point source;
-                if(!landmarkIndex.TryGetValue(Landmark(after,p,w),out source) || source==Repeated)continue;
-                int dx=source.X-x-Position.X,dy=source.Y-y-Position.Y;
-                if((axis==0 && dx!=0)||(axis==1 && dy!=0)||(dx==0&&dy==0))continue;
-                long key=((long)dx<<32)|(uint)dy;
-                int count;
-                if(!counts.TryGetValue(key,out count)&&counts.Count>60000)continue;
-                counts[key]=count+1;
+                counts.Clear();
+                int probes=0,best=0;
+                for(int y=7;y<h-7;y++)
+                {
+                    int first=margin+(int)(unchecked((uint)y*3266489917u)>>16)%stride;
+                    for(int x=first,p=y*w+x;x<w-margin;x+=stride,p+=stride)
+                    {
+                        if(!Edge(after,p,1)||!Edge(after,p,w))continue;
+                        probes++;
+                        Point source;
+                        if(!landmarkIndex.TryGetValue(Landmark(after,p,w),out source) || source==Repeated)continue;
+                        int dx=source.X-x-Position.X,dy=source.Y-y-Position.Y;
+                        if((axis==0 && dx!=0)||(axis==1 && dy!=0)||(dx==0&&dy==0))continue;
+                        long key=((long)dx<<32)|(uint)dy;
+                        int count;
+                        if(!counts.TryGetValue(key,out count)&&counts.Count>60000)continue;
+                        counts[key]=++count;
+                        if(count>best)best=count;
+                    }
+                }
+                if(stride==1 || best>=12 || probes>=48000)break;
+                stride=Math.Max(1,stride*probes/180000);
             }
             foreach(var b in counts)
             {
@@ -766,7 +928,7 @@ namespace DefuSnap
             if(highest<6 || highest*2<second*3)return false;
             Point move=new Point((int)(winner>>32),unchecked((int)winner));
             Point next=new Point(Position.X+move.X,Position.Y+move.Y);
-            if(!CheckCanvas(next))return false;
+            if(!CheckCanvas(next,highest>=24 && highest>=second*4))return false;
             delta=move;
             return true;
         }
@@ -868,13 +1030,212 @@ namespace DefuSnap
             if(EdgeMotion(vertical,false,out delta) || EdgeMotion(vertical,true,out delta))return true;
             return axis==2 && (EdgeMotion(!vertical,false,out delta) || EdgeMotion(!vertical,true,out delta));
         }
+        // In print layout a page break can be the only feature in both
+        // views. The normal hover filter ignores broad flat stripes, and
+        // corners / paragraph matching cannot locate two white margins.
+        int PageLine(int[] image,int line,bool horizontal){
+            int white=0,grey=0;
+            for(int j=0;j<17;j++){
+                int p=horizontal?(j+2)*h/21*w+line:line*w+(j+2)*w/21;
+                int c=image[p],r=(c>>16)&255,g=(c>>8)&255,b=c&255;
+                int lo=Math.Min(r,Math.Min(g,b)),hi=Math.Max(r,Math.Max(g,b));
+                if(lo>=252)white++;
+                else if(lo>=158 && lo<=246 && hi-lo<=30)grey++;
+            }
+            return white>=15?1:grey>=15?2:0;
+        }
+        bool Divider(int[] image,bool horizontal,out int top,out int bottom){
+            top=bottom=-1;
+            int length=horizontal?w:h,pad=Math.Min(24,length/12);
+            for(int y=0;y<length;){
+                if(PageLine(image,y,horizontal)!=2){y++;continue;}
+                int start=y++;
+                while(y<length && PageLine(image,y,horizontal)==2)y++;
+                if(y-start<3 || y-start>length/4)continue;
+                // A divider may enter or leave through the selection edge.
+                // Require a plain paper margin on every visible side.
+                if(start>0 && y<length && y-start<6)continue;
+                bool ok=true;
+                for(int i=2;i<=pad && ok;i+=3){
+                    if(start-i>=0 && PageLine(image,start-i,horizontal)!=1)ok=false;
+                    if(y+i-1<length && PageLine(image,y+i-1,horizontal)!=1)ok=false;
+                }
+                if(!ok)continue;
+                if(top>=0)return false;
+                top=start;bottom=y;
+            }
+            return top>=0;
+        }
+        bool PageMotion(out Point delta){
+            delta=Point.Empty;
+            bool horizontal=axis==1 || (axis==2 && WordHorizontal);
+            int length=horizontal?w:h,cross=horizontal?h:w;
+            if(ExpectedOffset.HasValue || cross<96 || length<128 || sampleCount==0)return false;
+            int a,b,c,d;
+            if(!Divider(before,horizontal,out a,out b) || !Divider(after,horizontal,out c,out d))return false;
+            bool upper=a>0 && c>0,lower=b<length && d<length;
+            if(!upper && !lower || upper && lower && a-c!=b-d)return false;
+            int move=upper?a-c:b-d;
+            if(move==0 || Math.Abs(move)>length*3/4)return false;
+            var shift=horizontal?new Point(move,0):new Point(0,move);
+            if(!AlignedWithHint(shift))return false;
+            // Compare the actual overlap including any text or crop marks.
+            // A grey hover row moving over a stationary page must fail.
+            int start=Math.Max(0,-move),end=Math.Min(length,length-move),bad=0,n=0;
+            int step=Math.Max(1,(int)Math.Sqrt(cross*(end-start)/65000.0));
+            int offset=shift.X+shift.Y*w;
+            for(int y=horizontal?2:start;y<(horizontal?h-2:end);y+=step)
+            for(int x=(horizontal?start:2)+(y/step*13%step);x<(horizontal?end:w-2);x+=step){
+                int p=y*w+x;
+                if(Dist(before[p+offset],after[p])>48)bad++;
+                n++;
+            }
+            if(bad>Math.Max(2,n/1800))return false;
+            delta=shift;
+            return true;
+        }
+        bool SparseMotion(out Point delta)
+        {
+            // One short paragraph surrounded by white space looks like two
+            // tooltip rectangles to the normal overlay filter. Only retry for
+            // a commanded step, with a strong bidirectional match on its axis.
+            delta=Point.Empty;
+            if(DirectionHint<0 || ExpectedOffset.HasValue || !NativeHint.IsEmpty ||
+               overlay==null || sampleCount<28)return false;
+            bool vertical=DirectionHint%2==0;
+            if((vertical && axis==1) || (!vertical && axis==0))return false;
+            var mask=overlay;
+            overlay=null;
+            x0=y0=4;x1=w-4;y1=h-4;
+            candidates.Clear();
+            AxisCandidates(vertical,0);
+            bool ambiguous;
+            if(Choose(out delta,out ambiguous) && AlignedWithHint(delta) &&
+               Probe(delta)<0.05 && Validate(delta)<0.05)return true;
+            overlay=mask;
+            return false;
+        }
+        // A newly exposed map tile can still be solid while the rest of
+        // the map is already moving. Track only solid rectangles touching
+        // a newly uncovered edge, in canvas coordinates, never whole frames.
+        readonly List<Rectangle> pendingTiles=new List<Rectangle>();
+        void TrackEdge(bool side,int move)
+        {
+            int length=side?h:w,depth=side?w:h,along=side?w:1;
+            int stride=(side?1:w)*Math.Sign(-move);
+            int start=move>0?(depth-1)*Math.Abs(stride):0;
+            for(int i=0;i<length && pendingTiles.Count<12;){
+                int a=i,p=start+i*along,c=after[p];
+                while(i<length && after[start+i*along]==c)i++;
+                if(i-a<72 || i-a>Math.Min(1024,length*3/4))continue;
+                int span=Math.Min(1024,Math.Abs(move));
+                for(int j=0;j<i-a && span>=32;j++){
+                    int k=p+j*along;
+                    for(int n=1;n<span;n++)
+                        if(after[k+n*stride]!=c){span=n;break;}
+                }
+                if(span<32)continue;
+                int edge=move>0?depth-span:0;
+                var r=side?new Rectangle(edge,a,span,i-a):new Rectangle(a,edge,i-a,span);
+                r.Offset(Position);
+                if(!pendingTiles.Contains(r))pendingTiles.Add(r);
+            }
+        }
+        bool SameOutsideTiles(){
+            int stable=0;
+            for(int y=5;y<h-5;y+=11)
+            for(int x=5+y%11;x<w-5;x+=11){
+                int p=y*w+x;
+                if(before[p]==after[p]){
+                    if(Edge(before,p,1) && Edge(before,p,w))stable++;
+                    continue;
+                }
+                bool inside=false;
+                foreach(var tile in pendingTiles)
+                    if(tile.Contains(x+Position.X,y+Position.Y)){inside=true;break;}
+                if(!inside && Dist(before[p],after[p])>14)return false;
+            }
+            return stable>=32;
+        }
+        bool ReloadTiles(){
+            bool changed=false;
+            var view=Rectangle.Intersect(new Rectangle(Position.X,Position.Y,w,h),Bounds);
+            for(int i=pendingTiles.Count-1;i>=0;i--){
+                var r=Rectangle.Intersect(view,pendingTiles[i]);
+                if(r.Width<16 || r.Height<16){pendingTiles.RemoveAt(i);continue;}
+                int detail=0;
+                for(int y=r.Top+3;y<r.Bottom-3;y+=4)
+                for(int x=r.Left+3;x<r.Right-3;x+=4){
+                    int p=(y-Position.Y)*w+x-Position.X;
+                    if(Edge(after,p,w) && Edge(after,p,1))detail++;
+                }
+                if(detail<8)continue;
+                for(int y=r.Top;y<r.Bottom;y++)
+                for(int x=r.Left;x<r.Right;){
+                    int n=Math.Min(r.Right-x,Side-(x&(Side-1)));
+                    Tile tile=tiles[TileKey(x,y)];
+                    int k=(y&(Side-1))*Side+(x&(Side-1));
+                    for(int j=0,p=(y-Position.Y)*w+x-Position.X;j<n;j++)
+                        tile.color[k+j]=after[p+j]|unchecked((int)0xff000000);
+                    x+=n;
+                }
+                changed=true;pendingTiles.RemoveAt(i);
+            }
+            if(changed)landmarkIndex=null;
+            return changed;
+        }
+        bool TrySparsePan(out Point delta){
+            delta=Point.Empty;
+            if(axis!=2 || ExpectedOffset.HasValue || !NativeHint.IsEmpty || sampleCount<24 ||
+               !SparsePan(out delta))return false;
+            partialPan=true;
+            overlay=null;
+            x0=y0=0;x1=w;y1=h;
+            return true;
+        }
+        bool FlatPan(out bool same){
+            int first=0;
+            while(first<after.Length && after[first]==before[first])first++;
+            same=first==after.Length;
+            if(same)return true;
+            // While a web map reloads its background, the fixed search
+            // box and zoom buttons may still be visible at their old pixels.
+            int color=after[first],fixedPixels=0;
+            for(int i=0;i<after.Length;i++)
+                if(after[i]!=color && (before[i]!=after[i] || ++fixedPixels>after.Length/8))return false;
+            return true;
+        }
         public bool Add(Bitmap frame)
         {
-            bool repeat=rejected && rejectedDirection==DirectionHint && rejectedOffset==ExpectedOffset && rejectedLock==LockBounds && rejectedNative==NativeHint;
+            partialPan=false;
+            bool repeat=WordPixels==0 && rejected && rejectedDirection==DirectionHint && rejectedOffset==ExpectedOffset && rejectedLock==LockBounds && rejectedNative==NativeHint;
             if(!Read(frame,after,repeat))return false;
             rejected=AtLimit=false;
-            bool prepared=Prepare();
             rejectedNative=NativeHint;
+            // A blank tile cannot anchor a pan. Avoid indexing the entire
+            // canvas during loading, and keep the last proven reference
+            // so a later frame can still match it or an earlier view.
+            bool same;
+            if(axis==2 && WordPixels==0 && NativeHint.IsEmpty && !ExpectedOffset.HasValue &&
+               FlatPan(out same) && (same || pendingTiles.Count==0 || !SameOutsideTiles())){
+                Unchanged=same;
+                rejected=true;rejectedOffset=ExpectedOffset;rejectedDirection=DirectionHint;rejectedLock=LockBounds;
+                Status=Unchanged?"画面未变化":"细节不足，请回滚一点";
+                return false;
+            }
+            bool prepared=Prepare();
+            if(WordPixels!=0 && axis!=(WordHorizontal?0:1) && !ExpectedOffset.HasValue){
+                // Word can report real displacement across featureless white
+                // margins. Still verify the overlap before moving the canvas.
+                if(AddNative(WordHorizontal?new Point(WordPixels,0):new Point(0,WordPixels),true))return true;
+                if(AtLimit)return false;
+            }
+            if(pendingTiles.Count>0 && sampleCount>0 && NativeHint.IsEmpty && !ExpectedOffset.HasValue &&
+               SameOutsideTiles() && ReloadTiles()){
+                int[] temp=before;before=after;after=temp;
+                overlay=null;Unchanged=true;Status="已更新当前画面";
+                return true;
+            }
             if(!ExpectedOffset.HasValue && !NativeHint.IsEmpty){
                 if(AddNative(NativeHint))return true;
                 if(AtLimit)return false;
@@ -885,7 +1246,7 @@ namespace DefuSnap
                 }
             }
             Point guide;
-            if(NativeHint.IsEmpty && EdgeMotion(out guide) && AlignedWithHint(guide))
+            if(NativeHint.IsEmpty && (PageMotion(out guide) || EdgeMotion(out guide) && AlignedWithHint(guide)))
             {
                 // Exact movement can exist even if only the row index changes.
                 overlay=null;
@@ -894,6 +1255,7 @@ namespace DefuSnap
             }
             if(!prepared)
             {
+                if(SparseMotion(out guide) || TrySparsePan(out guide))return Commit(guide,0,0);
                 rejected=true;rejectedOffset=ExpectedOffset;rejectedDirection=DirectionHint;rejectedLock=LockBounds;
                 Status=Unchanged ? "画面未变化" : "细节不足，请回滚一点";
                 return false;
@@ -901,7 +1263,8 @@ namespace DefuSnap
             Point delta;
             bool ambiguous;
             ambiguous=false;
-            if (NativeHint.IsEmpty ? (!Find(out delta,out ambiguous) && !Relocate(out delta)) : !NearExpected(NativeHint,out delta))
+            if (NativeHint.IsEmpty ? (!Find(out delta,out ambiguous) &&
+                (ambiguous || !TrySparsePan(out delta)) && !Relocate(out delta)) : !NearExpected(NativeHint,out delta))
             {
                 rejected=true; rejectedDirection=DirectionHint; rejectedOffset=ExpectedOffset; rejectedLock=LockBounds;
                 Status=ambiguous ? "图案重复，请回滚一点" : "未对齐，请回滚并慢移";
@@ -919,27 +1282,38 @@ namespace DefuSnap
         // A natively reported scroll distance may resolve a perfectly
         // repeated list. It never bypasses an independent overlap check.
         // Called only after Add has loaded this candidate into 'after'.
-        bool AddNative(Point d){
+        bool AddNative(Point d,bool word=false){
             if(d.IsEmpty || (axis==0 && d.X!=0) || (axis==1 && d.Y!=0) ||
                Math.Abs((long)d.X)*4>w*3L || Math.Abs((long)d.Y)*4>h*3L)return false;
             int l=Math.Max(0,-d.X),r=w-Math.Max(0,d.X);
             int t=Math.Max(0,-d.Y),b=h-Math.Max(0,d.Y);
-            int n=0,bad=0,details=0,stride=w*d.Y+d.X;
+            int n=0,bad=0,details=0,paper=0,stride=w*d.Y+d.X;
             int step=Math.Max(1,(int)Math.Sqrt((r-l)*(b-t)/50000.0));
             for(int y=t+1;y<b-1;y+=step){
                 for(int x=l+1+((y/step*17)%step);x<r-1;x+=step){
                     int p=y*w+x;
+                    if(word && Dist(after[p],0xffffff)<28)paper++;
                     if(Dist(after[p],before[p+stride])>28)bad++;
                     else if(Dist(after[p],after[p+1])>40 || Dist(after[p],after[p+w])>40)details++;
                     n++;
                 }
             }
-            if(n<350 || details<20 || bad>Math.Max(2,details/90))return false;
+            bool blank=word && (long)paper*10>=n*9L;
+            if(n<350 || bad>Math.Max(2,details/90))return false;
+            if(details<(word?20:48) && !blank){
+                // A measured native offset can cross a featureless margin.
+                // Verify the entire overlap, including the unsampled border.
+                if(word || bad!=0)return false;
+                for(int y=t;y<b;y++)
+                    for(int p=y*w+l,end=y*w+r;p<end;p++)
+                        if(((after[p]^before[p+stride])&0xffffff)!=0)return false;
+            }
+            if(word){overlay=null;x0=y0=0;x1=w;y1=h;}
             return Commit(d,0,0);
         }
         public bool AddAt(Bitmap frame,Point offset)
         {
-            AtLimit=false;
+            partialPan=AtLimit=false;
             if(Math.Abs((long)offset.X)>w || Math.Abs((long)offset.Y)>h)
             {
                 Unchanged=false; Status="位移超出视口，请回滚一点";
@@ -961,16 +1335,30 @@ namespace DefuSnap
             bool alreadyCovered=combined==Bounds && !HasHoles;
             bool fits=FitsCanvas(combined.Size);
             var visible=Rectangle.Intersect(view,combined);
+            // A commanded fill step should never relocate to a distant
+            // repeated patch, go backwards or leave the preview entirely.
+            if(LockBounds && (visible.Width<=0 || visible.Height<=0 ||
+               (DirectionHint>=0 && (!AlignedWithHint(delta) ||
+                Math.Abs(delta.X)*5>w*4 || Math.Abs(delta.Y)*5>h*4)))){
+                Status="超出补齐范围，请回滚一点";return false;
+            }
             if(!fits || (!alreadyCovered && !visible.IsEmpty && !Reserve(visible,combined.Size,false))){
                 AtLimit=true;
                 RequestedSize=combined.Size;
                 Status=!fits?"已达长图上限，可完成已截部分":"内存余量不足，可完成已截部分";
                 return false;
             }
+            Rectangle prior=Bounds;
             Cover(combined,view);
             Position=next;
             driftX+=shiftX;driftY+=shiftY;
             if(!alreadyCovered) {Paint(after,delta);landmarkIndex=null;}
+            if(pendingTiles.Count>0)ReloadTiles();
+            if(axis==2 && !ExpectedOffset.HasValue && NativeHint.IsEmpty && w>=480 && h>=320){
+                int dx=combined.Width-prior.Width,dy=combined.Height-prior.Height;
+                if(dx>=32)TrackEdge(true,Math.Sign(delta.X)*Math.Min(w,dx));
+                if(dy>=32)TrackEdge(false,Math.Sign(delta.Y)*Math.Min(h,dy));
+            }
             overlay=null;
             int[] buffer=before; before=after; after=buffer;
             Status=HasHoles ? "已对齐，请继续补齐空白" : "已对齐";
@@ -1002,7 +1390,7 @@ namespace DefuSnap
             foreach (Rectangle r in gaps) missing+=r.Width*r.Height;
             Coverage=1.0-(double)missing/(Bounds.Width*Bounds.Height);
         }
-        static int TileKey(int x,int y) { return (y>>7)*2048+(x>>7); }
+        static int TileKey(int x,int y) { return (y>>7)*4096+(x>>7); }
         // Keep the pixels furthest from the moving edges. This handles sticky
         // headers and footers without resampling text or keeping every frame.
         void Paint(int[] frame,Point delta)
@@ -1031,6 +1419,9 @@ namespace DefuSnap
                         int v=1+wy+(axis==0?0:Math.Min(x,w-1-x));
                         if(weight[p]!=0)
                         {
+                            // When only part of a map has loaded, preserve
+                            // already verified pixels across the overlap.
+                            if(partialPan)continue;
                             // Near a large scroll step, the midpoint of the
                             // overlap can lie inside a frozen Excel column.
                             // Prefer content visible on the moving side.
@@ -1126,7 +1517,47 @@ namespace DefuSnap
                 return result;
             }catch{result.Dispose();throw;}
         }
-        public Bitmap Preview(int maxW,int maxH)
+        // Keep geometry with the displayed frame. Painting from the live
+        // engine would race the next worker frame. Drawing the annotations
+        // after scaling keeps even a one-pixel gap visible in the small view.
+        internal sealed class PreviewMap
+        {
+            readonly Rectangle bounds,view;
+            readonly Rectangle[] gaps;
+            internal PreviewMap(Stitcher engine){
+                bounds=engine.Bounds;
+                view=Rectangle.Intersect(bounds,new Rectangle(engine.Position,new Size(engine.w,engine.h)));
+                gaps=engine.gaps.ToArray();
+            }
+            Rectangle Project(Rectangle r,Rectangle box,int minimum){
+                double sx=(double)box.Width/bounds.Width,sy=(double)box.Height/bounds.Height;
+                int x=(int)Math.Floor((r.Left-bounds.Left)*sx);
+                int y=(int)Math.Floor((r.Top-bounds.Top)*sy);
+                int width=Math.Max(minimum,(int)Math.Ceiling((r.Right-bounds.Left)*sx)-x);
+                int height=Math.Max(minimum,(int)Math.Ceiling((r.Bottom-bounds.Top)*sy)-y);
+                width=Math.Min(box.Width,width);height=Math.Min(box.Height,height);
+                return new Rectangle(box.Left+Math.Min(x,box.Width-width),box.Top+Math.Min(y,box.Height-height),width,height);
+            }
+            internal void Draw(Graphics g,Rectangle box){
+                var saved=g.Save();
+                try{
+                    g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.None;
+                    g.SetClip(box,System.Drawing.Drawing2D.CombineMode.Intersect);
+                    if(view.Width>0 && view.Height>0){
+                        Rectangle v=Project(view,box,3);
+                        using(var pen=new Pen(SnapUi.Accent,2))
+                            g.DrawRectangle(pen,v.Left,v.Top,Math.Max(1,v.Width-1),Math.Max(1,v.Height-1));
+                    }
+                    if(gaps.Length>0){
+                        using(var fill=new System.Drawing.Drawing2D.HatchBrush(
+                            System.Drawing.Drawing2D.HatchStyle.WideUpwardDiagonal,
+                            Color.FromArgb(240,157,43),Color.FromArgb(255,214,131)))
+                            foreach(var gap in gaps)g.FillRectangle(fill,Project(gap,box,2));
+                    }
+                }finally{g.Restore(saved);}
+            }
+        }
+        public Bitmap Preview(int maxW,int maxH,bool annotate=true)
         {
             double scale=Math.Min(1.0,Math.Min(maxW/(double)Bounds.Width,maxH/(double)Bounds.Height));
             int pw=Math.Max(1,(int)Math.Round(Bounds.Width*scale)),ph=Math.Max(1,(int)Math.Round(Bounds.Height*scale));
@@ -1154,7 +1585,7 @@ namespace DefuSnap
                                 int sx=xs[k], id=TileKey(sx,sy);
                                 if(id!=last) {tiles.TryGetValue(id,out tile);last=id;}
                                 int c=tile==null ? 0 : tile.color[iy+(sx&(Side-1))];
-                                if(c==0) c=((x+y)%10<5)?0xeaa446:0xffdf9a;
+                                if(c==0)c=0xffffff;
                                 rb[x]+=c&0xff00ff;
                                 green[x]+=(c>>8)&255;
                             }
@@ -1166,18 +1597,13 @@ namespace DefuSnap
                 }
             }
             finally {result.UnlockBits(data);}
-            using(Graphics g=Graphics.FromImage(result))
-            using(Pen pen=new Pen(SnapUi.Accent,2))
-            {
-                g.DrawRectangle(pen,(float)(Position.X-Bounds.Left)*pw/Bounds.Width,
-                    (float)(Position.Y-Bounds.Top)*ph/Bounds.Height,
-                    Math.Max(1,(float)w*pw/Bounds.Width-1),Math.Max(1,(float)h*ph/Bounds.Height-1));
-            }
+            if(annotate)using(Graphics g=Graphics.FromImage(result))
+                new PreviewMap(this).Draw(g,new Rectangle(0,0,pw,ph));
             return result;
         }
         public void Dispose()
         {
-            overlay=null; landmarkIndex=null; tiles.Clear(); gaps.Clear(); before=after=samples=matches=votes=null;
+            overlay=panMask=null; landmarkIndex=null; tiles.Clear(); gaps.Clear(); before=after=samples=matches=votes=null;
         }
     }
 }

@@ -123,7 +123,7 @@ namespace DefuSnap
                 }
                 if (key=="larger" || key=="smaller") {
                     float ratio=key=="larger"?1.2f:1/1.2f;
-                    if (d.IsText) ScaleCaption(ref d,ratio);
+                    if (d.IsText) {ScaleCaption(ref d,ratio);SaveCaptionStyle(d.Look,"txtSize");}
                     else d.Size*=ratio;
                 }
                 if (key=="rotateL") d.Angle-=15;
@@ -220,6 +220,7 @@ namespace DefuSnap
             if(obj.Kind==Mode.Number && obj.Size!=decalStart.Size){
                 numberSize=(int)Math.Round(obj.Size);SaveToolSize();
             }
+            if(obj.IsText && obj.Look.Pixels!=decalStart.Look.Pixels)SaveCaptionStyle(obj.Look,"txtSize");
             List<Decal> prev=Snapshot(); prev[active]=decalStart;
             Remember(new Change { Overlay=prev });
         }

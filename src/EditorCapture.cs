@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace DefuSnap {
@@ -23,16 +24,44 @@ namespace DefuSnap {
             Keys.C,Keys.G,Keys.J,Keys.B,Keys.X
         };
         const int FirstShortcut=13200;
-        internal void PrepareCapture(ScrollPopup popup){
+        // Ratios and free-form outlines are mutually exclusive. Keep their
+        // selection together; never remember points or desktop coordinates.
+        void RestoreProfile(){
+            int profile=Preference("Capture.Profile",0,ratioLabels.Length-1,1-profiles.Length);
+            outline=profile<0?(Outline)(-profile):Outline.Rect;
+            ratio=outline==Outline.Circle?1:Math.Max(0,profile);
+        }
+        internal void PrepareCapture(ScrollPopup popup,string action=null,bool autoDetect=true){
+            if(string.IsNullOrEmpty(action))RestoreProfile();
+            // Native menus still need input forwarding during manual selection.
             popupSnapshot=popup;protecting=true;
-            targets=new WindowTargets(area,source);
-            UpdateTarget(true);
+            candidates.Clear();currentTarget=0;candidate=downTarget=Rectangle.Empty;
+            targets=autoDetect?new WindowTargets(area,source):null;
+            if(targets!=null)UpdateTarget(true);
         }
         protected override bool ShowWithoutActivation {get{return protecting;}}
         // WinForms TopMost activates early during CreateHandle, closing native menus.
         // Apply the native style directly until the user starts editing.
         protected override CreateParams CreateParams{
             get{var cp=base.CreateParams;if(protecting)cp.ExStyle|=0x08000008;return cp;}
+        }
+        [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr hwnd);
+        Timer escapeWatch;
+        bool escapeDown,escapeFromWatch;
+        bool CaptureAcceptsKeys {
+            get{return protecting && Visible && Enabled && IsHandleCreated && IsWindowEnabled(Handle);}
+        }
+        bool EscapePressed(bool down,bool hotkey){
+            if(!down){escapeDown=escapeFromWatch=false;return false;}
+            if(hotkey && escapeFromWatch){escapeFromWatch=false;return false;}
+            if(!hotkey && escapeDown)return false;
+            escapeDown=true;escapeFromWatch=!hotkey;
+            return true;
+        }
+        void WatchEscape(object sender,EventArgs e){
+            if(!EscapePressed(Program.EscapeDown,false) || !CaptureAcceptsKeys)return;
+            var message=new Message();
+            ProcessCmdKey(ref message,Keys.Escape);
         }
         void StartCaptureKeys(){
             if(!protecting)return;
@@ -43,12 +72,20 @@ namespace DefuSnap {
             captureKeys=ScopedCaptureKeys(defaultCaptureKeys);
             for(int i=0;i<captureKeys.Count;i++){
                 Keys k=captureKeys[i];
-                ScrollBridge.RegisterHotKey(Handle,FirstShortcut+i,KeyWindow.Modifiers(k),(uint)(k&Keys.KeyCode));
+                bool bound=ScrollBridge.RegisterHotKey(Handle,FirstShortcut+i,KeyWindow.Modifiers(k),(uint)(k&Keys.KeyCode));
+                if(!bound && k==Keys.Escape)AppLog.Write("截图 Esc 热键已被占用，启用备用检测");
             }
+            // The overlay deliberately leaves focus with the original window.
+            // A registered plain Esc can also miss a press while the modifiers
+            // of the launch shortcut are still down. Check only this key, only
+            // until focus transfers to the editor. One press backs out once.
+            escapeWatch=new Timer{Interval=20};
+            escapeWatch.Tick+=WatchEscape;escapeWatch.Start();
         }
         void StopCaptureKeys(){
             if(!protecting)return;
             protecting=false;
+            if(escapeWatch!=null){escapeWatch.Dispose();escapeWatch=null;}
             if(relay!=null){relay.Dispose();relay=null;}
             if(IsHandleCreated)for(int i=0;i<captureKeys.Count;i++)ScrollBridge.UnregisterHotKey(Handle,FirstShortcut+i);
         }
@@ -65,8 +102,9 @@ namespace DefuSnap {
             if(protecting && m.Msg==0x21){m.Result=(IntPtr)3;return;}
             if(protecting && m.Msg==0x312){
                 int i=m.WParam.ToInt32()-FirstShortcut;
-                if(i>=0&&i<captureKeys.Count&&Visible&&Enabled){
+                if(i>=0&&i<captureKeys.Count&&CaptureAcceptsKeys){
                     var key=captureKeys[i];
+                    if(key==Keys.Escape && !EscapePressed(true,true))return;
                     if((key&Keys.KeyCode)!=Keys.Tab && key!=Keys.Escape && key!=Keys.Enter &&
                         !(AutoText && key==Shortcuts.Actual(Keys.O)) && key!=(Keys.Control|Keys.A) && key!=(Keys.Control|Keys.C) && !selection.IsEmpty)EnableEditing();
                     ProcessCmdKey(ref m,key);return;
@@ -100,14 +138,14 @@ namespace DefuSnap {
             currentTarget=0;candidate=candidates[0];
         }
         bool CycleTarget(Keys key){
-            if((key&Keys.KeyCode)!=Keys.Tab||!selection.IsEmpty||drag!=Drag.None||candidates.Count<1)return false;
+            if(targets==null||(key&Keys.KeyCode)!=Keys.Tab||!selection.IsEmpty||drag!=Drag.None||candidates.Count<1)return false;
             lastSample=mouse;
             currentTarget=(currentTarget+((key&Keys.Shift)!=0?-1:1)+candidates.Count)%candidates.Count;
             candidate=candidates[currentTarget];Invalidate();return true;
         }
         void PaintCandidate(Graphics g){
             if(panoramic)return;
-            if(!NeedsTrace && candidate.Width>0 && candidate.Height>0 && !OverProfiles(mouse)){
+            if(targets!=null && !NeedsTrace && candidate.Width>0 && candidate.Height>0 && !OverProfiles(mouse)){
                 var c=InsideRatio(candidate,ratio);
                 if(c.Width>0 && c.Height>0)using(var path=OutlineAt(c)){
                     var previous=g.Save();
@@ -165,13 +203,15 @@ namespace DefuSnap {
                         if(i>0&&(next.Width<rx[i]||next.Height<ry[i])){BadgeNote("选区太小，请先拉大选区");return true;}
                         if(next!=selection || ratio!=i || IsShaped){RememberSelection();selection=next;}
                     }
-                    outline=Outline.Rect;contour=null;pendingShape=null;ratio=i;ratios=profileMenu=false;AppLog.Write("固定比例 "+ratioLabels[i]);LayoutTools();RefreshHover();Invalidate();break;
+                    outline=Outline.Rect;contour=null;pendingShape=null;ratio=i;ratios=profileMenu=false;
+                    SavePreference("Capture.Profile",i);
+                    AppLog.Write("固定比例 "+ratioLabels[i]);LayoutTools();RefreshHover();Invalidate();break;
                 }
                 return true;
             }
             if(profileMenu){profileMenu=false;Invalidate();}
             if(ratios){ratios=false;Invalidate();if(!bar.Contains(mouse))return true;}
-            if(selection.IsEmpty){UpdateTarget(false);downTarget=candidate;}
+            if(selection.IsEmpty && targets!=null){UpdateTarget(false);downTarget=candidate;}
             return false;
         }
         internal static Rectangle InsideRatio(Rectangle box,int index){

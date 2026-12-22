@@ -20,8 +20,10 @@ $msi=(Get-Item -LiteralPath $MsiPath).FullName
 $current=Get-DefuPackageInfo $msi
 $builtVersion=$current.ProductVersion
 $family=if ($Platform -eq 'x86') { '{4A5695BE-4D16-4BEF-BA72-19AF4CE25DFF}' } else { '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}' }
-if ($current.UpgradeCode -ne $family -or [version]$builtVersion -lt [version]'2.0.0') {
-    throw "请选择与 $Platform 匹配的正式版 MSI。"
+$trialFamily=if ($Platform -eq 'x86') { '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}' } else { '{8764BA15-E185-4AE1-878C-5222C632429B}' }
+$preview=$current.UpgradeCode -eq $trialFamily -and $builtVersion -eq '2.1.0'
+if (!$preview -and ($current.UpgradeCode -ne $family -or [version]$builtVersion -lt [version]'2.0.0')) {
+    throw "请选择与 $Platform 匹配的 MSI。"
 }
 $guide=Get-Item -LiteralPath "$PSScriptRoot\..\src\Guide.txt"
 $notes=Get-Item -LiteralPath "$PSScriptRoot\..\docs\一得截图工具-$builtVersion-更新内容介绍.txt"
@@ -35,6 +37,7 @@ $cache=Join-Path ([IO.Path]::GetTempPath()) ('DefuBuild-'+[Guid]::NewGuid().ToSt
 try {
     $legacy=@()
     foreach ($name in $published.Keys) {
+        if ($preview) { break }
         if (!$name.EndsWith("-$Platform.msi")) { continue }
         if ($LegacyDirectory) {
             $path=(Get-Item -LiteralPath (Join-Path $LegacyDirectory $name)).FullName

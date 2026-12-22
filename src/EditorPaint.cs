@@ -64,6 +64,7 @@ namespace DefuSnap
             }
             return selected?sea:SnapUi.Mix(dark,sea,hover);
         }
+        static bool IsClearButton(string key){return key=="clearAll" || key=="uiClearAll";}
         void PaintButton(Graphics g,ButtonItem b)
         {
             Rectangle r=b.R;
@@ -78,7 +79,7 @@ namespace DefuSnap
             if (b.Key=="confirm") {
                 FillRound(g,r,U(8),SnapUi.Mix(SnapUi.Primary,sea,hover));c=Color.White;
             }
-            else if(hover>0 && (b.Key=="remove" || b.Key=="uiClearAll")){
+            else if(hover>0 && (b.Key=="remove" || IsClearButton(b.Key))){
                 c=SnapUi.Mix(dark,SnapUi.Danger,hover);
                 FillRound(g,r,U(8),SnapUi.Mix(Color.White,Color.FromArgb(255,239,239),hover));
             }
@@ -93,6 +94,7 @@ namespace DefuSnap
                 }
                 return;
             }
+            if(IsClearButton(b.Key)){Label(g,b.Label,r,c,15,true);return;}
             if(b.Key.StartsWith("ui") || b.Key=="ratio"){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
             if(b.Key=="Number"){
                 using(var border=new Pen(c,Math.Max(1f,dpi*1.5f)))g.DrawEllipse(border,cx-U(10),cy-U(10),2*U(10),2*U(10));
@@ -154,14 +156,14 @@ namespace DefuSnap
         {
             var state=g.Save();
             g.TranslateTransform(cx,cy);g.ScaleTransform(factor,factor);
-            if(key=="Number" || key=="ocr"){
+            if(key=="Number" || key=="ocr" || IsClearButton(key)){
                 using(var pen=new Pen(color,1.4f))
                 using(var font=new Font("Microsoft YaHei UI",12,FontStyle.Bold,GraphicsUnit.Pixel))
                 using(var ink=new SolidBrush(color))
                 using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
                     if(key=="Number")g.DrawEllipse(pen,-10,-10,20,20);
-                    else g.DrawRectangle(pen,-9,-9,18,18);
-                    g.DrawString(key=="Number"?"序":"文",font,ink,PointF.Empty,fmt);
+                    else if(key=="ocr")g.DrawRectangle(pen,-9,-9,18,18);
+                    g.DrawString(key=="Number"?"序":key=="ocr"?"文":"清",font,ink,PointF.Empty,fmt);
                 }
             }else if(key=="ratio"){
                 using(var pen=new Pen(color,1.5f)){

@@ -2,8 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows.Forms;
 namespace DefuSnap {
-    // Capture and clipboard pin are global. The editor and pin windows each
-    // have a separate local map.
+    // Global keys must also avoid the local editor and pin bindings.
     internal static class Shortcuts {
         internal sealed class Binding {
             internal readonly string Id,Label;
@@ -61,10 +60,20 @@ namespace DefuSnap {
                 return "剪切板钉图与「"+b.Label+"」重复，请在「快捷键」中更改。";
             return null;
         }
-        internal static string Validate(Dictionary<string,Keys> map,Keys global,Keys pin=Keys.None){
+        internal static string AccessConflict(Dictionary<string,Keys> map,Keys global,Keys pin,Keys history,Keys rack){
+            foreach(var key in new[]{history,rack}){
+                if(key==Keys.None)continue;
+                string action=key==history?"历史截图":"晾衣架";
+                if(!ValidClipboardKey(key))return action+"请使用功能键或带 Ctrl、Alt 的组合键，避开复制、粘贴等常用按键。";
+                if(key==global || key==pin || history==rack)return action+"与其他全局快捷键重复，请更改按键或关闭开关。";
+                foreach(var b in All)if(map[b.Id]==key)return action+"与「"+b.Label+"」重复，请更改按键。";
+            }
+            return null;
+        }
+        internal static string Validate(Dictionary<string,Keys> map,Keys global,Keys pin=Keys.None,Keys history=Keys.None,Keys rack=Keys.None){
             if(!Valid(global) || global==Keys.Escape || global==Keys.Enter || global==Keys.Space || global==Keys.Back || global==Keys.Delete)
                 return "请给截图选择其他按键，最多使用两个修饰键。";
-            string conflict=ClipboardConflict(map,global,pin);
+            string conflict=ClipboardConflict(map,global,pin)??AccessConflict(map,global,pin,history,rack);
             if(conflict!=null)return conflict;
             foreach(var b in All){
                 Keys data=map[b.Id];

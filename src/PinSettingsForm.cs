@@ -11,9 +11,12 @@ namespace DefuSnap
         readonly PinShelf shelf;
         readonly SnapButton[] choices=new SnapButton[PinShelf.Styles.Length];
         readonly Slider offset,zoom;
-        readonly SettingsForm.Toggle hints,rack,topmost;
+        readonly SettingsForm.Toggle hints,rack,topmost,shadow,history,hide;
         readonly SnapButton desktopButton,rackButton;
         internal bool PinTopmost {get{return topmost.Checked;}}
+        internal bool ShowShadow {get{return shadow.Checked;}}
+        internal bool AddToHistory {get{return history.Checked;}}
+        internal bool HideDuringCapture {get{return hide.Checked;}}
         internal bool PinToRack {get;private set;}
         internal bool ShowHints {get{return hints.Checked;}}
         internal bool RackEnabled {get{return rack.Checked;}}
@@ -22,7 +25,15 @@ namespace DefuSnap
         internal int StyleIndex {get{return style;}}
         internal int TopOffset {get{return offset.Value;}}
         internal int ScalePercent {get{return zoom.Value;}}
-        internal PinSettingsForm(PinShelf shelf,int theme,int top,int percent,bool showHints=true,bool rackEnabled=false,bool pinTopmost=true,bool pinToRack=false)
+        SettingsForm.Toggle Switch(string caption,int x,int y,bool value){
+            var toggle=new SettingsForm.Toggle(u){
+                Checked=value,Bounds=u.R(x,y,46,25),BackColor=Color.White,AccessibleName=caption
+            };
+            Controls.Add(toggle);
+            return toggle;
+        }
+        internal PinSettingsForm(PinShelf shelf,int theme,int top,int percent,bool showHints=true,bool rackEnabled=false,
+                                 bool pinTopmost=true,bool pinToRack=false,DesktopPinOptions options=null)
         {
             this.shelf=shelf;style=theme;
             Text="钉图设置 · 一得截图工具";
@@ -32,17 +43,19 @@ namespace DefuSnap
             ClientSize=u.R(0,0,550,620).Size;
             var work=Screen.PrimaryScreen.WorkingArea;
             Location=new Point(work.Left+(work.Width-Width)/2,Math.Max(work.Top,work.Bottom-Height-u.P(24)));
-            topmost=new SettingsForm.Toggle(u){
-                Checked=pinTopmost,Bounds=u.R(457,75,46,25),BackColor=Color.White,AccessibleName="全部钉图置顶"
+            if(options==null)options=new DesktopPinOptions();
+            topmost=Switch("全部钉图置顶",208,63,pinTopmost);
+            shadow=Switch("显示钉图阴影",457,63,options.Shadow);
+            history=Switch("钉图加入历史图组",208,99,options.AddToHistory);
+            hide=Switch("截图时隐藏钉图",457,99,options.HideDuringCapture);
+            desktopButton=u.Button(this,"桌面原位","","normal",u.R(283,134,107,34),delegate{Target(false);});
+            rackButton=u.Button(this,"晾衣架","","normal",u.R(397,134,107,34),delegate{Target(true);});
+            rack=Switch("开启晾衣架",457,200,rackEnabled);
+            rack.CheckedChanged+=delegate{
+                AppLog.Write(RackEnabled?"开启晾衣架预览":"关闭晾衣架预览");
+                Target(RackEnabled);
+                SwitchMode();
             };
-            Controls.Add(topmost);
-            desktopButton=u.Button(this,"桌面","","normal",u.R(302,118,98,34),delegate{Target(false);});
-            rackButton=u.Button(this,"晾衣架","","normal",u.R(406,118,98,34),delegate{Target(true);});
-            rack=new SettingsForm.Toggle(u){
-                Checked=rackEnabled,Bounds=u.R(457,198,46,25),BackColor=Color.White,AccessibleName="开启晾衣架"
-            };
-            rack.CheckedChanged+=delegate{AppLog.Write(RackEnabled?"开启晾衣架预览":"关闭晾衣架预览");SwitchMode();};
-            Controls.Add(rack);
             Target(pinToRack && rackEnabled);
             for(int i=0;i<choices.Length;i++){
                 int n=i;
@@ -52,27 +65,24 @@ namespace DefuSnap
             zoom=new Slider(u,55,180,percent){Bounds=u.R(124,393,309,41),AccessibleName="挂图大小百分比"};
             Controls.Add(offset);Controls.Add(zoom);
             offset.Changed+=Preview;zoom.Changed+=Preview;
-            hints=new SettingsForm.Toggle(u){
-                Checked=showHints,Bounds=u.R(457,460,46,25),BackColor=Color.White,
-                AccessibleName="显示功能提示区"
-            };
+            hints=Switch("显示功能提示区",457,460,showHints);
             hints.CheckedChanged+=delegate{Preview();};
-            Controls.Add(hints);
             u.Button(this,"恢复默认","","flat",u.R(22,558,103,40),delegate{
-                topmost.Checked=true;Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=true;SelectStyle(0);
+                topmost.Checked=shadow.Checked=history.Checked=true;hide.Checked=false;
+                Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=true;SelectStyle(0);
             });
             CancelButton=u.Button(this,"取消","","normal",u.R(277,558,93,40),delegate{DialogResult=DialogResult.Cancel;});
-            AcceptButton=u.Button(this,"应用到设置","check","primary",u.R(383,558,145,40),delegate{DialogResult=DialogResult.OK;});
+            AcceptButton=u.Button(this,"应用设置","check","primary",u.R(383,558,145,40),delegate{DialogResult=DialogResult.OK;});
             SwitchMode();
         }
         void Target(bool toRack){
+            if(toRack && !RackEnabled){rack.Checked=true;return;}
             PinToRack=toRack;
-            if(toRack)rack.Checked=true;
             desktopButton.Highlight(!toRack);
             rackButton.Highlight(toRack);
+            Invalidate();
         }
         void SwitchMode(){
-            if(!RackEnabled)Target(false);
             foreach(var c in choices)c.Visible=RackEnabled;
             offset.Visible=zoom.Visible=hints.Visible=RackEnabled;
             Preview();
@@ -98,14 +108,18 @@ namespace DefuSnap
             base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
             u.Text(g,"钉图设置",u.Title,SnapUi.Ink,u.R(23,14,210,42));
             u.Text(g,RackEnabled?"实时预览  ·  请看主屏幕上方":"桌面钉图",u.Mid,SnapUi.Dark,u.R(241,17,286,37),ContentAlignment.MiddleRight);
-            u.Box(g,u.R(22,57,506,109),11,Color.White,SnapUi.Line);
-            u.Text(g,"全部钉图置顶",u.Strong,SnapUi.Ink,u.R(41,63,210,24));
-            u.Text(g,"切换后统一应用，单张可在钉图工具栏中更改。",u.Small,SnapUi.Muted,u.R(41,86,395,21));
-            using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(111),u.P(508),u.P(111));
-            u.Text(g,"快捷钉图去向",u.Strong,SnapUi.Ink,u.R(41,116,248,38));
-            u.Box(g,u.R(22,178,506,64),11,Color.White,SnapUi.Line);
-            u.Text(g,"开启晾衣架",u.Strong,SnapUi.Ink,u.R(41,184,154,24));
-            u.Text(g,"可将钉图挂到屏幕上方，历史批量钉图会直接挂入。",u.Small,SnapUi.Muted,u.R(41,208,402,24));
+            u.Box(g,u.R(22,53,506,123),11,Color.White,SnapUi.Line);
+            u.Text(g,topmost.AccessibleName,u.Strong,SnapUi.Ink,u.R(41,63,161,25));
+            u.Text(g,shadow.AccessibleName,u.Strong,SnapUi.Ink,u.R(291,63,161,25));
+            u.Text(g,history.AccessibleName,u.Strong,SnapUi.Ink,u.R(41,99,161,25));
+            u.Text(g,hide.AccessibleName,u.Strong,SnapUi.Ink,u.R(291,99,161,25));
+            using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(129),u.P(508),u.P(129));
+            u.Text(g,"钉图去向",u.Strong,SnapUi.Ink,u.R(41,132,232,38));
+            u.Box(g,u.R(22,185,506,57),11,Color.White,SnapUi.Line);
+            u.Text(g,rack.AccessibleName,u.Strong,SnapUi.Ink,u.R(41,190,154,22));
+            u.Text(g,PinToRack?"新钉图会直接挂到屏幕上方。":RackEnabled?
+                "新钉图留在桌面，移入图片可点「挂上晾衣架」。":"开启后默认挂图，也可在上方改选「桌面原位」。",
+                u.Small,SnapUi.Muted,u.R(41,212,402,23));
             if(RackEnabled){
                 u.Box(g,u.R(22,311,506,193),11,Color.White,SnapUi.Line);
                 using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(380),u.P(508),u.P(380));
@@ -131,7 +145,10 @@ namespace DefuSnap
                 }
             }
             u.Glyph(g,"info",SnapUi.Primary,u.P(32),u.P(528),16);
-            u.Text(g,"应用后，请返回主页面点「保存设置」。",u.Mid,SnapUi.Muted,u.R(49,511,482,33));
+            string note=shelf!=null && shelf.StackPins && !PinToRack
+                ?"应用后桌面钉图将重叠。要放回原位，请先关闭「重叠钉图」。"
+                :"点「应用设置」立即保存并启用钉图。";
+            u.Text(g,note,u.Mid,SnapUi.Muted,u.R(49,511,482,33));
         }
         sealed class Slider : Control {
             readonly SnapUi u;

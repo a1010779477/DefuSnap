@@ -64,12 +64,12 @@ namespace DefuSnap
             using(var f=new SettingsForm(shot,false,10,0,null,delegate{commits++;return null;},delegate{},delegate{},delegate{},true,0)){
                 var path=AppDomain.CurrentDomain.BaseDirectory;
                 f.ConfigureMore(path,false,true,true,true,true,28,0,true);
-                Check(f.ActiveClipboardKey==Keys.F3 && f.Extra.EndsWith("|1|114|1|0"),"settings default");
+                Check(f.ActiveClipboardKey==Keys.F3 && f.Extra.EndsWith("|1|114|1|0|1|1|0"),"settings default");
                 var pinFade=(TrackBar)Read(f,"pinFade");
                 int preview=-1;
                 f.PinTransparencyPreview+=delegate(int v){preview=v;};
                 pinFade.Value=100;
-                Check(preview==100 && f.BallTransparency==28 && f.Extra.EndsWith("|1|114|1|100"),"transparent preview independent");
+                Check(preview==100 && f.BallTransparency==28 && f.Extra.EndsWith("|1|114|1|100|1|1|0"),"transparent preview independent");
                 pinFade.Value=43;
                 var box=Read(f,"clipboardBox");
                 box.GetType().GetField("Recording").SetValue(box,true);
@@ -91,6 +91,42 @@ namespace DefuSnap
                 Check(f.ActiveClipboardKey==Keys.None,"master off");
             }
         }
-        internal static int Run(){checks=0;Registration();Configuration();return checks;}
+        static void CaptureDetection(){
+            Check(SnapContext.ReadAutoDetect(new string[15]),"legacy capture defaults on");
+            var lines=new string[16];
+            lines[15]="bad";
+            Check(SnapContext.ReadAutoDetect(lines),"invalid detection preference defaults on");
+            var path=AppDomain.CurrentDomain.BaseDirectory;
+            SettingsForm current=null;
+            int commits=0;
+            Func<Keys,bool,int,int,bool,int,string> apply=delegate{
+                commits++;lines[15]=current.AutoDetect?"1":"0";return null;
+            };
+            var save=typeof(SettingsForm).GetMethod("Save",Flags);
+            using(var f=new SettingsForm(Keys.Control|Keys.Alt|Keys.F8,false,10,0,null,apply,delegate{},delegate{},delegate{},true,0)){
+                current=f;
+                var dirty=typeof(SettingsForm).GetProperty("Dirty",Flags);
+                var toggle=(CheckBox)Read(f,"detectToggle");
+                f.ConfigureMore(path,false,true,true,alpha:28,mode:2);
+                var extra=f.Extra;
+                Check(f.AutoDetect && !(bool)dirty.GetValue(f,null),"default window and control detection");
+                toggle.Checked=false;
+                Check(!f.AutoDetect && (bool)dirty.GetValue(f,null) && f.Extra==extra,"detection edit is independent of extra settings");
+                toggle.Checked=true;
+                Check(!(bool)dirty.GetValue(f,null) && commits==0,"reverting the draft does not save");
+                toggle.Checked=false;
+                Check((bool)save.Invoke(f,null) && commits==1 && !SnapContext.ReadAutoDetect(lines) &&
+                    !(bool)dirty.GetValue(f,null),"save manual selection");
+            }
+            using(var reopened=new SettingsForm(Keys.Control|Keys.Alt|Keys.F8,false,10,0,null,apply,delegate{},delegate{},delegate{},true,0)){
+                current=reopened;
+                reopened.ConfigureMore(path,false,true,true,autoDetect:SnapContext.ReadAutoDetect(lines));
+                var toggle=(CheckBox)Read(reopened,"detectToggle");
+                Check(!reopened.AutoDetect && !toggle.Checked,"reopen manual selection");
+                toggle.Checked=true;
+                Check((bool)save.Invoke(reopened,null) && commits==2 && SnapContext.ReadAutoDetect(lines),"restore detection");
+            }
+        }
+        internal static int Run(){checks=0;Registration();Configuration();CaptureDetection();return checks;}
     }
 }

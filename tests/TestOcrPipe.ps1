@@ -5,7 +5,7 @@ param([ValidateSet('all','x86','x64')][string]$Platform='all')
 Set-StrictMode -Version 2
 $ErrorActionPreference='Stop'
 $src=Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
-$files='OcrWorker','OcrTrace','Diagnostics','HealthMonitor','IdleMemory','LogStorage' |
+$files='OcrWorker','OcrTrace','Diagnostics','HealthMonitor','StoragePaths','IdleMemory','LogStorage' |
     ForEach-Object { Join-Path $src "$_.cs" }
 $test=Join-Path $PSScriptRoot 'TestOcrPipe.cs'
 $targets=if($Platform -ne 'all'){$Platform}elseif([Environment]::Is64BitOperatingSystem){'x64','x86'}else{'x86'}

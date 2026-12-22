@@ -25,11 +25,13 @@ param(
     [Parameter(Mandatory,Position=0)][ValidateNotNullOrEmpty()][string]$SourcePath,
     [Parameter(Mandatory,Position=1)][ValidateNotNullOrEmpty()][string]$OutputPath,
     [Parameter(Mandatory,Position=2)][ValidateSet('x64','x86')][string]$Platform,
-    [switch]$Preview
+    [switch]$Preview,
+    [switch]$Preview210
 )
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
 $Platform = $Platform.ToLowerInvariant()
+if($Preview -and $Preview210){throw '请只选择一个试用版。'}
 
 function Assert-LabCondition([bool]$Pass, [string]$Reason) {
     if (!$Pass) { throw "无法生成测试副本。$Reason" }
@@ -70,6 +72,7 @@ function Get-LabGuid([string]$Key) {
     try {
         $seed = "Defu.Isolated.665FE27E.20261218/$Platform/$Key"
         if ($Preview) { $seed += '/preview140' }
+        if ($Preview210) { $seed += '/preview210' }
         $data = $sha.ComputeHash([Text.Encoding]::UTF8.GetBytes($seed))
     } finally { $sha.Dispose() }
     $data[7] = ($data[7] -band 15) -bor 80
@@ -101,6 +104,11 @@ if ($Preview) {
     $family+='Preview140'
     $startupName='DefuSnapPreview140'
     $sourceUpgrade=if ($Platform -eq 'x64') { '{2120A8C0-873B-47D3-BB4F-8C9C449BAC30}' } else { '{8588E1D4-2D6E-46A0-BD0D-4CC9CCEBBE9C}' }
+}
+if ($Preview210) {
+    $family+='Preview210'
+    $startupName='DefuSnapPreview210'
+    $sourceUpgrade=if ($Platform -eq 'x64') { '{8764BA15-E185-4AE1-878C-5222C632429B}' } else { '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}' }
 }
 if ($Platform -eq 'x86') { $family+='-x86' }
 

@@ -69,7 +69,7 @@ namespace DefuSnap
             if(!Visible || IsDisposed || Disposing || n<0)return;
             // The host restores visibility from its live busy/settings state.
             panel.Dismiss();
-            Hide();
+            if(key!="history")Hide();
             if(key!="logs")AppLog.Write("悬浮球 · "+labels[n]);
             execute(key);
         }

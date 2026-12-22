@@ -193,9 +193,10 @@ namespace DefuSnap
             } catch { b.Append("Windows 版本未知"); }
             try{
                 Assembly asm=typeof(HealthMonitor).Assembly;
-                string key=@"HKEY_CURRENT_USER\Software\DefuSnap\Installer"+(Environment.Is64BitProcess?"":"-x86");
-                string folder=Registry.GetValue(key,"InstallPath",null) as string;
-                b.AppendLine().Append("运行来源 ").Append(Installation(asm.Location,folder))
+                var paths=StoragePaths.Current;
+                string source=paths.Portable?"免安装版":Installation(asm.Location,
+                    Registry.GetValue(@"HKEY_CURRENT_USER\"+StoragePaths.InstallerKey,"InstallPath",null) as string);
+                b.AppendLine().Append("运行来源 ").Append(source)
                     .Append("  程序版本 ").Append(asm.GetName().Version)
                     .Append("  构建标识 ").Append(asm.ManifestModule.ModuleVersionId.ToString("N").Substring(0,12));
                 using(var p=Process.GetCurrentProcess())b.Append("  主进程 PID ").Append(p.Id);

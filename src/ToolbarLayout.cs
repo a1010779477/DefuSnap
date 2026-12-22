@@ -9,7 +9,7 @@ namespace DefuSnap
     internal sealed class ToolbarLayout
     {
         static readonly string[] defaults={
-            "Box","Oval","Arrow","Line","Dash","Polyline","Pen","Text","Number","Lens","Eraser",
+            "Box","Oval","Arrow","Line","Dash","Polyline","Pen","Text","Number","Lens","Eraser","clearAll",
             "Mask","Long","ratio","Crop","ocr","pin","history","undo","redo","save","cancel","confirm"
         };
         readonly List<string> order=new List<string>();
@@ -49,7 +49,11 @@ namespace DefuSnap
                     result.order.Add(key);
                     if(hide)result.hidden.Add(key);
                 }
-                foreach(string key in defaults)if(!result.order.Contains(key))result.order.Add(key);
+                foreach(string key in defaults)if(!result.order.Contains(key)){
+                    // Upgrade existing toolbars without moving the user's other tools.
+                    if(key=="clearAll")result.order.Insert(result.order.IndexOf("Eraser")+1,key);
+                    else result.order.Add(key);
+                }
                 return result;
             }catch(IOException){}catch(UnauthorizedAccessException){}
             return new ToolbarLayout();

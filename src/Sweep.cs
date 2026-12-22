@@ -11,6 +11,7 @@ namespace DefuSnap
         Point first,last;
         int stripe;
         bool outward=true,crossing,firstPass=true,noMore;
+        bool finished;
         readonly int dx,dy;
         readonly SheetView start,end;
         public bool Exact {get{return end.Valid;}}
@@ -20,11 +21,14 @@ namespace DefuSnap
             stripe=origin.X;stride=Math.Max(24,(int)(window.Width*.45));
         }
         public int Next(Point pos,SheetView sheet){
+            // Once the strip pass has handed off to gap targeting, do not
+            // pull a corrective step back to the old end of the strip.
+            if(finished)return -1;
             int y=outward?last.Y:first.Y;
             bool atEnd=Exact?sheet.Column==end.Column:(dx==0 || dx*(pos.X-last.X)>=0);
             if(crossing){
                 if(!atEnd && !noMore && dx*(pos.X-stripe)<stride)return dx>0?1:3;
-                if(noMore && stripe==pos.X)return -1;
+                if(noMore && stripe==pos.X){finished=true;return -1;}
                 crossing=false;outward=!outward;
                 y=outward?last.Y:first.Y;
             }
@@ -33,11 +37,11 @@ namespace DefuSnap
             if(!atRow && sign!=0)return sign>0?0:2;
             if(firstPass && !Exact)last.Y=pos.Y;
             firstPass=false;
-            if(atEnd || noMore || dx==0)return -1;
+            if(atEnd || noMore || dx==0){finished=true;return -1;}
             stripe=pos.X;crossing=true;return dx>0?1:3;
         }
         public int Limit(SheetView cell,int direction,int step){
-            if(!Exact)return step;
+            if(!Exact || finished)return step;
             int distance=direction%2==0?Math.Abs(cell.Row-(outward?end.Row:start.Row)):Math.Abs(cell.Column-end.Column);
             return Math.Max(1,Math.Min(step,distance));
         }

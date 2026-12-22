@@ -13,7 +13,8 @@ namespace DefuSnap
         static readonly string[] numberStyles={"实心圆","圆圈","(1)","a b c","A B C","1 2 3"};
         static readonly float[] lensLevels={1.5f,2,3,4,6,8};
         readonly List<Point> bends=new List<Point>();
-        Color preferredInk=palette[0],preferredText,preferredFill,preferredOutline;
+        Color preferredInk=palette[0];
+        TextLook preferredCaption;
         int preferredStroke=4;
         string drawingPath;
         readonly Dictionary<string,int> toolDefaults=new Dictionary<string,int>();
@@ -29,8 +30,7 @@ namespace DefuSnap
         {
             drawingPath=path??DrawingFile();
             toolDefaults.Clear();
-            preferredInk=ink;preferredText=textLook.Color;preferredStroke=stroke;
-            preferredFill=textLook.Fill;preferredOutline=textLook.Outline;
+            preferredInk=ink;preferredCaption=textLook;preferredStroke=stroke;
             numberSize=Math.Max(32,U(42));
             arrowStyle=preferredArrow=0;
             try{
@@ -40,67 +40,121 @@ namespace DefuSnap
                 int n;
                 if(int.TryParse(values[0],out n))stroke=preferredStroke=Bound(n,1,32);
                 if(int.TryParse(values[1],out n))ink=preferredInk=Color.FromArgb(n);
-                if(int.TryParse(values[2],out n))textLook.Color=preferredText=Color.FromArgb(n);
-                if(int.TryParse(values[3],out n))textLook.Fill=preferredFill=Color.FromArgb(n);
-                if(int.TryParse(values[4],out n))textLook.Outline=preferredOutline=Color.FromArgb(n);
+                if(int.TryParse(values[2],out n))preferredCaption.Color=Color.FromArgb(n);
+                if(int.TryParse(values[3],out n))preferredCaption.Fill=Color.FromArgb(n);
+                if(int.TryParse(values[4],out n))preferredCaption.Outline=Color.FromArgb(n);
                 if(values.Length>5 && int.TryParse(values[5],out n) && n>=0 && n<arrowNames.Length)
                     arrowStyle=preferredArrow=n;
                 for(int i=6;i<values.Length;i++){
                     int split=values[i].IndexOf('='),value;
-                    if(split>0 && int.TryParse(values[i].Substring(split+1),out value))
-                        toolDefaults[values[i].Substring(0,split)]=value;
+                    if(split<1)continue;
+                    string key=values[i].Substring(0,split),raw=values[i].Substring(split+1);
+                    if(key=="Text.Family"){
+                        if(raw.Length==0 || raw.Length>128 || raw.IndexOf('\0')>=0)continue;
+                        try{using(var family=new FontFamily(raw))preferredCaption.Family=raw;}
+                        catch(ArgumentException){} // Missing font on another computer.
+                    }else if(int.TryParse(raw,out value))toolDefaults[key]=value;
                 }
+                preferredCaption.Pixels=Preference("Text.Size",preferredCaption.Pixels,MaxTextPx,MinTextPx);
+                preferredCaption.Style=(FontStyle)Preference("Text.Style",0,15);
+                textLook=preferredCaption;
+                detailIndex=Preference("Capture.Zoom",1,DetailScales.Length-1);
+                rounding=Preference("Capture.Radius",22,50);
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
         // Lines 1–6 retain the legacy pen, text and arrow settings. Patch only
         // the edited field: another editor opened from history may have saved
         // a different tool while this one was open.
-        void StoreDrawingStyle(string path=null,int header=-1,string key=null)
+        void StoreDrawingStyle(string path=null,int header=-1,params string[] keys)
         {
             string name=path??drawingPath;
             if(name==null)return;
+            string temp=null;
             try{
-                Directory.CreateDirectory(Path.GetDirectoryName(name));
+                string directory=Path.GetDirectoryName(name);
+                Directory.CreateDirectory(directory);
                 var defaults=new[]{
-                    preferredStroke.ToString(),preferredInk.ToArgb().ToString(),preferredText.ToArgb().ToString(),
-                    preferredFill.ToArgb().ToString(),preferredOutline.ToArgb().ToString(),preferredArrow.ToString()};
+                    preferredStroke.ToString(),preferredInk.ToArgb().ToString(),preferredCaption.Color.ToArgb().ToString(),
+                    preferredCaption.Fill.ToArgb().ToString(),preferredCaption.Outline.ToArgb().ToString(),preferredArrow.ToString()};
                 var lines=File.Exists(name)?new List<string>(File.ReadAllLines(name)):new List<string>();
                 while(lines.Count<defaults.Length)lines.Add(defaults[lines.Count]);
                 for(int i=0;i<defaults.Length;i++){
                     int n;
                     if(i==header || !int.TryParse(lines[i],out n))lines[i]=defaults[i];
                 }
-                if(key!=null){
+                foreach(string key in keys){
                     string prefix=key+"=";
                     lines.RemoveAll(line=>line.StartsWith(prefix,StringComparison.Ordinal));
-                    lines.Add(prefix+toolDefaults[key]);
+                    lines.Add(prefix+(key=="Text.Family"?preferredCaption.Family:toolDefaults[key].ToString()));
                 }
-                File.WriteAllLines(name+".new",lines);
-                if(File.Exists(name))File.Replace(name+".new",name,null);
-                else File.Move(name+".new",name);
+                temp=Path.Combine(directory,Path.GetRandomFileName());
+                File.WriteAllLines(temp,lines);
+                if(File.Exists(name))File.Replace(temp,name,null);
+                else File.Move(temp,name);
+                temp=null;
             }catch(IOException){AppLog.Write("保存标注偏好失败");}catch(UnauthorizedAccessException){AppLog.Write("无法写入标注偏好");}
+            finally{if(temp!=null)try{File.Delete(temp);}catch(IOException){}catch(UnauthorizedAccessException){}}
         }
-        void SaveToolValue(string field,int value)
+        int Preference(string key,int fallback,int max,int min=0)
         {
-            string key=mode+"."+field;
+            int value;
+            return toolDefaults.TryGetValue(key,out value) && value>=min && value<=max?value:fallback;
+        }
+        void SavePreference(string key,int value)
+        {
             toolDefaults[key]=value;
-            StoreDrawingStyle(key:key);
+            StoreDrawingStyle(null,-1,key);
+        }
+        void SaveToolValue(string field,int value){SavePreference(mode+"."+field,value);}
+        // Changing one attribute of a restored caption must not adopt the
+        // old caption's other attributes as defaults for newly typed text.
+        void SaveCaptionStyle(TextLook look,string field)
+        {
+            switch(field){
+                case "txtInk":preferredCaption.Color=look.Color;StoreDrawingStyle(header:2);break;
+                case "txtFill":preferredCaption.Fill=look.Fill;StoreDrawingStyle(header:3);break;
+                case "txtOutline":preferredCaption.Outline=look.Outline;StoreDrawingStyle(header:4);break;
+                case "txtFamily":
+                    preferredCaption.Family=look.Family;StoreDrawingStyle(null,-1,"Text.Family");break;
+                case "txtFont":
+                    preferredCaption.Family=look.Family;
+                    toolDefaults["Text.Size"]=preferredCaption.Pixels=look.Pixels;
+                    preferredCaption.Style=look.Style;toolDefaults["Text.Style"]=(int)look.Style;
+                    StoreDrawingStyle(null,-1,"Text.Family","Text.Size","Text.Style");break;
+                case "txtBold":
+                    preferredCaption.Style=look.Style;SavePreference("Text.Style",(int)look.Style);break;
+                default:
+                    preferredCaption.Pixels=look.Pixels;SavePreference("Text.Size",look.Pixels);break;
+            }
         }
         void SaveToolSize(){SaveToolValue("Size",mode==Mode.Mask?brushes[diameter]:SliderValue);}
         void RestoreToolStyle(Mode tool)
         {
             if(tool==Mode.Text){
-                textLook.Color=preferredText;textLook.Fill=preferredFill;textLook.Outline=preferredOutline;
+                textLook=preferredCaption;
                 return;
             }
             int color,size;
             ink=toolDefaults.TryGetValue(tool+".Ink",out color)?Color.FromArgb(color):preferredInk;
             toolDefaults.TryGetValue(tool+".Size",out size);
-            if(tool==Mode.Number)numberSize=size>=14 && size<=240?size:Math.Max(32,U(42));
-            else if(tool==Mode.Eraser)eraseSize=size>=4 && size<=180?size:32;
-            else if(tool==Mode.Mask){int index=Array.IndexOf(brushes,size);diameter=index<0?1:index;}
+            if(tool==Mode.Number){
+                numberSize=size>=14 && size<=240?size:Math.Max(32,U(42));
+                numberFormat=Preference("Number.Style",0,numberStyles.Length-1);
+            }
+            else if(tool==Mode.Eraser){
+                eraseSize=size>=4 && size<=180?size:32;
+                eraseType=Preference("Eraser.Type",0,3);
+            }
+            else if(tool==Mode.Mask){
+                int index=Array.IndexOf(brushes,size);diameter=index<0?1:index;
+                shape=Preference("Mask.Shape",0,2);style=Preference("Mask.Style",0,6);
+            }
             else stroke=size>=1 && size<=32?size:preferredStroke;
             if(tool==Mode.Arrow)arrowStyle=preferredArrow;
+            if(tool==Mode.Lens){
+                lensShape=Preference("Lens.Shape",1,1);
+                lensZoom=Preference("Lens.Zoom",1,lensLevels.Length-1);
+            }
         }
         void BeginSample(string kind)
         {
@@ -141,11 +195,10 @@ namespace DefuSnap
         {
             if(key.StartsWith("txt")){
                 TextLook next=textLook;
-                if(key=="txtInk")next.Color=preferredText=color;
-                if(key=="txtFill")next.Fill=preferredFill=color;
-                if(key=="txtOutline")next.Outline=preferredOutline=color;
-                SetLook(next);
-                StoreDrawingStyle(header:key=="txtInk"?2:key=="txtFill"?3:4);
+                if(key=="txtInk")next.Color=color;
+                if(key=="txtFill")next.Fill=color;
+                if(key=="txtOutline")next.Outline=color;
+                SetLook(next,key);
             }else{
                 ink=color;
                 SaveToolValue("Ink",color.ToArgb());

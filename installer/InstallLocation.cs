@@ -6,13 +6,13 @@ using Microsoft.Win32;
 
 internal sealed class InstallLocation : Form
 {
-    internal const string Product="一得截图工具";
-    internal const string MainMutex=@"Local\DefuSnap.Main.12CADBB3";
-    const string RunKey="DefuSnap";
+    internal const string Product="一得截图工具"+SetupChannel.Label;
+    internal const string MainMutex=@"Local\DefuSnap"+SetupChannel.Suffix+".Main.12CADBB3";
+    const string RunKey="DefuSnap"+SetupChannel.Suffix;
     static string ArchSuffix{get{return Environment.Is64BitProcess?"":"-x86";}}
-    static string FolderName{get{return "DefuSnap"+ArchSuffix;}}
+    static string FolderName{get{return RunKey+ArchSuffix;}}
     internal static string Default{get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs",FolderName);}}
-    static string Key{get{return @"Software\DefuSnap\Installer"+ArchSuffix;}}
+    static string Key{get{return @"Software\DefuSnap\Installer"+SetupChannel.Suffix+ArchSuffix;}}
     static string Registered(string key)
     {
         using(var item=Registry.CurrentUser.OpenSubKey(key)){
@@ -33,15 +33,15 @@ internal sealed class InstallLocation : Form
             throw new ArgumentException("请选择一个不超过 150 个字符的独立文件夹。");
         if(new DriveInfo(Path.GetPathRoot(folder)).DriveType!=DriveType.Fixed)
             throw new ArgumentException("请选择本机固定磁盘中的文件夹。");
-        // Other architectures and the 1.4 test installation own their own folders.
-        foreach(string branch in new[]{"","Preview140"}){
+        foreach(string branch in new[]{"","Preview140","Preview210"}){
             foreach(string suffix in new[]{"","-x86"}){
                 string other=@"Software\DefuSnap\Installer"+branch+suffix;
                 if(!Same(other,Key)&&Same(Registered(other),folder))
                     throw new IOException("该位置已安装其他版本，请为此版本选择独立文件夹。");
             }
         }
-        if(!Same(folder,Existing)&&File.Exists(Path.Combine(folder,"DefuSnap.exe")))
+        if(File.Exists(Path.Combine(folder,"DefuSnap.portable")) ||
+           (!Same(folder,Existing)&&File.Exists(Path.Combine(folder,"DefuSnap.exe"))))
             throw new IOException("此处已有同名程序，请为当前版本选择独立文件夹。");
         var parent=new DirectoryInfo(folder);
         bool probed=false;

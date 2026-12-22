@@ -112,7 +112,7 @@ namespace DefuSnap
         }
     }
 
-    internal sealed class HistoryForm : Form
+    internal sealed partial class HistoryForm : Form
     {
         sealed class Record : IDisposable
         {
@@ -166,14 +166,14 @@ namespace DefuSnap
             }
         }
 
-        readonly HistoryStore store;
+        HistoryStore store;
         readonly bool managing;
         readonly Func<Bitmap, bool> copy;
         readonly SnapUi u = new SnapUi(918,624);
         readonly SnapPreview preview;
         readonly RecordList list;
         readonly SnapButton clear, copyButton, remove, save, minus, plus, fit, allButton, batch;
-        readonly SnapButton edit, pin, pinBatch, collage;
+        readonly SnapButton edit, pin, pinBatch, collage, rename;
         public event Action<Bitmap> EditRequested;
         internal string EditPath {get;private set;}
         internal bool IsCollage {get;private set;}
@@ -231,17 +231,19 @@ namespace DefuSnap
             plus = u.Button(this, "", "plus", "flat", u.R(782,20,34,34), delegate { preview.Zoom(1.25f); });
             plus.AccessibleName = "放大";
             fit = u.Button(this, "适应", "fit", "normal", u.R(824,20,73,34), preview.Fit);
-            remove = u.Button(this, "删除", "remove", "danger", u.R(300,516,84,38), delegate { Delete(false); });
-            edit = u.Button(this, "编辑", "edit", "normal", u.R(394,516,86,38), Edit);
-            pin = u.Button(this, "钉图", "pin", "normal", u.R(490,516,92,38), delegate { Pin(false); });
+            remove = u.Button(this, "删除", "remove", "danger", u.R(300,516,79,38), delegate { Delete(false); });
+            edit = u.Button(this, "编辑", "edit", "normal", u.R(388,516,80,38), Edit);
+            pin = u.Button(this, "钉图", "pin", "normal", u.R(477,516,80,38), delegate { Pin(false); });
+            rename = u.Button(this, "改名", "", "normal", u.R(566,516,69,38), RenameSelected);
+            rename.AccessibleName="重命名当前图片 F2";
             save = u.Button(this, "另存为", "save", "normal", u.R(644,516,106,38), Save);
             copyButton = u.Button(this, "复制图片", "copy", "primary", u.R(761,516,126,38), Copy);
             minus.BackColor=plus.BackColor=fit.BackColor=Color.White;
-            edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = Color.White;
+            rename.BackColor = edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = Color.White;
             PinsEnabled=false;
             if(managing){
                 Text="手动清理历史截图";
-                edit.Visible=save.Visible=collage.Visible=copyButton.Visible=false;
+                rename.Visible=edit.Visible=save.Visible=collage.Visible=copyButton.Visible=false;
                 batch.Visible=false;
                 u.Button(this,"删除勾选","","normal",u.R(109,519,167,39),delegate{if(list.Checked.Count>0)Delete(true);});
                 u.Button(this,"返回，继续保存","","primary",u.R(18,565,258,39),delegate{Close();});
@@ -252,8 +254,10 @@ namespace DefuSnap
         void Rules(bool create,string group)
         {
             try{
-                using(var options=new HistoryRules(store,create,group))
-                    if(options.ShowDialog(this)==DialogResult.OK)Reload(0);
+                if(Modal){
+                    using(var options=new HistoryRules(store,create,group))
+                        if(options.ShowDialog(this)==DialogResult.OK)Reload(0);
+                }else OpenRules(create,group);
             }catch(Exception ex){Problem(ex);}
         }
         void Reload(int index)
@@ -265,9 +269,10 @@ namespace DefuSnap
             catch(Exception ex){
                 AppLog.Fault("读取历史列表",ex);
                 preview.Set(null,"无法读取历史目录。请检查目录权限和历史索引。");
-                list.Enabled=clear.Enabled=remove.Enabled=edit.Enabled=save.Enabled=copyButton.Enabled=pin.Enabled=allButton.Enabled=batch.Enabled=false;
+                list.Enabled=rename.Enabled=clear.Enabled=remove.Enabled=edit.Enabled=save.Enabled=copyButton.Enabled=pin.Enabled=allButton.Enabled=batch.Enabled=false;
                 return;
             }
+            list.Enabled=true;
             AppLog.Stage("历史预览",files.Length==0?"历史为空":"列表已就绪",PreviewTrace.Now-from,0,0);
             var records = new List<Record>();
             foreach(string file in files)records.Add(new Record{File=file,Time=store.Timestamp(file),Group=store.GroupOf(file)});
@@ -362,7 +367,7 @@ namespace DefuSnap
             Record selected = Selected;
             foreach (var item in list.Items) if (item != selected) item.CloseImage();
             bool any = selected != null, open = any && selected.Image != null;
-            clear.Enabled = remove.Enabled = any;
+            rename.Enabled = clear.Enabled = remove.Enabled = any;
             edit.Enabled = pin.Enabled = copyButton.Enabled = save.Enabled = minus.Enabled = plus.Enabled = fit.Enabled = open;
             preview.Set(open ? selected.Image : null, !any ? "完成截图后，可在这里预览和复制。" :
                 selected.Failed ? "图片已损坏或无法打开" : "正在打开…");
@@ -418,13 +423,13 @@ namespace DefuSnap
         {
             if (Selected == null) return;
             bool checkedOnly=all&&list.Checked.Count>0;
+            var targets = new List<string>();
+            foreach (Record r in list.Items) if (checkedOnly?list.Checked.Contains(r.File):all || r == Selected) targets.Add(r.File);
             string prompt=checkedOnly?"确定永久删除勾选的 "+list.Checked.Count+" 张截图及其可编辑标注吗？":
                 all?"确定永久删除所有组的 "+list.Items.Count+" 张历史截图及其可编辑标注吗？":"确定永久删除这张历史截图及其可编辑标注吗？";
             if(MessageBox.Show(this,prompt,checkedOnly?"删除勾选":all?"清空历史":"删除截图", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             try
             {
-                var targets = new List<string>();
-                foreach (Record r in list.Items) if (checkedOnly?list.Checked.Contains(r.File):all || r == Selected) targets.Add(r.File);
                 store.Delete(targets);
             }
             catch (Exception ex) { AppLog.Fault("删除历史图片",ex);MessageBox.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
@@ -453,6 +458,7 @@ namespace DefuSnap
         protected override bool ProcessCmdKey(ref Message msg, Keys data)
         {
             if (data == Keys.Escape) { Close(); return true; }
+            if (data == Keys.F2) { RenameSelected(); return true; }
             if (data == (Keys.Control | Keys.C)) { Copy(); return true; }
             if (data == (Keys.Control | Keys.E)) { Edit(); return true; }
             if (data == (Keys.Control | Keys.A)) { list.ToggleAll(); return true; }

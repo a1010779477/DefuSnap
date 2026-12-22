@@ -113,7 +113,21 @@ namespace DefuSnap
                     using(var settings=new SettingsForm(Keys.Alt|Keys.A,true,1000,0,null,delegate{return null;},delegate{},delegate{},delegate{},true,0)){
                         settings.ConfigureMore(dir,false,true,true,true,true,28,0,true);
                         settings.ReflectDelay(999,false);
-                        for(int i=0;i<5;i++){Call(settings,"ShowPage",i);InspectForm(settings,"settings-"+i);}
+                        for(int i=0;i<5;i++){
+                            Call(settings,"ShowPage",i);InspectForm(settings,"settings-"+i);
+                            if(i!=1)continue;
+                            var detect=(CheckBox)Read(settings,"detectToggle");
+                            Check(detect.Visible && detect.Checked && detect.Parent.ClientRectangle.Contains(detect.Bounds),
+                                "capture detection toggle visible "+scale);
+                            int labels=0;
+                            foreach(Control c in detect.Parent.Controls){
+                                if(!(c is Label) || (c.Text!=detect.AccessibleName && c.Text!=detect.AccessibleDescription))continue;
+                                Check(c.Visible && c.Parent.ClientRectangle.Contains(c.Bounds) &&
+                                    TextRenderer.MeasureText(c.Text,c.Font).Width<=c.Width,"capture detection text fits "+scale);
+                                labels++;
+                            }
+                            Check(labels==2,"capture detection title and help "+scale);
+                        }
                     }
                     using(var dialog=new ToolbarDialog(new ToolbarLayout()))InspectForm(dialog,"toolbar");
                     foreach(int corner in new[]{0,6}){
@@ -129,6 +143,14 @@ namespace DefuSnap
                         field.Text="123";Check(picker.Seconds==123,"custom number");
                         Call(picker,"SelectTime",5);Check(picker.Seconds==5 && field.Text=="5","preset restores field");
                         field.Text="999";InspectForm(picker,"delay");
+                        var check=(CheckBox)Read(picker,"useKey");
+                        using(var sample=new Bitmap(check.Width,check.Height)){
+                            foreach(bool value in new[]{false,true}){
+                                check.Checked=value;
+                                check.DrawToBitmap(sample,check.ClientRectangle);
+                                Check(sample.GetPixel(sample.Width-2,2).ToArgb()==SnapUi.Background.ToArgb(),"delay checkbox background");
+                            }
+                        }
                     }
                     using(var contact=new ContactForm()){InspectForm(contact,"author");}
                     using(var group=new ContactForm(true)){
@@ -148,6 +170,7 @@ namespace DefuSnap
                     using(var f=new PinSettingsForm(null,1,200,180,true,true))InspectForm(f,"rack");
                     using(var f=new HistoryRules(store,true))InspectForm(f,"rules-new");
                     using(var f=new HistoryRules(store,false))InspectForm(f,"rules");
+                    using(var f=new HistoryRename(store,file))InspectForm(f,"rename");
                     using(var f=new HistoryCapacity(1000,1000))InspectForm(f,"capacity");
                     using(var f=new HistoryForm(store,delegate{return true;}){PinsEnabled=true})InspectForm(f,"history");
                     using(var f=new HistoryForm(store,delegate{return true;},true))InspectForm(f,"history-trim");

@@ -30,7 +30,7 @@ namespace DefuSnap
         const int MinTextPx=6,MaxTextPx=512;
         TextLook textLook;
         PointF inputAnchor;
-        int editing=-1;
+        int editing=-1,inputSize;
         bool TextSelected { get { return active>=0 && decals[active].IsText; } }
         bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Sticker || mode==Mode.Text || mode==Mode.Number || (active>=0 && decals[active].IsMark); } }
 
@@ -85,7 +85,7 @@ namespace DefuSnap
             textLook=d.Look;
             MeasureCaption(ref d);
         }
-        void SetLook(TextLook next)
+        void SetLook(TextLook next,string field="txtSize")
         {
             next.Pixels=Bound(next.Pixels,MinTextPx,MaxTextPx);
             if (TextSelected && !decals[active].Look.Equals(next)) {
@@ -95,11 +95,13 @@ namespace DefuSnap
                 decals[active]=d;
             }
             textLook=next;
+            SaveCaptionStyle(next,field);
             LayoutTools(); RefreshHover(); Invalidate();
         }
         void StartText()
         {
             active=-1;
+            RestoreToolStyle(Mode.Text);
             inputAnchor=start;
             OpenInput("");
         }
@@ -114,6 +116,7 @@ namespace DefuSnap
         }
         void OpenInput(string value)
         {
+            inputSize=textLook.Pixels;
             int px=Bound((int)Math.Round(textLook.Pixels*scale),Math.Max(13,U(13)),Math.Max(48,U(54)));
             Color fill=textLook.Fill;
             if (fill.A==0 || Math.Abs(fill.GetBrightness()-textLook.Color.GetBrightness())<.30f)
@@ -159,6 +162,8 @@ namespace DefuSnap
             int index=editing; editing=-1;
             Controls.Remove(done); done.Font.Dispose(); done.Dispose();
             Focus();
+            if(apply && textLook.Pixels!=inputSize)SaveCaptionStyle(textLook,"txtSize");
+            if(!apply)textLook.Pixels=inputSize;
             if (apply && !String.IsNullOrWhiteSpace(value) && (index<0 || decals[index].Caption!=value || !decals[index].Look.Equals(textLook)))
             {
                 Decal d=index<0?new Decal():decals[index];

@@ -13,7 +13,8 @@ namespace DefuSnap
         bool ChangeDetail(int delta)
         {
             if(!ShowingDetail)return false;
-            detailIndex=Bound(detailIndex+Math.Sign(delta),0,DetailScales.Length-1);
+            int next=Bound(detailIndex+Math.Sign(delta),0,DetailScales.Length-1);
+            if(next!=detailIndex){detailIndex=next;SavePreference("Capture.Zoom",next);}
             Invalidate();return true;
         }
         // End is an edge in pixel coordinates. Right/bottom are exclusive,

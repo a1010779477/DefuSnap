@@ -5,19 +5,19 @@
 <h1 align="center">一得截图工具</h1>
 
 <p align="center">
-  <strong>Windows · 2.0.0 正式版</strong><br>
+  <strong>Windows · 2.1.0 正式版</strong><br>
   截下讲义，圈出重点，把例题钉在文档旁。长截图、拼图和文字识别都在本机完成。
 </p>
 
 <p align="center">
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/DefuSnap-2.0.0-x64-Setup.exe"><strong>下载 64 位安装包</strong></a>　·　
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/DefuSnap-2.0.0-x86-Setup.exe"><strong>下载 32 位安装包</strong></a>　·　
-  <a href="#下载与升级">免安装版</a>　·　
-  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v2.0.0">全部文件</a>
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-2.1.0-x64-Setup.exe"><strong>下载 64 位安装包</strong></a>　·
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-2.1.0-x86-Setup.exe"><strong>下载 32 位安装包</strong></a>　·
+  <a href="#下载与升级">单文件与免安装版</a>　·
+  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v2.1.0">全部文件</a>
 </p>
 
 <p align="center">
-  <a href="docs/一得截图工具-2.0.0-更新内容介绍.txt">新版变化</a> ·
+  <a href="docs/一得截图工具-2.1.0-更新内容介绍.txt">新版变化</a> ·
   <a href="src/Guide.txt">使用说明书</a> ·
   <a href="#一张截图的三种用法">快速上手</a> ·
   <a href="#常用快捷键">快捷键</a> ·
@@ -28,40 +28,47 @@
 
 > **第一次用**　按 `Ctrl + Alt + F8`，拖出范围，按 `Enter` 复制。复制一段文字或图片后，按 `F3` 钉到桌面。
 >
-> **从旧版升级**　「德芙截图工具」现名「一得截图工具」。原有正式版的设置和快捷键继续生效，仓库及下载文件名沿用 DefuSnap。
+> **从 2.0.0 升级**　先右键点托盘图标退出旧版，再运行同位数安装包。建议沿用原安装位置，继续使用正式版的设置、快捷键和历史。
 
 ## 下载与升级
 
 在 Windows「设置 → 系统 → 关于」里看「系统类型」。新用户按系统位数选一行，已有安装版的用户选择与原软件位数相同的安装包。
 
-| Windows | 安装包，创建桌面和开始菜单快捷方式 | 免安装版，下载后直接运行 |
-| --- | --- | --- |
-| 64 位 Windows 10 / 11 | [DefuSnap-2.0.0-x64-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/DefuSnap-2.0.0-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/DefuSnap.exe) |
-| 32 位 Windows 10 | [DefuSnap-2.0.0-x86-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/DefuSnap-2.0.0-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/DefuSnap-x86.exe) |
+| Windows | 安装包，创建快捷方式 | 单文件，直接运行 | 免安装 ZIP，数据随目录移动 |
+| --- | --- | --- | --- |
+| 64 位 Windows 10 / 11 | [DefuSnap-2.1.0-x64-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-2.1.0-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap.exe) | [DefuSnap.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap.zip) |
+| 32 位 Windows 10 | [DefuSnap-2.1.0-x86-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-2.1.0-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-x86.exe) | [DefuSnap-x86.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-x86.zip) |
 
-- **第一次安装**　运行 `-Setup.exe`，选择安装文件夹。软件仅安装到当前账户。安装包和免安装版都内置离线识别模型。
-- **从 1.3.0 升级**　右键点系统托盘图标，退出旧版，再运行同位数安装包。原有设置、历史截图和自定义贴画继续保留。用免安装版时，退出程序后替换原 EXE 即可。
-- **用过 1.4.0 试用版**　先从托盘退出，避免占用快捷键。该试用版的设置和历史单独保留，不会自动导入正式版。
+- **安装包**　运行 `-Setup.exe`，选择安装文件夹。只为当前 Windows 账户安装，并创建桌面和开始菜单快捷方式。默认位置为 `%LOCALAPPDATA%\Programs\DefuSnap`，32 位版的文件夹名为 `DefuSnap-x86`。
+- **单文件**　下载 EXE 后直接运行，沿用本机正式版的设置、历史和自定义贴画。原来就用单文件的用户，退出旧版后替换 EXE 即可。
+- **免安装 ZIP**　完整解压到可写的文件夹，再运行里面的 EXE。保留同级的 `DefuSnap.portable` 标志文件，设置和历史默认放在这个文件夹里。要换位置，先退出程序，再移动整个文件夹。
+- **换安装位置后找不到旧图**　保留原文件夹，在「历史与存储 → 更改路径」选原来的历史目录，点「保存设置」。若新旧目录都有图片或有路径冲突，请先备份两边的内容。
+- **早期正式版**　原「德芙截图工具」现名「一得截图工具」。从 1.3.0 升级也请先退出旧版，使用同位数安装包。仓库和下载文件名继续沿用 DefuSnap。
+- **用过试用版**　请先从托盘退出，避免占用快捷键。安装 2.1.0 正式版时，沿用早期正式版的数据。1.4.0 和 2.1.0 试用版的安装目录、设置和历史单独保留，不自动导入。
 - **运行环境**　需要 .NET Framework 4.8 或更高的 4.x 版本。若 OCR 提示运行库缺失，请安装与软件位数一致的 Microsoft Visual C++ v14 运行库。32 位版处理大图时可用内存较少。
+
+三种下载方式都含离线识别模型。可单独下载 [2.1.0 更新内容介绍 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-2.1.0-Changes.txt) 和 [使用说明书 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/DefuSnap-2.1.0-Guide.txt)。
 
 <details>
 <summary>核对 SHA-256、处理早期安装版与卸载</summary>
 
-程序未数字签名。从本次发布下载 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v2.0.0/SHA256SUMS.txt)，在下载文件夹打开 PowerShell，核对计算结果与同名文件的记录。以 64 位安装包为例。
+程序未数字签名。从本次发布下载 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v2.1.0/SHA256SUMS.txt)，在下载文件夹打开 PowerShell，核对计算结果与同名文件的记录。以 64 位安装包为例。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.1.0-x64-Setup.exe
 ```
 
 早期安装版若遇到卸载错误 2228，请先退出软件，运行同位数的 EXE 安装包。安装程序内含早期版本的兼容处理。免安装版不会替换系统中登记的安装版。
 
-两种位数的正式版共用当前账户的设置和历史，同时只能运行一个实例。跨位数安装不会替换原版本。卸载前先退出软件，在 Windows「设置 → 应用」中找到对应的截图工具并卸载。卸载会保留个人数据，清理方法见[本机数据与隐私](#本机数据与隐私)。
+安装版和单文件版的两种位数共用当前账户的正式版设置和历史。切换版本前请从托盘退出当前程序。跨位数安装不会替换原版本。卸载前先退出软件，在 Windows「设置 → 应用」中找到对应的截图工具并卸载。卸载会保留个人数据，清理方法见[本机数据与隐私](#本机数据与隐私)。
 
 </details>
 
 ## 一张截图的三种用法
 
-打开主窗口，点「开始截图」或按全局截图键。移动鼠标查看候选区域，`Tab` 和 `Shift + Tab` 前后切换。单击选定窗口，或按住左键直接拖出一个矩形。
+打开主窗口，点「开始截图」或按全局截图键。移动鼠标查看高亮窗口或控件，`Tab` 和 `Shift + Tab` 前后切换。单击选中，或按住左键拖出一个矩形。只想自己拖选，可在「截图与识别」关闭「自动识别窗口和控件」，再点「保存设置」。
+
+下文部分图示来自 2.0.0，新增按钮和设置请按 2.1.0 的文字说明操作。
 
 | 我想做什么 | 选好区域后 | 得到什么 |
 | --- | --- | --- |
@@ -104,13 +111,13 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 ## 标注与打码
 
-按 `R` 框住公式，按 `A` 从 9 种箭头中选一种绕开题干。`J` 可连续标序号，`G` 可画出放大镜，拖到下一行就能查看下一行。工具会分别记住颜色、粗细或大小。
+按 `R` 框住公式，按 `A` 从 9 种箭头中选一种绕开题干。`J` 可连续标序号，`G` 可画出放大镜，拖到下一行就能查看下一行。软件会分别记住标注样式、放大镜形状和倍数、擦除方式及打码效果。新图的序号从 1 开始。
 
 按 `T` 后点画面输入文字，`Shift + Enter` 换行，`Enter` 放好。双击文字或选中后按 `F2` 重新修改。拖动角点调整大小，拖上方圆点旋转。选中的文字和序号也可以用滚轮调大小。
 
 ![文字标注中的字体、字号、颜色和样式](pictures/2-text.png)
 
-- 按 `X` 选整笔、痕迹、矩形或圆形擦除。要重新讲一遍，点「橡皮擦 → 一键清除」或按 `Ctrl + Delete`。底图和选区保留，按 `Ctrl + Z` 整批撤回。
+- 按 `X` 选整笔、痕迹、矩形或圆形擦除。要重新讲一遍，点主工具栏或橡皮擦面板的「清」，也可按 `Ctrl + Delete`。底图和选区保留，按 `Ctrl + Z` 整批撤回。
 - 按 `M` 选择矩形、圆形或画笔打码。遮挡姓名、账号等敏感信息时建议用全黑，放大确认边缘没有漏字。
 - 马赛克和遮挡贴画在确认后合并到成图。**打码前的旧记录、另存文件及系统剪贴板副本仍可能保留原内容**，分享前请检查。
 
@@ -133,7 +140,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 先在「钉图与悬浮球」确认已启用钉图，点「保存设置」。已有截图选区按 `I` 就能钉住。已经复制过的内容按 `F3`，也可以右键点托盘图标，选择「剪切板钉图」。
 
-**用 F3 钉资料**　支持剪贴板里的文字、图片，或在文件夹里复制的单张本地 PNG、JPG、JPEG、BMP 文件。图文都有时优先用图片。触发时保留剪贴板原内容，直接放到桌面，不写入历史截图。文字卡片可右键「复制原文」，添加标记或确认编辑后将清除卡片内的原文。
+**用 F3 钉资料**　支持剪贴板里的文字、图片，或在文件夹里复制的单张本地 PNG、JPG、JPEG、BMP 文件。图文都有时优先用图片。触发时保留剪贴板原内容，按「钉图去向」放到桌面或晾衣架，不写入历史截图。文字卡片可右键「复制原文」，添加标记或确认编辑后将清除卡片内的原文。
+
+**控制钉图是否入镜或留在历史里**　在「钉图与悬浮球 → 钉图设置」打开「截图时隐藏钉图」，下次截图时已有钉图会暂时收起。关闭「钉图加入历史图组」后，直接钉图和确认钉图编辑仍会复制图片，历史里不增加新图。点「应用设置」立即保存这个窗口的选项。
 
 **一边看一边批注**　把鼠标移到文字上，出现竖线光标后拖选。复杂背景可以按住 `Shift` 框选。复制文字，或用荧光笔、直线、波浪线、删除线划重点。每类标记可选 8 种颜色、5 档粗细，也能从屏幕取色。
 
@@ -150,7 +159,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 ![重叠钉图、贴图透明度和悬浮球设置](pictures/2-pins.png)
 
-在「钉图设置」启用晾衣架，选择样式、高度和挂图大小。点「应用到设置」，回主窗口再点「保存设置」。鼠标移到主屏顶部中间可展开挂图。单击编辑，右键复制，拖出可送到其他应用。
+在「钉图设置」启用晾衣架，选择样式、高度和挂图大小，点「应用设置」。开启后新图默认挂上去，也可把「钉图去向」改成「桌面原位」。鼠标移到主屏顶部中间或按 `Ctrl + Alt + F10` 展开挂图。单击编辑，右键复制，拖出可送到其他应用。
 
 ![设置钉图置顶、快捷钉图去向和晾衣架外观](pictures/2-pinsettings.png)
 
@@ -187,13 +196,19 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 ## 长截图
 
-用普通矩形框住可滚动内容，宽高至少各 64 像素。避开固定标题、冻结窗格、动画和滚动条。点「长截图」选方向，等预览出现再滚动。
+用普通矩形框住可滚动内容，宽高至少各 64 像素。避开固定标题、冻结窗格、动画和滚动条。点「长截图」选方向，等预览出现再滚动。自动按钮旁可选最快、较快、标准、慢速，默认最快。
 
 | 要截的内容 | 操作 |
 | --- | --- |
 | 网页、聊天记录 | 选竖向，滚动鼠标或点自动滚动，相邻两屏要留一段相同内容 |
-| 宽表格 | 选横向，按目标窗口支持的方式横滚，或拖动水平滚动条 |
-| 又宽又长的表格 | 选全向，先「竖向完成」定高度，再「横向完成」定宽度，最后用「全向自动」补齐缺口 |
+| 宽表格 | 选横向，开启「滚轮分步接图」后在选区内向下滚即向右，向上滚即向左。也可以拖水平滚动条 |
+| 又宽又长的表格 | 选全向，先定高度，再定宽度。预览形成 L 形后点「全向自动」，只补齐当前矩形内的黄色缺口，补完即停 |
+| Word 文档 | 框住正文，保持窗口和缩放比例不变。遇到白页或页间灰带时，软件会尝试核对 Word 的实际滚动距离。需要横移时先放大到能左右滚动 |
+| 网页地图 | 选全向，用方向键平移，保留一段相同的岸线或道路。地标稀少时可在方向菜单开启「地图拖动辅助（仅本次）」，短拖后停稳再松手，核对估算位置后确认 |
+
+**分步控制范围**　点「竖向 → 竖向自动」，到位后点「停止竖向」。选「横向 → 横向自动」，到位后点「停止横向」，再点「全向自动」补齐缺口。也可在竖向滚动时点「竖向完成」直接转入横移。核对预览后点「完成截图」。
+
+**直接截到边界**　预览还没有缺口时，点「全向 → 全向自动」会沿设定的竖向、横向扩展，两个方向都到边界并补齐后停止。网页未提供滚动位置或地图可无限平移时，可点「停止全向」结束自动滚动。
 
 ![长截图的方向选择和拼接预览](pictures/2-scroll.png)
 
@@ -210,7 +225,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 ## 历史与批量保存
 
-主窗口点「历史截图」，点组名展开，选缩略图预览。可以复制、另存、钉图或重新编辑。普通文字、线条和序号可继续修改，完成后新增一张图。
+主窗口点「历史截图」或按 `Ctrl + Alt + F9`，点组名展开，选缩略图预览。按 `F2` 可给单张图片改名。打开历史或「分组与命名」时仍可截图，新图进入当前保存组。
+
+点「编辑」打开可调整大小的窗口。按 `Ctrl + 滚轮` 缩放，按住空格拖动。普通文字、线条和序号可继续修改，完成后新增一张图。导入图、拼图和长图也用同样的窗口编辑。
 
 ![历史截图的分组、缩略图和预览](pictures/2-history.png)
 
@@ -256,6 +273,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 | 使用位置 | 默认按键 | 操作 |
 | --- | --- | --- |
 | 全局 | `Ctrl + Alt + F8` / `F3` | 开始截图 / 剪切板钉图 |
+| 全局 | `Ctrl + Alt + F9` / `Ctrl + Alt + F10` | 打开历史截图 / 展开已启用且有挂图的晾衣架 |
 | 选区 | `Tab` / `Shift + Tab` / `Ctrl + A` | 下一个候选 / 上一个候选 / 整个画面 |
 | 编辑器 | `R` `E` `A` `L` `D` `B` `P` | 方框、圆框、箭头、直线、虚线、多段折线、画笔 |
 | 编辑器 | `T` `J` `G` `M` `X` | 文字、序号、局部放大、马赛克与贴画、橡皮擦 |
@@ -268,7 +286,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 <details>
 <summary>更改按键、停用 F3 或查找完整说明</summary>
 
-全局截图键在「通用设置」中改。`F3` 和 27 项编辑、钉图按键在「快捷键」页改。点按键框录入，按 `Esc` 取消。保留旧键位时如有冲突，请另选组合并点「保存设置」。
+全局截图键在「通用设置」中改。剪切板钉图、历史截图和晾衣架的全局键可在「快捷键」页改键或关闭，另有 27 项编辑、钉图按键可改。点按键框录入，按 `Esc` 取消。如果有冲突，请另选组合并点「保存设置」。
 
 ![快捷键设置中的剪切板钉图开关和自定义按键](pictures/2-shortcuts.png)
 
@@ -282,8 +300,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 | 内容 | 保存和处理方式 |
 | --- | --- |
-| 设置、贴画、运行日志 | 正式版使用 `%LOCALAPPDATA%\DefuSnap`。日志不会自动上传 |
-| 历史图片 | 初次安装优先使用安装目录的「历史截图」。免安装版或安装位置不可写时，默认用 `%LOCALAPPDATA%\DefuSnap\History`。当前路径见「历史与存储」 |
+| 安装版和单文件版 | 共用 `%LOCALAPPDATA%\DefuSnap` 下的设置、贴画和日志。首次安装时，历史优先放在安装位置的「历史截图」。单文件首次运行或安装位置不可写时，默认使用 `%LOCALAPPDATA%\DefuSnap\History`。当前路径见「历史与存储」 |
+| 免安装 ZIP | 保留 EXE 旁的 `DefuSnap.portable`。设置、贴画、识别组件和日志放在 `Data`，图片默认放在「历史截图」。移动整个文件夹后，内部历史路径随之更新，位于外部的自选目录保持原路径。分享软件请使用原始 ZIP |
 | 可编辑标注 | 历史目录中的 `.defu-edits` 由当前 Windows 账户保护。删除后会失去再次编辑这些标注的能力。另存的成图不含可编辑图层 |
 | 文字识别 | 在本机加载模型并处理画面，无需上传截图。剪切板钉图只在触发这个功能时读取剪贴板 |
 | Excel 定位 | 使用当前窗口的视图信息，不读取单元格值或公式，也不保存工作簿。截图会包含画面上可见的内容 |
@@ -298,15 +316,18 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.0.0-x64-Setup.exe
 
 ## 构建与测试
 
-在 Windows 安装 .NET Framework 4.8，使用允许执行本地脚本的 Windows PowerShell 5.1 或 PowerShell 7，从仓库根目录运行。只需要免安装版时，运行第一条即可。构建 32 位版时把三处 `x64` 改为 `x86`。
+在 Windows 安装 .NET Framework 4.8，使用允许执行本地脚本的 Windows PowerShell 5.1 或 PowerShell 7，从仓库根目录运行。只需要免安装版时，运行前两条。构建 32 位版时把 `x64` 改为 `x86`。
 
 ```powershell
 .\src\build.ps1 -Platform x64
+.\installer\Build-Portable.ps1 -Platform x64
 .\installer\Build-Msi.ps1 -Platform x64
 .\installer\Build-Setup.ps1 -Platform x64
 ```
 
-`dist` 里会生成免安装 EXE、中间 MSI、最终的 `-Setup.exe` 及两份中文 TXT。模型与原生运行库来自仓库，构建无需 Python。生成最终安装程序时，脚本会从历史发行页获取对应架构的早期 MSI 并核对 SHA-256。离线构建可用 `-LegacyDirectory` 指定已备好的目录，文件名和校验值见 [Build-Setup.ps1](installer/Build-Setup.ps1)。
+`dist` 里会生成主程序、免安装 ZIP、中间 MSI、最终的 `-Setup.exe` 及两份中文 TXT。免安装 ZIP 只包含程序、两份说明和 `DefuSnap.portable` 标志文件。
+
+模型与原生运行库来自仓库，构建无需 Python。生成正式版安装程序时，脚本会从历史发行页获取对应架构的早期 MSI 并核对 SHA-256。离线构建可用 `-LegacyDirectory` 指定已备好的目录，文件名和校验值见 [Build-Setup.ps1](installer/Build-Setup.ps1)。
 
 <details>
 <summary>启动参数和本地回归命令</summary>

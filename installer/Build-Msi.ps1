@@ -15,9 +15,11 @@ if (!$AppPath) { $AppPath = Join-Path $PSScriptRoot "..\dist\$exeName" }
 $app = Get-Item -LiteralPath $AppPath
 $versionInfo = $app.VersionInfo
 $version = '{0}.{1}.{2}' -f $versionInfo.FileMajorPart,$versionInfo.FileMinorPart,$versionInfo.FileBuildPart
-# A stale 1.4 executable must never be installed into the stable product family.
-if ([version]$version -lt [version]'2.0.0' -or $versionInfo.IsPreRelease -or $versionInfo.ProductName -ne '一得截图工具') {
-    throw '请先编译 2.0.0 或更高版本的一得截图工具正式版。'
+# Only an exact preview identity may select the independent test family.
+$preview = $version -eq '2.1.0' -and $versionInfo.ProductVersion -eq '2.1.0-preview'
+if ([version]$version -lt [version]'2.0.0' -or $versionInfo.ProductName -ne '一得截图工具' -or
+    (!$preview -and ($versionInfo.IsPreRelease -or $versionInfo.ProductVersion -ne $version))) {
+    throw '请选择已编译的一得截图工具正式版或 2.1.0 试用版。'
 }
 if (!$OutputPath) { $OutputPath = Join-Path $PSScriptRoot "..\dist\DefuSnap-$version-$Platform.msi" }
 
@@ -55,6 +57,24 @@ if ($isX86) {
     $registryKey = 'Software\DefuSnap\Installer'
     $appDirectory = 'DefuSnap'
     $shortcut = 'DefuSnap'
+}
+$startupName = 'DefuSnap'
+if ($preview) {
+    $startupName = 'DefuSnapPreview210'
+    $title = $title + ' 试用版'
+    $registryKey = 'Software\DefuSnap\InstallerPreview210'
+    if ($isX86) {
+        $upgrade = '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}'
+        $component = '{DB125724-E8A9-4601-9083-016FBD160EA9}'
+        $registryKey += '-x86'
+        $shortcut = 'DF21X86'
+        $appDirectory = 'DF21X86|DefuSnapPreview210-x86'
+    } else {
+        $upgrade = '{8764BA15-E185-4AE1-878C-5222C632429B}'
+        $component = '{E0A6E106-22C5-4930-B996-235B98903D5C}'
+        $shortcut = 'DF21X64'
+        $appDirectory = 'DF21X64|DefuSnapPreview210'
+    }
 }
 $output = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
 if ([IO.Path]::GetExtension($output) -ine '.msi') { throw 'OutputPath 必须指向 .msi 文件。' }
@@ -248,7 +268,7 @@ try {
     Add-MsiRow Binary @('StartupCleanup',(Get-Item -LiteralPath $cleanup))
     New-MsiTable CustomAction 'Action:72* Type:i! Source:72 Target:l0 ExtendedType:j'
     # Binary EXE (2), non-fatal (64), commit (512), in script (1024).
-    Add-MsiRow CustomAction @('CleanupStartup',1602,'StartupCleanup','"[APPDIR]DefuSnap.exe" "DefuSnap"',$null)
+    Add-MsiRow CustomAction @('CleanupStartup',1602,'StartupCleanup',('"[APPDIR]DefuSnap.exe" "' + $startupName + '"'),$null)
     Add-MsiRow CustomAction @('UseSavedFolder',51,'APPDIR','[SAVEDINSTALLDIR]',$null)
     Add-MsiSequence InstallExecuteSequence @(
         'FindRelatedProducts|25','AppSearch|50','UseSavedFolder|75|SAVEDINSTALLDIR AND (Installed OR NOT APPDIR)','LaunchConditions|100',

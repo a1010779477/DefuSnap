@@ -87,7 +87,7 @@ namespace DefuSnap
                 case "txtFamily": case "txtSize": case "txtInk": case "txtFill": case "txtOutline": OpenTextPopup(key); return;
                 default: return;
             }
-            SetLook(next);
+            SetLook(next,key);
         }
         void OpenTextPopup(string key)
         {
@@ -112,7 +112,7 @@ namespace DefuSnap
                     var row=new ToolStripMenuItem(FriendlyFont(family)){ Checked=family==textLook.Family };
                     row.Click+=delegate {
                         TextLook next=textLook; next.Family=family;
-                        SetLook(next);
+                        SetLook(next,"txtFamily");
                     };
                     m.Items.Add(row);
                 }
@@ -126,7 +126,7 @@ namespace DefuSnap
                         if (f.ShowDialog(this)!=DialogResult.OK) return;
                         TextLook next=textLook;
                         next.Family=f.Font.Name; next.Style=f.Font.Style; next.Pixels=(int)Math.Round(f.Font.SizeInPoints);
-                        SetLook(next);
+                        SetLook(next,"txtFont");
                     }
                 });
             }

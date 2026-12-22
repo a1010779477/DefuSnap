@@ -5,8 +5,8 @@ using System.Runtime.InteropServices;
 
 namespace DefuSnap
 {
-    // Keep both old registrations live until the new keys and preferences commit.
-    // Swapping the two actions only changes dispatch, without a release/rebind gap.
+    // Keep old registrations live until the new keys and preferences commit.
+    // Swapping actions only changes dispatch, without a release/rebind gap.
     internal sealed class GlobalHotkeys
     {
         readonly Func<int,Keys,bool> register;
@@ -15,16 +15,21 @@ namespace DefuSnap
         int serial;
         internal Keys Capture {get;private set;}
         internal Keys Pin {get;private set;}
+        internal Keys History {get;private set;}
+        internal Keys Rack {get;private set;}
         internal GlobalHotkeys(Func<int,Keys,bool> register,Action<int> release){
             this.register=register;this.release=release;
         }
         internal bool Change(Keys capture,Keys pin,out Keys failed,Action commit=null){
+            return Change(capture,pin,History,Rack,out failed,commit);
+        }
+        internal bool Change(Keys capture,Keys pin,Keys history,Keys rack,out Keys failed,Action commit=null){
             failed=Keys.None;
-            if(capture!=Keys.None && capture==pin){failed=pin;return false;}
             var next=new Dictionary<Keys,int>();
             try{
-                foreach(Keys key in new[]{capture,pin}){
+                foreach(Keys key in new[]{capture,pin,history,rack}){
                     if(key==Keys.None)continue;
+                    if(next.ContainsKey(key)){failed=key;return false;}
                     int id;
                     if(!active.TryGetValue(key,out id)){
                         do{serial=serial%0xbfff+1;}while(active.ContainsValue(serial) || next.ContainsValue(serial));
@@ -35,7 +40,7 @@ namespace DefuSnap
                 }
                 if(commit!=null)commit();
                 var old=active;active=next;next=old;
-                Capture=capture;Pin=pin;
+                Capture=capture;Pin=pin;History=history;Rack=rack;
                 return true;
             }finally{
                 foreach(var pair in next)if(!active.ContainsKey(pair.Key))release(pair.Value);
@@ -74,6 +79,6 @@ namespace DefuSnap
             }
             base.WndProc(ref m);
         }
-        public void Dispose(){Keys ignored;Bindings.Change(Keys.None,Keys.None,out ignored);DestroyHandle();}
+        public void Dispose(){Keys ignored;Bindings.Change(Keys.None,Keys.None,Keys.None,Keys.None,out ignored);DestroyHandle();}
     }
 }

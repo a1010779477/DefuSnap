@@ -162,14 +162,14 @@ namespace DefuSnap {
             try{
                 SyncShelf();
                 var watch=Stopwatch.StartNew();
-                while(wordMenu.HoldingAlt && watch.ElapsedMilliseconds<650 && !exiting)await Task.Delay(15);
-                if(!exiting && !wordMenu.HoldingAlt && wordMenu.Current(request)){
+                while(wordMenu.HoldingAlt && watch.ElapsedMilliseconds<650 && !exiting && !Program.EscapeDown)await Task.Delay(15);
+                if(!exiting && !wordMenu.HoldingAlt && wordMenu.Current(request) && !Program.EscapeDown){
                     var deadline=Stopwatch.StartNew();
                     var job=Task.Run(()=>wordMenu.Restore(request,()=>deadline.ElapsedMilliseconds>=1250));
                     // Some Office builds return from Expand later than the actual
                     // SHOW event. Others spend a couple of seconds opening a list.
                     // Leave the message pump running and follow the visible window.
-                    while(!exiting && wordMenu.Current(request) && deadline.ElapsedMilliseconds<3200){
+                    while(!exiting && wordMenu.Current(request) && deadline.ElapsedMilliseconds<3200 && !Program.EscapeDown){
                         if(wordMenu.Visible(request)){expanded=true;break;}
                         if(job.IsCompleted && !job.Result)break;
                         await Task.Delay(15);
@@ -183,7 +183,7 @@ namespace DefuSnap {
             }catch(Exception ex){AppLog.Fault("Word 字体下拉列表",ex);}
             finally{restoringMenu=false;}
             if(exiting)return;
-            if(!wordMenu.Current(request)){SyncShelf();return;}
+            if(Program.EscapeDown || !wordMenu.Current(request)){SyncShelf();return;}
             Capture(true);
             AppLog.Write(expanded?"Word 字体列表已重新展开":"未恢复 Word 列表，可使用延时截图");
         }

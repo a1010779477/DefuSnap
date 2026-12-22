@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Windows.Forms;
 
 namespace DefuSnap
 {
@@ -31,8 +33,51 @@ namespace DefuSnap
         }
         void PinPreferences(){
             if(showingDialog || Busy || settings==null || exiting)return;
-            var dialog=new PinSettingsForm(pins,settings.PinStyle,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.PinTopmost,settings.PinToRack);
-            Modal(dialog,delegate{settings.Appearance(dialog.StyleIndex,dialog.TopOffset,dialog.ScalePercent,dialog.ShowHints,dialog.RackEnabled,dialog.PinTopmost,dialog.PinToRack);});
+            var dialog=new PinSettingsForm(pins,settings.PinStyle,settings.PinOffset,settings.PinPercent,
+                settings.PinHints,settings.Rack,settings.PinTopmost,settings.PinToRack,desktopPins);
+            Modal(dialog,delegate{ApplyPinSettings(dialog);});
+        }
+        void ApplyPinSettings(PinSettingsForm dialog){
+            // Only the pin dialog is committed. Other settings may have
+            // unconfirmed changes, including a history-folder migration.
+            string extra=DesktopPinOptions.ApplyPinSettings(committedExtra,dialog);
+            var bindings=keys.Bindings;
+            Keys pinKey=bindings.Pin,failed;
+            if(!pinsEnabled && desktopPins.Enabled){
+                pinKey=desktopPins.Key;
+                string conflict=Shortcuts.ClipboardConflict(Shortcuts.Snapshot(),hotkey,pinKey);
+                if(conflict==null && (pinKey==access.ActiveHistory || pinKey==access.ActiveRack))
+                    conflict="剪切板钉图与历史截图或晾衣架快捷键重复。";
+                if(conflict!=null){Program.Error(conflict+"请先在「快捷键」中更改或关闭剪切板钉图快捷键。");return;}
+            }
+            string temp=optionsFile+".tmp";
+            try{
+                if(!bindings.Change(bindings.Capture,pinKey,out failed,delegate{
+                    File.WriteAllLines(temp,Options(hotkey,limit,Exporter.Quality,true,dialog.StyleIndex,dialog.TopOffset,
+                        dialog.ScalePercent,dialog.ShowHints,dialog.RackEnabled,autoText,ballEnabled,store.Folder,extra));
+                    CommitSettings(temp);
+                })){Program.Error(Conflict(failed,true));return;}
+            }catch(Exception ex){
+                try{File.Delete(temp);}catch{}
+                AppLog.Fault("保存钉图设置",ex);
+                Program.Error("钉图设置未保存。"+ex.Message);
+                return;
+            }
+            committedExtra=extra;
+            desktopPins=DesktopPinOptions.Parse(extra.Split('|'));
+            pinsEnabled=true;
+            pinTop=dialog.PinTopmost;pinToRack=dialog.PinToRack;
+            pinStyle=dialog.StyleIndex;pinOffset=dialog.TopOffset;pinPercent=dialog.ScalePercent;
+            pins.ShowShadow=desktopPins.Shadow;
+            pins.ShowHints=dialog.ShowHints;
+            pins.RackEnabled=dialog.RackEnabled;
+            pins.SetDefaults(pinTop,pinToRack);
+            pins.SetLayout(pinOffset,pinPercent);
+            pins.Style=pinStyle;
+            settings.ReflectPinSettings(dialog);
+            if(historyWindow!=null)historyWindow.PinsEnabled=pinsEnabled;
+            UpdateLabel();
+            AppLog.Write("钉图设置已保存并生效");
         }
         void PickDelay(){
             if(exiting || showingDialog || Busy)return;
