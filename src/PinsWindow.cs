@@ -436,6 +436,7 @@ namespace DefuSnap
             public void Status(string id,string message){
                 statusId=id;response=message;reset.Stop();reset.Start();Open();
             }
+            internal override void RedrawTheme() { Open(); }
             public void Open()
             {
                 if(IsDisposed || Shelf.Capturing || !pin.Visible || !Shelf.Active)return;
@@ -451,7 +452,7 @@ namespace DefuSnap
                 using(var bitmap=Canvas(w,44)){
                     using(var g=BeginPaint(bitmap)){
                         var area=Rect(4,4,w-8,34);
-                        Shadow(g,area,10); Pill(g,area,10,Color.White,SnapUi.Line);
+                        Shadow(g,area,10); Pill(g,area,10,SnapUi.Surface,SnapUi.Line);
                         for(int i=0;i<actions.Length;i++){
                             string id=actions[i];
                             var r=areas[i];
@@ -462,8 +463,8 @@ namespace DefuSnap
                                 (swatch && pin.editingStamp.Color.ToArgb()==PinInkBook.Palette[id[3]-'0'].ToArgb()) ||
                                 (stroke && pin.editingStamp.Size==id[3]-'0');
                             if(hot || chosen){
-                                var fill=chosen?SnapUi.Mint:SnapUi.Mix(Color.White,
-                                    id=="close"?Color.FromArgb(255,222,219):SnapUi.Hover,.45f+.55f*glow.Value);
+                                var fill=chosen?SnapUi.Mint:SnapUi.Mix(SnapUi.Surface,
+                                    id=="close"?AppTheme.Pick(Color.FromArgb(255,222,219),SnapUi.DangerHover):SnapUi.Hover,.45f+.55f*glow.Value);
                                 Pill(g,r,7,fill,Color.Empty);
                             }
                             if(swatch){

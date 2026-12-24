@@ -46,7 +46,7 @@ namespace DefuSnap
         }
     }
 
-    internal sealed class DelayPicker:Form
+    internal sealed class DelayPicker:SnapForm
     {
         readonly SnapUi u=new SnapUi(458,410);
         readonly SnapButton[] choices=new SnapButton[10];
@@ -57,6 +57,7 @@ namespace DefuSnap
                 && value>=1 && value<=QuickPreferences.MaxSeconds;
         }
         readonly string hotkey;
+        internal event Action Changed;
         internal int Seconds {get;private set;}
         internal bool UseKey {get{return useKey.Checked;}}
         internal DelayPicker(int seconds,bool key,string name){
@@ -82,19 +83,15 @@ namespace DefuSnap
                 custom.ForeColor=valid?SnapUi.Ink:SnapUi.Danger;
                 Seconds=valid?n:0;
                 for(int i=0;i<choices.Length;i++)choices[i].Highlight(i+1==Seconds);
+                if(valid && Changed!=null)Changed();
                 Invalidate();
             };
             Controls.Add(custom);
             u.FrameInput(custom,u.R(295,203,105,36));
             useKey=new DelayCheck(u){Text="截图快捷键也使用延时",Font=u.Normal,Bounds=u.R(27,259,219,34),
                 ForeColor=SnapUi.Ink,Checked=key,Cursor=Cursors.Hand};
-            Controls.Add(useKey);useKey.CheckedChanged+=delegate{Invalidate();};
-            CancelButton=u.Button(this,"取消","","normal",u.R(206,345,90,42),delegate{DialogResult=DialogResult.Cancel;});
-            AcceptButton=u.Button(this,"保存设置","check","primary",u.R(308,345,126,42),delegate{
-                int n;
-                if(!Parse(custom.Text,out n)){custom.Focus();custom.SelectAll();return;}
-                Seconds=n;DialogResult=DialogResult.OK;
-            });
+            Controls.Add(useKey);useKey.CheckedChanged+=delegate{if(Seconds>0 && Changed!=null)Changed();Invalidate();};
+            AcceptButton=CancelButton=u.Button(this,"关闭","","primary",u.R(308,345,126,42),Close);
             SelectTime(seconds);
         }
         sealed class DelayCheck : CheckBox
@@ -114,7 +111,7 @@ namespace DefuSnap
                 g.Clear(BackColor);
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 var box=ui.R(3,7,20,20);
-                var fill=Checked?SnapUi.Mix(SnapUi.Primary,SnapUi.Dark,hover.Value):SnapUi.Mix(Color.White,SnapUi.Hover,hover.Value);
+                var fill=Checked?SnapUi.Mix(SnapUi.Primary,SnapUi.PrimaryHot,hover.Value):SnapUi.Mix(SnapUi.Surface,SnapUi.Hover,hover.Value);
                 ui.Box(g,box,5,fill,Checked?Color.Empty:SnapUi.Mix(SnapUi.Muted,SnapUi.Primary,hover.Value));
                 if(Checked)ui.Glyph(g,"check",Color.White,box.Left+box.Width/2,box.Top+box.Height/2,16);
                 if(Focused&&ShowFocusCues)ui.Box(g,ui.R(0,4,26,26),6,Color.Transparent,SnapUi.Primary);
@@ -135,7 +132,7 @@ namespace DefuSnap
             base.OnPaint(e);var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
             u.Text(g,"延时设置",u.Title,SnapUi.Ink,u.R(24,13,196,37));
             u.Text(g,Seconds>0?"已选 "+Seconds+" 秒":"请输入 1–999",u.Strong,Seconds>0?SnapUi.Dark:SnapUi.Danger,u.R(228,16,206,32),ContentAlignment.MiddleRight);
-            u.Text(g,"保存后，点「延时截图」直接倒计时。时间到后单击或拖动框选。",u.Mid,SnapUi.Muted,u.R(24,49,414,30));
+            u.Text(g,"自动保存有效秒数。点「延时截图」开始倒计时。",u.Mid,SnapUi.Muted,u.R(24,49,414,30));
             u.Text(g,"自定义秒数",u.Strong,SnapUi.Ink,u.R(27,202,101,36));
             u.Text(g,"1–999 秒",u.Mid,SnapUi.Muted,u.R(131,202,124,36));
             u.Text(g,"秒",u.Normal,SnapUi.Ink,u.R(407,202,28,36));
@@ -148,7 +145,7 @@ namespace DefuSnap
 
     // No Activate, SetForegroundWindow or simulated input during the countdown.
     // Remove the badge and wait for composition before the real capture.
-    internal sealed class CountdownBadge:Form
+    internal sealed class CountdownBadge:SnapForm
     {
         readonly Timer pulse=new Timer{Interval=35};
         readonly Stopwatch clock=new Stopwatch();
@@ -163,7 +160,7 @@ namespace DefuSnap
             duration=Math.Max(1,Math.Min(QuickPreferences.MaxSeconds,seconds))*1000;complete=callback;
             Text="延时截图";ShowInTaskbar=false;
             FormBorderStyle=FormBorderStyle.None;AutoScaleMode=AutoScaleMode.None;
-            DoubleBuffered=true;BackColor=Color.White;
+            DoubleBuffered=true;BackColor=SnapUi.Surface;
             StartPosition=FormStartPosition.Manual;
             var work=Screen.FromPoint(Cursor.Position).WorkingArea;
             int w=u.P(276),h=u.P(54);
@@ -199,7 +196,7 @@ namespace DefuSnap
             var g=e.Graphics;g.SmoothingMode=SmoothingMode.AntiAlias;
             int seconds=Math.Max(1,SecondsLeft(duration,clock.ElapsedMilliseconds));
             using(var border=new Pen(SnapUi.Line,Math.Max(1,u.Scale)))g.DrawRectangle(border,0,0,Width-1,Height-1);
-            u.Glyph(g,"timer",SnapUi.Primary,u.P(22),u.P(25),19);
+            u.Glyph(g,"timer",SnapUi.Symbol,u.P(22),u.P(25),19);
             u.Text(g,seconds+" 秒后截图",u.Strong,SnapUi.Ink,u.R(40,5,118,40));
             u.Text(g,bound?"Esc 取消":"点 × 取消",u.Small,SnapUi.Muted,u.R(161,5,73,40));
             u.Box(g,close,7,SnapUi.Mix(BackColor,SnapUi.Hover,closeHover.Value),Color.Empty);

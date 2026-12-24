@@ -60,20 +60,21 @@ namespace DefuSnap {
                 return "剪切板钉图与「"+b.Label+"」重复，请在「快捷键」中更改。";
             return null;
         }
-        internal static string AccessConflict(Dictionary<string,Keys> map,Keys global,Keys pin,Keys history,Keys rack){
-            foreach(var key in new[]{history,rack}){
+        internal static string AccessConflict(Dictionary<string,Keys> map,Keys global,Keys pin,Keys history,Keys rack,Keys ocr=Keys.None){
+            var used=new HashSet<Keys>();
+            foreach(var key in new[]{history,rack,ocr}){
                 if(key==Keys.None)continue;
-                string action=key==history?"历史截图":"晾衣架";
+                string action=key==history?"历史截图":key==rack?"晾衣架":"只识别文字";
                 if(!ValidClipboardKey(key))return action+"请使用功能键或带 Ctrl、Alt 的组合键，避开复制、粘贴等常用按键。";
-                if(key==global || key==pin || history==rack)return action+"与其他全局快捷键重复，请更改按键或关闭开关。";
+                if(key==global || key==pin || !used.Add(key))return action+"与其他全局快捷键重复，请更改按键或关闭开关。";
                 foreach(var b in All)if(map[b.Id]==key)return action+"与「"+b.Label+"」重复，请更改按键。";
             }
             return null;
         }
-        internal static string Validate(Dictionary<string,Keys> map,Keys global,Keys pin=Keys.None,Keys history=Keys.None,Keys rack=Keys.None){
+        internal static string Validate(Dictionary<string,Keys> map,Keys global,Keys pin=Keys.None,Keys history=Keys.None,Keys rack=Keys.None,Keys ocr=Keys.None){
             if(!Valid(global) || global==Keys.Escape || global==Keys.Enter || global==Keys.Space || global==Keys.Back || global==Keys.Delete)
                 return "请给截图选择其他按键，最多使用两个修饰键。";
-            string conflict=ClipboardConflict(map,global,pin)??AccessConflict(map,global,pin,history,rack);
+            string conflict=ClipboardConflict(map,global,pin)??AccessConflict(map,global,pin,history,rack,ocr);
             if(conflict!=null)return conflict;
             foreach(var b in All){
                 Keys data=map[b.Id];

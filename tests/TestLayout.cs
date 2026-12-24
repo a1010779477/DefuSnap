@@ -113,8 +113,14 @@ namespace DefuSnap
                     using(var settings=new SettingsForm(Keys.Alt|Keys.A,true,1000,0,null,delegate{return null;},delegate{},delegate{},delegate{},true,0)){
                         settings.ConfigureMore(dir,false,true,true,true,true,28,0,true);
                         settings.ReflectDelay(999,false);
-                        for(int i=0;i<5;i++){
+                        for(int i=0;i<((Panel[])Read(settings,"pages")).Length;i++){
                             Call(settings,"ShowPage",i);InspectForm(settings,"settings-"+i);
+                            if(i==5){
+                                settings.ShowWatermarkTab(true);
+                                InspectForm(settings,"watermark-text");
+                                settings.ConfigureOtherWatermark(new CustomWatermark{UseImage=true});
+                                InspectForm(settings,"watermark-image");
+                            }
                             if(i!=1)continue;
                             var detect=(CheckBox)Read(settings,"detectToggle");
                             Check(detect.Visible && detect.Checked && detect.Parent.ClientRectangle.Contains(detect.Bounds),
@@ -130,6 +136,7 @@ namespace DefuSnap
                         }
                     }
                     using(var dialog=new ToolbarDialog(new ToolbarLayout()))InspectForm(dialog,"toolbar");
+                    using(var dialog=new ToolbarDialog(new ToolbarLayout(true)))InspectForm(dialog,"tray");
                     foreach(int corner in new[]{0,6}){
                         var desktop=new Rectangle(-1920,-500,4480,1940);
                         using(var dialog=new CoordinateDialog(desktop,new Rectangle(-30,40,800,600),corner))

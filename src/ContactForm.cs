@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class ContactForm : Form
+    internal sealed class ContactForm : SnapForm
     {
         readonly bool group;
         readonly string Id,ActionText,subject,caption;
@@ -32,7 +32,7 @@ namespace DefuSnap
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.FixedDialog;
             ShowInTaskbar = MaximizeBox = MinimizeBox = false;
-            BackColor = Color.White;
+            BackColor = SnapUi.Surface;
             DoubleBuffered = true;
             ClientSize = u.R(0,0,606,370).Size;
             AccessibleDescription = (group?"群号":"作者抖音号")+Id+"。"+(group?Invitation:Note);
@@ -43,7 +43,7 @@ namespace DefuSnap
             AcceptButton=copy;
             reset.Tick+=delegate{reset.Stop();copy.Text=ActionText;};
             number=new TextBox {
-                ReadOnly=true, Text=Id, BackColor=Color.White, ForeColor=SnapUi.Ink,
+                ReadOnly=true, Text=Id, BackColor=SnapUi.Surface, ForeColor=SnapUi.Ink,
                 BorderStyle=BorderStyle.None, Font=u.Title, Width=u.P(215), Left=u.P(334),
                 AccessibleName=group?"群号":"作者抖音号", ShortcutsEnabled=true
             };
@@ -62,7 +62,7 @@ namespace DefuSnap
             var work=Screen.FromControl(this).WorkingArea;
             double scale=Math.Min(1,Math.Min((work.Width-56.0)/card.Width,
                                              (work.Height-100.0)/card.Height));
-            using(var preview=new Form()){
+            using(var preview=new SnapForm { BackColor=SnapUi.Surface }){
                 preview.Text="抖音扫一扫 · 点击图片或按 Esc 返回";
                 preview.AutoScaleMode=AutoScaleMode.None;
                 preview.StartPosition=FormStartPosition.Manual;

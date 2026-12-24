@@ -35,7 +35,8 @@ namespace DefuSnap
             if(showingDialog || Busy || settings==null || exiting)return;
             var dialog=new PinSettingsForm(pins,settings.PinStyle,settings.PinOffset,settings.PinPercent,
                 settings.PinHints,settings.Rack,settings.PinTopmost,settings.PinToRack,desktopPins);
-            Modal(dialog,delegate{ApplyPinSettings(dialog);});
+            dialog.Changed+=delegate{ApplyPinSettings(dialog);};
+            Modal(dialog);
         }
         void ApplyPinSettings(PinSettingsForm dialog){
             // Only the pin dialog is committed. Other settings may have
@@ -46,8 +47,8 @@ namespace DefuSnap
             if(!pinsEnabled && desktopPins.Enabled){
                 pinKey=desktopPins.Key;
                 string conflict=Shortcuts.ClipboardConflict(Shortcuts.Snapshot(),hotkey,pinKey);
-                if(conflict==null && (pinKey==access.ActiveHistory || pinKey==access.ActiveRack))
-                    conflict="剪切板钉图与历史截图或晾衣架快捷键重复。";
+                if(conflict==null && (pinKey==access.ActiveHistory || pinKey==access.ActiveRack || pinKey==access.ActiveOcr))
+                    conflict="剪切板钉图与其他全局快捷键重复。";
                 if(conflict!=null){Program.Error(conflict+"请先在「快捷键」中更改或关闭剪切板钉图快捷键。");return;}
             }
             string temp=optionsFile+".tmp";
@@ -83,17 +84,18 @@ namespace DefuSnap
             if(exiting || showingDialog || Busy)return;
             menu.Close();
             var picker=new DelayPicker(quick.Seconds,quick.DelayHotkey,SettingsForm.FormatHotkey(hotkey));
-            Modal(picker,delegate{
+            picker.Changed+=delegate{
                 if(!quick.Save(picker.Seconds,picker.UseKey,quick.Slots)){
                     Program.Error("未能保存延时设置，请检查用户目录的写入权限。");return;
                 }
                 if(settings!=null)settings.ReflectDelay(quick.Seconds,quick.DelayHotkey);
                 UpdateLabel();
                 AppLog.Write("延时设置 "+quick.Seconds+" 秒"+(quick.DelayHotkey?" · 快捷键延时":""));
-            });
+            };
+            Modal(picker);
         }
         void StartCountdown(){
-            if(exiting || Busy)return;
+            if(exiting || Busy || !PrepareWatermarks())return;
             menu.Close();
             captureSession=true;
             countdown=new CountdownBadge(quick.Seconds,CountdownFinished);

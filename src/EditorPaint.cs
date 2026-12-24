@@ -25,7 +25,7 @@ namespace DefuSnap
                 Rectangle s=Expanded(r,U(i)); s.Offset(0,U(2));
                 FillRound(g,s,U(12+i),Color.FromArgb(5+2*(5-i),6,24,52));
             }
-            FillRound(g,r,U(12),Color.White);
+            FillRound(g,r,U(12),SnapUi.Surface);
             using (GraphicsPath p=Rounded(r,U(12))) using (Pen line=new Pen(edge,Math.Max(1,dpi)))
                 g.DrawPath(line,p);
         }
@@ -54,7 +54,7 @@ namespace DefuSnap
         Color ChoiceFace(Graphics g,Rectangle r,bool selected,float hover)
         {
             if(!selected && hover<=0)return dark;
-            Color fill=selected?pale:SnapUi.Mix(Color.White,SnapUi.Hover,hover);
+            Color fill=selected?pale:SnapUi.Mix(SnapUi.Surface,SnapUi.Hover,hover);
             var face=new RectangleF(r.X+.5f,r.Y+.5f,r.Width-1,r.Height-1);
             using(var path=Rounded(face,U(8)))
             using(var brush=new SolidBrush(fill)){
@@ -77,11 +77,11 @@ namespace DefuSnap
             }
             if(b.Key=="uiSlider"){PaintSlider(g,r,drag==Drag.Slider?1:hover);return;}
             if (b.Key=="confirm") {
-                FillRound(g,r,U(8),SnapUi.Mix(SnapUi.Primary,sea,hover));c=Color.White;
+                FillRound(g,r,U(8),SnapUi.Mix(SnapUi.Primary,SnapUi.PrimaryHot,hover));c=Color.White;
             }
             else if(hover>0 && (b.Key=="remove" || IsClearButton(b.Key))){
                 c=SnapUi.Mix(dark,SnapUi.Danger,hover);
-                FillRound(g,r,U(8),SnapUi.Mix(Color.White,Color.FromArgb(255,239,239),hover));
+                FillRound(g,r,U(8),SnapUi.Mix(SnapUi.Surface,AppTheme.Pick(Color.FromArgb(255,239,239),SnapUi.DangerHover),hover));
             }
             else if(!b.Off && !b.Key.StartsWith("color") && b.Key!="more")
                 c=ChoiceFace(g,r,b.Lit || openMenuButton==r || (b.Key=="ratio" && ratios),hover);
@@ -123,7 +123,7 @@ namespace DefuSnap
                 } else {
                     Color col=b.Key=="more"?ink:palette[int.Parse(b.Key.Substring(5))];
                     using (Brush brush=new SolidBrush(col))g.FillEllipse(brush,cx-size,cy-size,2*size,2*size);
-                    bool light=col.GetBrightness()>.87f;
+                    bool light=AppTheme.Dark?col.GetBrightness()<.35f:col.GetBrightness()>.87f;
                     if (light)using (Pen p=new Pen(Color.FromArgb(188,201,218),dpi))
                         g.DrawEllipse(p,cx-size,cy-size,2*size,2*size);
                     if (b.Lit)using (Pen p=new Pen(light?accent:col,1.8f*dpi)){
@@ -308,12 +308,13 @@ namespace DefuSnap
                !selection.IsEmpty && string.IsNullOrEmpty(DirectAction) &&
                !lastPointerBox.IntersectsWith(hovered.R)){
                 e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
-                e.Graphics.FillRectangle(Brushes.White,hovered.R);
+                using(var panel=new SolidBrush(SnapUi.Surface))e.Graphics.FillRectangle(panel,hovered.R);
                 PaintButton(e.Graphics,hovered);
                 return;
             }
             pointerObstacles.Clear();
             DrawCanvas(e.Graphics);
+            PaintCaptureGuides(e.Graphics);
             if(!panoramic && whole.Contains(mouse))PaintPointer(e.Graphics);
             else lastPointerBox=Rectangle.Empty;
         }
@@ -348,6 +349,8 @@ namespace DefuSnap
                 }
                 if (drag==Drag.Mark) DrawMark(g);
                 if (bends.Count>0) PaintBends(g);
+                if(HasWatermark && drag!=Drag.New && drag!=Drag.Resize && drag!=Drag.Vertex && drag!=Drag.Radius)
+                    PaintWatermarks(g,drag==Drag.Crop?Rect(start,end):selection);
                 g.Restore(s);
             }
             if (!panoramic || drag==Drag.Crop) {
@@ -401,6 +404,7 @@ namespace DefuSnap
                         Point point=CaptureCoordinates.Corner(DesktopOrigin.Value,hoveredCorner);
                         info+="   ·   角点 ("+point.X+", "+point.Y+")   右键改坐标";
                     }else if(outline==Outline.Triangle && drag==Drag.None)info+=" · 拖蓝点调顶点";
+                    else if(customMark!=null && drag==Drag.None)info+="  ·  Alt 拖动水印";
                     Badge(g,info,new Point(actual.Left,actual.Top-U(38)));
                 }
                 // At the screen edge the size badge can overlap the apex.
@@ -435,7 +439,7 @@ namespace DefuSnap
         }
         void PaintTop(Graphics g)
         {
-            g.FillRectangle(Brushes.White,0,0,area.Width,canvas.Top);
+            using(var panel=new SolidBrush(SnapUi.Surface))g.FillRectangle(panel,0,0,area.Width,canvas.Top);
             Label(g,EditLabel??"长图编辑",new Rectangle(U(18),0,U(91),canvas.Top),dark,16,true,true);
             Label(g,selection.Width+" × "+selection.Height+" px",new Rectangle(U(108),0,U(164),canvas.Top),dim,13,false,true);
             if (area.Width>U(1030)) Label(g,"滚轮浏览  ·  Ctrl + 滚轮缩放  ·  空格拖动画面",new Rectangle(U(283),0,area.Width-U(610),canvas.Top),dim,13);

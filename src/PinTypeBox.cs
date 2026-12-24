@@ -6,7 +6,7 @@ namespace DefuSnap
 {
     // A small input panel next to the chosen point; the full editor is not
     // needed to put a quick note on a floating reference.
-    internal sealed class PinTypeBox : Form
+    internal sealed class PinTypeBox : SnapForm
     {
         readonly SnapUi u=new SnapUi(366,164);
         readonly TextBox text;
@@ -24,7 +24,7 @@ namespace DefuSnap
             StartPosition=FormStartPosition.Manual;
             FormBorderStyle=FormBorderStyle.FixedToolWindow;
             ClientSize=u.R(0,0,366,145).Size;
-            BackColor=Color.White;DoubleBuffered=true;
+            BackColor=SnapUi.Surface;DoubleBuffered=true;
             var work=Screen.FromPoint(origin).WorkingArea;
             var where=new Point(origin.X-u.P(12),origin.Y+u.P(17));
             if(where.Y+Height>work.Bottom)where.Y=origin.Y-Height-u.P(8);
@@ -45,7 +45,7 @@ namespace DefuSnap
                 Font=u.Mid,Minimum=6,Maximum=512,Value=pixels,
                 Bounds=u.R(53,105,66,27),AccessibleName="字号"
             };
-            color=new Button{Bounds=u.R(130,103,32,28),BackColor=SnapUi.Danger,
+            color=new Button{Bounds=u.R(130,103,32,28),BackColor=SnapUi.DangerTone.Day,
                 FlatStyle=FlatStyle.Flat,AccessibleName="选择文字颜色",Cursor=Cursors.Hand};
             color.FlatAppearance.BorderColor=SnapUi.Line;
             color.Click+=delegate{

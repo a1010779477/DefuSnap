@@ -49,7 +49,13 @@ namespace DefuSnap
             float s=(float)Math.Abs(Math.Sin(angle)),c=(float)Math.Abs(Math.Cos(angle));
             float w=(d.Width+margin*2)*.5f,h=(d.Height+margin*2)*.5f;
             float x=w*c+h*s,y=w*s+h*c;
-            return new RectangleF(d.X-x,d.Y-y,x*2,y*2);
+            var result=new RectangleF(d.X-x,d.Y-y,x*2,y*2);
+            if(d.Guided){
+                RectangleF source=LensSourceBox(d);
+                source.Inflate(margin,margin);
+                result=RectangleF.Union(result,source);
+            }
+            return result;
         }
         GraphicsPath ErasePath()
         {

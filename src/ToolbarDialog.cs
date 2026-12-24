@@ -5,44 +5,51 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class ToolbarDialog : Form
+    internal sealed class ToolbarDialog : SnapForm
     {
-        const int Columns=4;
+        int Columns {get{return draft.IsTray?2:4;}}
+        int Rows {get{return (tiles.Length+Columns-1)/Columns;}}
+        readonly Func<ToolbarLayout,bool> commit;
+        ToolbarLayout previous;
         readonly SnapUi u=new SnapUi(704,470);
-        readonly ToolbarLayout draft;
+        ToolbarLayout draft;
         readonly Tile[] tiles;
         readonly SnapButton all;
         int shown,from=-1,to=-1;
 
-        internal ToolbarDialog(ToolbarLayout draft)
+        internal ToolbarDialog(ToolbarLayout draft,Func<ToolbarLayout,bool> commit=null)
         {
-            this.draft=draft;
-            Text="工具栏设置 · 一得截图工具";
-            StartPosition=FormStartPosition.Manual;
+            this.draft=draft;this.commit=commit;
+            Text=draft.IsTray?"托盘菜单 · 一得截图工具":"工具栏设置 · 一得截图工具";
+            StartPosition=draft.IsTray?FormStartPosition.CenterScreen:FormStartPosition.Manual;
             FormBorderStyle=FormBorderStyle.FixedDialog;
             AutoScaleMode=AutoScaleMode.None;
             MinimizeBox=MaximizeBox=ShowInTaskbar=false;
-            BackColor=Color.White;DoubleBuffered=true;
+            BackColor=SnapUi.Surface;DoubleBuffered=true;
             ClientSize=u.R(0,0,704,470).Size;
             tiles=new Tile[draft.Count];
             for(int i=0;i<tiles.Length;i++){
-                tiles[i]=new Tile(this,i){Bounds=u.R(20+i%Columns*168,84+i/Columns*48,160,40)};
+                tiles[i]=new Tile(this,i){Bounds=u.R(20+i%Columns*(672/Columns),84+i/Columns*48,672/Columns-8,40)};
                 Controls.Add(tiles[i]);
             }
             all=u.Button(this,"全部隐藏","","normal",u.R(584,13,100,33),delegate{
-                for(int i=0;i<tiles.Length;i++)if(draft.IsVisible(i)==(shown!=0))draft.Toggle(i);
+                for(int i=0;i<tiles.Length;i++)if(this.draft.IsVisible(i)==(shown!=0))this.draft.Toggle(i);
                 Sync();
             });
-            u.Button(this,"恢复默认","","flat",u.R(20,415,100,38),delegate{draft.Reset();Sync();});
-            CancelButton=u.Button(this,"取消","","normal",u.R(461,415,100,38),delegate{DialogResult=DialogResult.Cancel;});
-            AcceptButton=u.Button(this,"保存","","primary",u.R(573,415,111,38),delegate{DialogResult=DialogResult.OK;});
+            u.Button(this,"恢复默认","","flat",u.R(20,415,100,38),delegate{this.draft.Reset();Sync();});
+            AcceptButton=CancelButton=u.Button(this,"关闭","","primary",u.R(573,415,111,38),Close);
             Sync();
         }
         void Sync()
         {
+            if(previous!=null && commit!=null && !commit(new ToolbarLayout(draft))){
+                draft=previous;
+                Program.Error("未能保存菜单设置，已恢复原来的布局。请检查数据目录写入权限。");
+            }
+            previous=new ToolbarLayout(draft);
             shown=0;
             foreach(var tile in tiles){
-                tile.Text=tile.AccessibleName=EditorForm.ToolbarName(draft.KeyAt(tile.Index));
+                tile.Text=tile.AccessibleName=draft.Label(tile.Index);
                 tile.Checked=draft.IsVisible(tile.Index);
                 if(tile.Checked)shown++;
             }
@@ -53,10 +60,10 @@ namespace DefuSnap
         {
             base.OnPaint(e);
             var g=e.Graphics;
-            u.Text(g,"自定义工具栏",u.Title,SnapUi.Ink,u.R(20,11,320,36));
+            u.Text(g,draft.IsTray?"自定义托盘菜单":"自定义工具栏",u.Title,SnapUi.Ink,u.R(20,11,320,36));
             u.Text(g,"已勾选  "+shown+" / "+tiles.Length,u.Mid,SnapUi.Dark,u.R(410,13,159,33),ContentAlignment.MiddleRight);
-            u.Text(g,"勾选要显示的工具，按住拖动调整顺序。部分工具仅在对应场景显示。",u.Mid,SnapUi.Muted,u.R(20,46,664,29));
-            u.Text(g,"隐藏后快捷键仍可用，点「…」可随时恢复。",u.Small,SnapUi.Muted,u.R(20,367,350,30));
+            u.Text(g,draft.IsTray?"勾选要显示的功能，按住拖动排序。菜单按从左到右、从上到下的顺序排列。":"勾选要显示的工具，按住拖动排序。修改自动保存，部分工具仅在对应场景显示。",u.Mid,SnapUi.Muted,u.R(20,46,664,29));
+            u.Text(g,draft.IsTray?"自动保存。「自定义托盘菜单」和「退出」始终保留。":"隐藏后快捷键仍可用，点「…」可随时恢复。",u.Small,SnapUi.Muted,u.R(20,367,350,30));
             u.Text(g,"空格键勾选    Ctrl + 方向键排序",u.Small,SnapUi.Muted,u.R(375,367,309,30),ContentAlignment.MiddleRight);
             using(var pen=new Pen(SnapUi.Line))g.DrawLine(pen,u.P(20),u.P(400),u.P(684),u.P(400));
         }
@@ -92,9 +99,9 @@ namespace DefuSnap
         }
         int Target(Point p)
         {
-            var grid=u.R(16,80,672,288);
+            var grid=u.R(16,80,672,Rows*48);
             if(!grid.Contains(p))return -1;
-            int column=(p.X-grid.Left)*Columns/grid.Width,row=(p.Y-grid.Top)*6/grid.Height;
+            int column=(p.X-grid.Left)*Columns/grid.Width,row=(p.Y-grid.Top)*Rows/grid.Height;
             return Math.Min(tiles.Length-1,row*Columns+column);
         }
         protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing)u.Dispose();}
@@ -159,17 +166,22 @@ namespace DefuSnap
                 bool selected=form.draft.IsVisible(i),target=form.to==Index;
                 float hot=target?1:form.from>=0?0:Focused && ShowFocusCues?1:hover.Value;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                var background=SnapUi.Mix(selected?Color.White:SnapUi.Background,SnapUi.Hover,hot);
+                var background=SnapUi.Mix(selected?SnapUi.Surface:SnapUi.Background,SnapUi.Hover,hot);
                 u.Box(g,ClientRectangle,8,target?SnapUi.Mint:background,SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hot));
                 var check=u.R(10,11,18,18);
-                u.Box(g,check,4,selected?SnapUi.Accent:Color.White,selected?Color.Empty:SnapUi.Muted);
+                u.Box(g,check,4,selected?AppTheme.Pick(SnapUi.Accent,SnapUi.Primary):SnapUi.Surface,selected?Color.Empty:SnapUi.Muted);
                 if(selected)using(var p=new Pen(Color.White,2*u.Scale){LineJoin=LineJoin.Round,StartCap=LineCap.Round,EndCap=LineCap.Round})
                     g.DrawLines(p,new[]{new Point(u.P(14),u.P(20)),new Point(u.P(18),u.P(24)),new Point(u.P(24),u.P(16))});
                 Color ink=SnapUi.Mix(selected?SnapUi.Ink:SnapUi.Muted,SnapUi.Dark,hot);
-                EditorForm.DrawToolbarIcon(g,key,ink,u.P(45),u.P(20),u.Scale);
-                u.Text(g,EditorForm.ToolbarName(key),u.Mid,ink,u.R(61,0,77,40));
+                if(form.draft.IsTray){
+                    u.Text(g,(Index+1).ToString("00"),u.Small,SnapUi.Muted,u.R(40,0,34,40));
+                    u.Text(g,key,u.Mid,ink,u.R(82,0,213,40));
+                }else{
+                    EditorForm.DrawToolbarIcon(g,key,ink,u.P(45),u.P(20),u.Scale);
+                    u.Text(g,form.draft.Label(i),u.Mid,ink,u.R(61,0,77,40));
+                }
                 using(var b=new SolidBrush(SnapUi.Mix(Color.FromArgb(162,174,193),SnapUi.Dark,hot)))
-                    for(int x=143;x<=148;x+=5)for(int y=14;y<=24;y+=5)g.FillEllipse(b,u.R(x,y,2.5f,2.5f));
+                    for(int x=form.draft.IsTray?311:143;x<=(form.draft.IsTray?316:148);x+=5)for(int y=14;y<=24;y+=5)g.FillEllipse(b,u.R(x,y,2.5f,2.5f));
             }
         }
     }

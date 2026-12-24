@@ -10,7 +10,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class StickerPicker : Form
+    internal sealed class StickerPicker : SnapForm
     {
         const int Page = 12;
         readonly string folder;
@@ -57,7 +57,7 @@ namespace DefuSnap
                 Rectangle tile = Tile(i);
                 highlights[i]=new SnapHover(this,false,delegate{Invalidate(tile);});
             }
-            dropArea=new Panel{ Bounds=u.R(548,375,251,83),Cursor=Cursors.Hand,BackColor=Color.White,AccessibleName="拖入图片或点击导入贴画" };
+            dropArea=new Panel{ Bounds=u.R(548,375,251,83),Cursor=Cursors.Hand,BackColor=SnapUi.Surface,AccessibleName="拖入图片或点击导入贴画" };
             dropHover=new SnapHover(dropArea);
             dropArea.Paint+=DrawDropArea;
             dropArea.Click+=delegate{ImportDialog();};
@@ -105,7 +105,7 @@ namespace DefuSnap
                     files.Sort(StringComparer.Ordinal); files.Reverse();
                 }
             }
-            catch (Exception ex) { AppLog.Fault("贴画 · 读取",ex);MessageBox.Show(this,ex.Message,"贴画读取失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            catch (Exception ex) { AppLog.Fault("贴画 · 读取",ex);SnapPrompt.Show(this,ex.Message,"贴画读取失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             mine.Text = files.Count == 0 ? "我的贴画" : "我的贴画  ·  " + files.Count;
         }
         static int ReadInt(byte[] bytes, int index)
@@ -187,17 +187,17 @@ namespace DefuSnap
                 }
                 finally { UseWaitCursor = false; }
                 if (errors.Count>0)
-                    MessageBox.Show(this,"已导入 "+added+" 张，"+errors.Count+" 张导入失败。\n\n"+String.Join("\n",errors.GetRange(0,Math.Min(4,errors.Count)).ToArray()),
+                    SnapPrompt.Show(this,"已导入 "+added+" 张，"+errors.Count+" 张导入失败。\n\n"+String.Join("\n",errors.GetRange(0,Math.Min(4,errors.Count)).ToArray()),
                         "导入贴画",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         void Delete()
         {
             if (!custom || Count==0) return;
             string path = files[Selected];
-            if (MessageBox.Show(this,"要从贴画库删除「"+NameAt(Selected)+"」吗？原文件会保留。","删除贴画",
+            if (SnapPrompt.Show(this,"要从贴画库删除「"+NameAt(Selected)+"」吗？原文件会保留。","删除贴画",
                 MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.OK) return;
             try { File.Delete(path); }
-            catch (Exception ex) { MessageBox.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            catch (Exception ex) { SnapPrompt.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             Scan(); ShowPage(true,page,index);
         }
         Bitmap LoadOne(int pos)
@@ -322,7 +322,7 @@ namespace DefuSnap
         {
             var g=e.Graphics; g.SmoothingMode=SmoothingMode.AntiAlias;
             u.Text(g,manage ? "管理贴画" : "选择贴画",u.Title,SnapUi.Ink,u.R(22,16,114,46));
-            u.Box(g,u.R(534,82,279,392),12,Color.White,SnapUi.Line);
+            u.Box(g,u.R(534,82,279,392),12,SnapUi.Surface,SnapUi.Line);
             u.Text(g,(page+1)+" / "+Pages,u.Mid,SnapUi.Muted,u.R(230,494,83,35),ContentAlignment.MiddleCenter);
             u.Text(g,"支持多选，保留透明背景",u.Mid,SnapUi.Muted,u.R(449,20,221,40),ContentAlignment.MiddleRight);
             if (Count==0)
@@ -336,7 +336,7 @@ namespace DefuSnap
                 Rectangle r=Tile(i);
                 if(!e.ClipRectangle.IntersectsWith(r))continue;
                 float t=highlights[i].Value;
-                u.Box(g,r,10,i==index?SnapUi.Mint:SnapUi.Mix(Color.White,SnapUi.Hover,t),
+                u.Box(g,r,10,i==index?SnapUi.Mint:SnapUi.Mix(SnapUi.Surface,SnapUi.Hover,t),
                     i==index?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,t));
                 if (thumbs[i]!=null) g.DrawImageUnscaled(thumbs[i],r.Left+(r.Width-thumbs[i].Width)/2,r.Top+u.P(8));
                 else u.Glyph(g,"info",SnapUi.Danger,r.Left+r.Width/2,r.Top+u.P(47),32);

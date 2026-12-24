@@ -9,6 +9,7 @@ namespace DefuSnap
     internal sealed partial class EditorForm
     {
         int stroke=4,lensZoom=1,lensShape=1;
+        bool guidedLens;
         int numberNext=1,numberSize=42,numberFormat;
         static readonly string[] numberStyles={"实心圆","圆圈","(1)","a b c","A B C","1 2 3"};
         static readonly float[] lensLevels={1.5f,2,3,4,6,8};
@@ -154,6 +155,7 @@ namespace DefuSnap
             if(tool==Mode.Lens){
                 lensShape=Preference("Lens.Shape",1,1);
                 lensZoom=Preference("Lens.Zoom",1,lensLevels.Length-1);
+                guidedLens=Preference("Lens.Guided",0,1)==1;
             }
         }
         void BeginSample(string kind)
@@ -185,7 +187,7 @@ namespace DefuSnap
             x=Bound(x,bounds.X,bounds.Right-w);y=PreviewTop(bounds,x,y,w,h,0);
             var preview=new Rectangle(x,y,w,h);
             pointerObstacles.Add(preview);
-            FillRound(g,preview,U(9),dark);
+            FillRound(g,preview,U(9),SnapUi.InkTone.Day);
             FillRound(g,new Rectangle(x+U(10),y+U(10),U(46),U(46)),U(6),Color.White);
             FillRound(g,new Rectangle(x+U(12),y+U(12),U(42),U(42)),U(5),c);
             Label(g,hex,new Rectangle(x+U(62),y+U(6),U(126),U(27)),Color.White,16,true);
@@ -213,7 +215,7 @@ namespace DefuSnap
             ink=d.Tint;
             if(d.Kind==Mode.Mask){style=d.Style;shape=d.Shape;diameter=Math.Max(0,Array.IndexOf(brushes,d.Line));}
             else if(d.Kind==Mode.Number){numberSize=Bound((int)Math.Round(d.Size),14,240);numberFormat=d.Style;}
-            else if(d.Kind==Mode.Lens){lensShape=d.Shape;lensZoom=d.Value;stroke=d.Line;}
+            else if(d.Kind==Mode.Lens){lensShape=d.Shape;lensZoom=d.Value;stroke=d.Line;guidedLens=d.Guided;}
             else if(d.Kind==Mode.Arrow){arrowStyle=ArrowStyle(d);stroke=d.Line;}
             else stroke=d.Line;
         }
@@ -340,7 +342,7 @@ namespace DefuSnap
         {
             for(int i=0;i<2;i++){
                 var bounds=StepBox(d,i);
-                FillRound(g,bounds,U(6),bounds.Contains(mouse)?sea:SnapUi.Primary);
+                FillRound(g,bounds,U(6),bounds.Contains(mouse)?SnapUi.PrimaryHot:SnapUi.Primary);
                 Label(g,i==0?"+":"−",bounds,Color.White,16,true);
             }
         }

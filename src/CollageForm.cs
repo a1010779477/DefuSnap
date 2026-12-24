@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class CollageForm : Form
+    internal sealed class CollageForm : SnapForm
     {
         const int BaseWidth=1020, BaseHeight=674;
         readonly SnapUi u=new SnapUi(BaseWidth,BaseHeight);
@@ -59,7 +59,7 @@ namespace DefuSnap
             restore=u.Button(this,"恢复画布","","normal",u.R(715,18,88,38),delegate{
                 Remember();sheet.Crop=RectangleF.Empty;preview.SetCropping(false);
             });
-            sidebar=new Panel {BackColor=Color.White,Bounds=u.R(764,78,232,508),
+            sidebar=new Panel {BackColor=SnapUi.Surface,Bounds=u.R(764,78,232,508),
                 Anchor=AnchorStyles.Top|AnchorStyles.Right|AnchorStyles.Bottom};
             Controls.Add(sidebar);
             sidebar.Paint+=PaintSidebar;
@@ -116,7 +116,7 @@ namespace DefuSnap
 
         Panel AddTools(int top=241,int height=139) {
             var panel=new Panel {
-                Bounds=u.R(0,top,232,height),BackColor=Color.White,
+                Bounds=u.R(0,top,232,height),BackColor=SnapUi.Surface,
                 Anchor=AnchorStyles.Left|AnchorStyles.Bottom,Visible=false
             };
             sidebar.Controls.Add(panel); return panel;
@@ -153,7 +153,7 @@ namespace DefuSnap
             catch(Exception ex){
                 AppLog.Stage("拼图预览","加载失败",PreviewTrace.Now-start,0,0);
                 AppLog.Fault("拼图预览 · 加载或生成",ex);
-                if(!disposed)MessageBox.Show(this,ex.Message,"无法拼图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                if(!disposed)SnapPrompt.Show(this,ex.Message,"无法拼图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
             finally{
                 if(!disposed){
@@ -189,7 +189,7 @@ namespace DefuSnap
             catch(OperationCanceledException) {AppLog.Write("拼图 · 取消成图");}
             catch(Exception ex) {
                 AppLog.Fault("拼图成图 · 生成或保存",ex);
-                if(!disposed)MessageBox.Show(this,"拼图未能生成。请减少图片数量或缩小图片后再试。"+
+                if(!disposed)SnapPrompt.Show(this,"拼图未能生成。请减少图片数量或缩小图片后再试。"+
                     Environment.NewLine+ex.Message,"无法拼图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
             }
             finally{
@@ -411,8 +411,8 @@ namespace DefuSnap
             u.Text(g,"拼图",u.Title,SnapUi.Ink,u.R(22,16,60,43));
             u.Box(g,u.R(79,25,62,24),10,SnapUi.Mint,Color.Empty);
             u.Text(g,paths.Length+" 张",u.Mid,SnapUi.Dark,u.R(79,25,62,24),ContentAlignment.MiddleCenter);
-            u.Box(g,Rectangle.Inflate(preview.Bounds,u.P(4),u.P(4)),9,Color.White,SnapUi.Line);
-            u.Box(g,Rectangle.Inflate(sidebar.Bounds,u.P(4),u.P(4)),12,Color.White,SnapUi.Line);
+            u.Box(g,Rectangle.Inflate(preview.Bounds,u.P(4),u.P(4)),9,SnapUi.Surface,SnapUi.Line);
+            u.Box(g,Rectangle.Inflate(sidebar.Bounds,u.P(4),u.P(4)),12,SnapUi.Surface,SnapUi.Line);
             int y=cancel.Top-u.P(7),width=cancel.Left-u.P(38);
             if(busy) {
                 string wait=cancelWork.IsCancellationRequested?"正在取消…":sheet==null?"正在加载截图…":"正在生成拼图…";
@@ -424,7 +424,7 @@ namespace DefuSnap
             else if(layout.Limited)summary+="  ·  已达 2 倍上限，过小的图片会损失细节";
             else if(layout.Ratio>1.0001f)summary+="  ·  按原图渲染，分辨率提升至 "+layout.Ratio.ToString("0.##")+" 倍";
             else summary+="  ·  无损保存或继续裁剪、标注和打码";
-            u.Text(g,summary,u.Strong,layout.Limited?Color.FromArgb(163,90,21):SnapUi.Ink,
+            u.Text(g,summary,u.Strong,layout.Limited?AppTheme.Pick(Color.FromArgb(163,90,21),Color.FromArgb(255,193,115)):SnapUi.Ink,
                 new Rectangle(u.P(21),y,width,u.P(25)));
             string hint=preview.Cropping?"按住左键框选要保留的区域，松开完成裁剪。按 Esc 取消。":
                 layout.Cropped?"已裁剪。点「恢复画布」可接着排版，按 Ctrl + Z 可撤销。":

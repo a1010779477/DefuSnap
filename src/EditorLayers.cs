@@ -45,6 +45,10 @@ namespace DefuSnap
                 g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 g.PixelOffsetMode=PixelOffsetMode.HighQuality;
                 for(int i=fixedLayers.Count-1;i>=0;i--) RenderLayer(g,fixedLayers[i]);
+                // Reopening a project must not need the watermark library or
+                // apply today's capture settings a second time.
+                g.PixelOffsetMode=PixelOffsetMode.Default;
+                PaintWatermarks(g,crop);
             }
             MaskShape(cropped);
             historyLayers.Reverse();
@@ -132,7 +136,8 @@ namespace DefuSnap
                         if(d.Style>=numberStyles.Length || d.Value<1 || d.Size>240 || d.Nodes.Length!=1)throw new InvalidDataException();
                     }else if(d.Kind!=Mode.Pen && d.Nodes.Length<2)throw new InvalidDataException();
                     if(d.Kind==Mode.Lens){
-                        if(d.Value>=lensLevels.Length || d.Shape>1)throw new InvalidDataException();
+                        if(d.Value>=lensLevels.Length || d.Shape>1 || d.Nodes.Length>3 || (d.Guided && d.Angle!=0))
+                            throw new InvalidDataException();
                         lensBudget-=(long)Math.Ceiling(d.Width/lensLevels[d.Value])* (long)Math.Ceiling(d.Height/lensLevels[d.Value]);
                         if(lensBudget<0 || !SampleMark(ref d,decals.Count))throw new InvalidDataException("放大镜内容超出上限。");
                     }

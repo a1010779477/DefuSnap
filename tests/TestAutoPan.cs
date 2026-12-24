@@ -173,12 +173,12 @@ namespace DefuSnap
                 TestAutoPan.Check(f.bridge.testPosts==count,"no delayed wheel input at endpoint");
             }
         }
-        void CheckGapFill(TestTicks ticks,string label,bool confirm=false,bool delayTurn=false)
+        void CheckGapFill(TestTicks ticks,string label,bool delayTurn=false)
         {
             var original=engine.Bounds;
             int initialX=engine.Position.X;
             TestAutoPan.Check(holes && fill<1 && phase==2 && automation==0,label+" starts with a missing corner");
-            if(confirm)ToggleAuto(true);else AutoClick(2);
+            AutoClick(2);
             double prior=fill;
             for(int i=0;i<250 && engine.HasHoles && automation!=0;i++){
                 ticks.Run(this);
@@ -222,7 +222,7 @@ namespace DefuSnap
                 f.CheckAutoResult(range,reverse,"phased capture");
             }
         }
-        static void TestPartialAuto(TestTicks ticks,Point range,bool reverse,int stopButton,bool confirm=false,bool stopVertical=false)
+        static void TestPartialAuto(TestTicks ticks,Point range,bool reverse,int stopButton,bool stopVertical=false)
         {
             using(var f=AutoView(2,range,reverse)){
                 int sign=reverse?-1:1;
@@ -242,7 +242,7 @@ namespace DefuSnap
                 f.AutoClick(stopButton);
                 TestAutoPan.Check(f.automation==0 && f.phase==2 && f.horizontalDone && f.holes,
                     "manually stopping horizontal enters all directions");
-                f.CheckGapFill(ticks,"partial stages "+f.engine.Position+" stop "+stopButton,confirm);
+                f.CheckGapFill(ticks,"partial stages "+f.engine.Position+" stop "+stopButton);
             }
         }
         static void TestManualCorner(TestTicks ticks,Point range,bool reverse)
@@ -309,7 +309,6 @@ namespace DefuSnap
                     TestPartialAuto(ticks,range,reverse,8);
                     TestManualCorner(ticks,range,reverse);
                 }
-                TestPartialAuto(ticks,range,false,2,confirm:true);
                 using(var f=AutoView(2,range,true)){
                     f.AutoClick(9);f.AutoClick(2);
                     f.AutoUntil(ticks,()=>f.automation==0,"direct all-direction capture, up and left");

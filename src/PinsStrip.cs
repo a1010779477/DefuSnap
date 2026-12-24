@@ -176,6 +176,7 @@ namespace DefuSnap
         {
             if (Visible && Shelf.Active) Top = DisplayY(Screen.PrimaryScreen.WorkingArea);
         }
+        internal override void RedrawTheme() { Draw(); }
         public void Draw()
         {
             if (!Shelf.Active || !Shelf.RackEnabled || Shelf.Capturing) return;

@@ -17,17 +17,21 @@ namespace DefuSnap
         internal Keys Pin {get;private set;}
         internal Keys History {get;private set;}
         internal Keys Rack {get;private set;}
+        internal Keys Ocr {get;private set;}
         internal GlobalHotkeys(Func<int,Keys,bool> register,Action<int> release){
             this.register=register;this.release=release;
         }
         internal bool Change(Keys capture,Keys pin,out Keys failed,Action commit=null){
-            return Change(capture,pin,History,Rack,out failed,commit);
+            return Change(capture,pin,History,Rack,Ocr,out failed,commit);
         }
         internal bool Change(Keys capture,Keys pin,Keys history,Keys rack,out Keys failed,Action commit=null){
+            return Change(capture,pin,history,rack,Ocr,out failed,commit);
+        }
+        internal bool Change(Keys capture,Keys pin,Keys history,Keys rack,Keys ocr,out Keys failed,Action commit=null){
             failed=Keys.None;
             var next=new Dictionary<Keys,int>();
             try{
-                foreach(Keys key in new[]{capture,pin,history,rack}){
+                foreach(Keys key in new[]{capture,pin,history,rack,ocr}){
                     if(key==Keys.None)continue;
                     if(next.ContainsKey(key)){failed=key;return false;}
                     int id;
@@ -40,7 +44,7 @@ namespace DefuSnap
                 }
                 if(commit!=null)commit();
                 var old=active;active=next;next=old;
-                Capture=capture;Pin=pin;History=history;Rack=rack;
+                Capture=capture;Pin=pin;History=history;Rack=rack;Ocr=ocr;
                 return true;
             }finally{
                 foreach(var pair in next)if(!active.ContainsKey(pair.Key))release(pair.Value);
@@ -79,6 +83,6 @@ namespace DefuSnap
             }
             base.WndProc(ref m);
         }
-        public void Dispose(){Keys ignored;Bindings.Change(Keys.None,Keys.None,Keys.None,Keys.None,out ignored);DestroyHandle();}
+        public void Dispose(){Keys ignored;Bindings.Change(Keys.None,Keys.None,Keys.None,Keys.None,Keys.None,out ignored);DestroyHandle();}
     }
 }

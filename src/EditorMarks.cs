@@ -102,6 +102,7 @@ namespace DefuSnap
             if(mode==Mode.Arrow)d.Value=ArrowId+arrowStyle;
             if(mode==Mode.Number){ w=h=numberSize;d.Value=numberNext;d.Style=numberFormat; }
             d.Extent=new SizeF(w,h);d.Size=Math.Max(w,h);
+            if(mode==Mode.Lens && guidedLens)ProjectLens(ref d,lensLevels[d.Value]);
             return d;
         }
         // Re-sample the underlying source after moving a mask or lens. No
@@ -111,9 +112,10 @@ namespace DefuSnap
             if(d.Kind!=Mode.Mask && d.Kind!=Mode.Lens)return true;
             if(d.Kind==Mode.Mask && d.Style==6){d.Image=null;return true;}
             float zoom=d.Kind==Mode.Lens ? lensLevels[d.Value] : 1;
-            int w=Bound((int)Math.Ceiling(d.Width/zoom),1,Math.Max(1,source.Width));
-            int h=Bound((int)Math.Ceiling(d.Height/zoom),1,Math.Max(1,source.Height));
-            Rectangle sample=new Rectangle((int)Math.Round(d.X-w*.5f),(int)Math.Round(d.Y-h*.5f),w,h);
+            int w=Bound((int)(d.Guided?Math.Round(d.Width/zoom):Math.Ceiling(d.Width/zoom)),1,Math.Max(1,source.Width));
+            int h=Bound((int)(d.Guided?Math.Round(d.Height/zoom):Math.Ceiling(d.Height/zoom)),1,Math.Max(1,source.Height));
+            PointF center=d.SampleCenter;
+            Rectangle sample=new Rectangle((int)Math.Round(center.X-w*.5f),(int)Math.Round(center.Y-h*.5f),w,h);
             Rectangle clipped=Rectangle.Intersect(selection,sample);
             Bitmap image=null;
             try {
@@ -141,7 +143,7 @@ namespace DefuSnap
             }catch(Exception){
                 if(image!=null)image.Dispose();
                 if(transient)return false;
-                MessageBox.Show(this,"没有足够的空间生成此标注，请缩小范围后再试。","一得截图工具");
+                SnapPrompt.Show(this,"没有足够的空间生成此标注，请缩小范围后再试。","一得截图工具");
                 return false;
             }
         }
@@ -180,6 +182,7 @@ namespace DefuSnap
             RectangleF r=NodeBox(d);
             if(d.Kind==Mode.Mask && d.Shape!=2 || d.Kind==Mode.Lens){
                 if(d.Shape==1)path.AddEllipse(r);else path.AddRectangle(r);
+                if(areaOnly && d.Guided)AddGuidedArea(path,d);
             } else if(d.Nodes.Length<2) {
                 float width=d.Line+extra;
                 path.AddEllipse(-width/2,-width/2,width,width);
@@ -200,8 +203,9 @@ namespace DefuSnap
             if(d.Kind==Mode.Number){PaintNumber(g,d);return;}
             g.ScaleTransform(d.VectorScale,d.VectorScale);
             if(d.Kind==Mode.Mask || d.Kind==Mode.Lens){
-                if(d.Kind==Mode.Lens && d.Nodes[0]==d.Nodes[1])return;
-                using(var clip=PathOf(d,true,0)) {
+                if(d.Kind==Mode.Lens && d.Nodes[0]==d.Nodes[d.Nodes.Length-1])return;
+                if(d.Guided)DrawLightBeam(g,d);
+                using(var clip=PathOf(d,!d.Guided,0)) {
                     if(d.Image!=null){
                         var s=g.Save();g.SetClip(clip,CombineMode.Intersect);
                         g.InterpolationMode=d.Kind==Mode.Lens?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
@@ -234,6 +238,10 @@ namespace DefuSnap
             if(mode==Mode.Lens){
                 Rectangle r=Rect(start,end);
                 if(r.Width<2 || r.Height<2)return;
+                if(d.Guided){
+                    if(SampleMark(ref d,decals.Count,true))using(d.Image)RenderLayer(g,d);
+                    return;
+                }
                 float k=lensLevels[lensZoom];
                 var s=g.Save();
                 using(var path=new GraphicsPath()){

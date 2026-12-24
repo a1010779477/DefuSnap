@@ -9,7 +9,7 @@ namespace DefuSnap
     internal sealed class CollagePreview : Control
     {
         readonly SnapUi u;
-        readonly TextureBrush dots;
+        TextureBrush dots;
         readonly Action before, changed;
         readonly Action<int> select;
         enum Drag { None, Move, Scale, Rotate, Crop }
@@ -34,17 +34,22 @@ namespace DefuSnap
             trace=new PreviewTrace(this,"拼图预览");
             u=ui; before=save; changed=refresh; select=choose;
             DoubleBuffered=true; ResizeRedraw=true;
-            BackColor=Color.FromArgb(238,243,250);
+            BackColor=SnapUi.Background;
+            AccessibleName="拼图预览";
+        }
+        protected override void OnBackColorChanged(EventArgs e) {
+            base.OnBackColorChanged(e);
+            if(u==null || Disposing || IsDisposed)return;
             int step=Math.Max(9,u.P(17)),dot=Math.Max(1,u.P(1));
             using(var tile=new Bitmap(step,step)) {
                 using(var g=Graphics.FromImage(tile))
-                using(var pen=new SolidBrush(Color.FromArgb(182,200,223))) {
-                    g.Clear(BackColor);
+                using(var pen=new SolidBrush(AppTheme.Pick(Color.FromArgb(182,200,223),SnapUi.Line))) {
+                    g.Clear(AppTheme.Pick(Color.FromArgb(238,243,250),SnapUi.Background));
                     g.FillRectangle(pen,step/2,step/2,dot,dot);
                 }
+                if(dots!=null)dots.Dispose();
                 dots=new TextureBrush(tile,WrapMode.Tile);
             }
-            AccessibleName="拼图预览";
         }
         protected override void Dispose(bool disposing) {
             if(disposing && dots!=null)dots.Dispose();
@@ -91,7 +96,7 @@ namespace DefuSnap
             RectangleF box=cropBox.IsEmpty?layout.Area:cropBox;
             var frame=new RectangleF(Display(box.Location),new SizeF(box.Width*zoom,box.Height*zoom));
             using(var shade=new Region(paper))
-            using(var brush=new SolidBrush(Color.FromArgb(145,SnapUi.Ink))) {
+            using(var brush=new SolidBrush(Color.FromArgb(145,SnapUi.InkTone.Day))) {
                 shade.Exclude(frame);g.FillRegion(brush,shade);
             }
             using(var pen=new Pen(SnapUi.Accent,Math.Max(1.5f,u.Scale*2)))
@@ -107,7 +112,7 @@ namespace DefuSnap
             int left=Math.Max(0,Math.Min(Width-labelWidth,(int)frame.X));
             int top=frame.Y>labelHeight+u.P(4)?(int)frame.Y-labelHeight-u.P(4):(int)frame.Y+u.P(4);
             var label=new Rectangle(left,top,labelWidth,labelHeight);
-            u.Box(g,label,5,SnapUi.Ink,Color.Empty);
+            u.Box(g,label,5,SnapUi.InkTone.Day,Color.Empty);
             u.Text(g,Math.Ceiling(box.Width)+" × "+Math.Ceiling(box.Height)+" px",u.Small,Color.White,label,ContentAlignment.MiddleCenter);
         }
         PointF[] Outline(CollageBlock block) {
@@ -255,7 +260,7 @@ namespace DefuSnap
             var paper=VisibleArea;
             PointF top=Display(paper.Location);
             float w=zoom*paper.Width,h=zoom*paper.Height;
-            using(var shadow=new SolidBrush(Color.FromArgb(26,SnapUi.Ink)))
+            using(var shadow=new SolidBrush(Color.FromArgb(26,SnapUi.InkTone.Day)))
                 g.FillRectangle(shadow,top.X+u.P(2),top.Y+u.P(3),w,h);
             g.FillRectangle(Brushes.White,top.X,top.Y,w,h);
             var frame=new RectangleF(top.X,top.Y,w,h);
@@ -314,7 +319,7 @@ namespace DefuSnap
         CollageSheet sheet;
         int Row { get { return u.P(49); } }
         public CollageStrip(SnapUi ui,Action<int> choose) {
-            u=ui; select=choose; DoubleBuffered=true; ResizeRedraw=true; BackColor=Color.White;
+            u=ui; select=choose; DoubleBuffered=true; ResizeRedraw=true; BackColor=SnapUi.Surface;
             hover=new SnapHover(this,false);
             bar.Dock=DockStyle.Right; bar.Visible=false; bar.ValueChanged+=delegate{SetHot(-1);Invalidate();};
             Controls.Add(bar); AccessibleName="图片顺序";
@@ -373,7 +378,7 @@ namespace DefuSnap
                 bool active=i==sheet.Selected;
                 var row=new Rectangle(0,y,width,Row-u.P(3));
                 Color fill=active?SnapUi.Mint:SnapUi.Background;
-                if(hot==i)fill=SnapUi.Mix(fill,active?Color.FromArgb(206,229,255):SnapUi.Hover,hover.Value);
+                if(hot==i)fill=SnapUi.Mix(fill,active?AppTheme.Pick(Color.FromArgb(206,229,255),Color.FromArgb(39,76,115)):SnapUi.Hover,hover.Value);
                 u.Box(g,row,8,fill,active?SnapUi.Accent:hot==i?SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hover.Value):SnapUi.Line);
                 if(active)u.Box(g,new Rectangle(0,y+u.P(11),u.P(4),u.P(24)),2,SnapUi.Primary,Color.Empty);
                 u.Text(g,(i+1).ToString("00"),u.Small,active?SnapUi.Dark:SnapUi.Muted,

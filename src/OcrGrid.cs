@@ -34,7 +34,7 @@ namespace DefuSnap
             glyph=new Font("Microsoft YaHei UI",u.P(16),FontStyle.Regular,GraphicsUnit.Pixel);
             latin=new Font("Consolas",u.P(18),FontStyle.Regular,GraphicsUnit.Pixel);
             AccessibleName="逐字选择识别结果";
-            BackColor=Color.White; TabStop=true;
+            BackColor=SnapUi.Surface; TabStop=true;
             SetStyle(ControlStyles.Selectable|ControlStyles.UserPaint|ControlStyles.ResizeRedraw|
                 ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
             scroll.Dock=DockStyle.Right; scroll.TabStop=false; scroll.Visible=false;
@@ -273,7 +273,7 @@ namespace DefuSnap
                         ui.Box(g,cell,6,SnapUi.Mint,Color.Empty);
                         cell.Offset(0,-Math.Max(1,ui.P(1)));
                     }
-                    ui.Box(g,cell,6,sel ? (hot?SnapUi.Dark:SnapUi.Primary) : hot ? SnapUi.Hover : Color.White,
+                    ui.Box(g,cell,6,sel ? (hot?SnapUi.PrimaryHot:SnapUi.Primary) : hot ? SnapUi.Hover : SnapUi.Surface,
                         hot ? SnapUi.Accent : sel ? SnapUi.Primary : SnapUi.Line);
                     string label=Model[i];
                     bool blank=String.IsNullOrWhiteSpace(label);

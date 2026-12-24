@@ -8,16 +8,20 @@ namespace DefuSnap
     // screenshot, a freeform capture and an image editor show different subsets.
     internal sealed class ToolbarLayout
     {
-        static readonly string[] defaults={
+        static readonly string[] editorDefaults={
             "Box","Oval","Arrow","Line","Dash","Polyline","Pen","Text","Number","Lens","Eraser","clearAll",
             "Mask","Long","ratio","Crop","ocr","pin","history","undo","redo","save","cancel","confirm"
         };
+        static readonly string[] trayDefaults={"截图","延时截图","只识别文字","剪切板钉图","历史截图","设置","使用说明","图片功能","运行日志","关闭全部钉图"};
+        readonly string[] defaults;
+        internal bool IsTray {get{return defaults==trayDefaults;}}
+        internal string Label(int index){return IsTray?KeyAt(index):EditorForm.ToolbarName(KeyAt(index));}
         readonly List<string> order=new List<string>();
         readonly HashSet<string> hidden=new HashSet<string>(StringComparer.Ordinal);
 
-        internal ToolbarLayout(){Reset();}
+        internal ToolbarLayout(bool tray=false){defaults=tray?trayDefaults:editorDefaults;Reset();}
         internal ToolbarLayout(ToolbarLayout other){
-            order.AddRange(other.order);hidden.UnionWith(other.hidden);
+            defaults=other.defaults;order.AddRange(other.order);hidden.UnionWith(other.hidden);
         }
         internal int Count {get{return order.Count;}}
         internal string KeyAt(int index){return order[index];}
@@ -36,8 +40,9 @@ namespace DefuSnap
             return true;
         }}
 
-        internal static ToolbarLayout Load(string file){
-            var result=new ToolbarLayout();
+        internal static ToolbarLayout Load(string file,bool tray=false){
+            var result=new ToolbarLayout(tray);
+            var defaults=result.defaults;
             try{
                 if(!File.Exists(file) || new FileInfo(file).Length>4096)return result;
                 var lines=File.ReadAllLines(file);
@@ -56,7 +61,7 @@ namespace DefuSnap
                 }
                 return result;
             }catch(IOException){}catch(UnauthorizedAccessException){}
-            return new ToolbarLayout();
+            return new ToolbarLayout(tray);
         }
         internal bool Save(string file){
             string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";

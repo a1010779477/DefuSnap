@@ -26,8 +26,8 @@ namespace DefuSnap
             this.symbols = symbols;
             RoundedEdges = false;
             ui = new SnapUi(340, 500);
-            menu.ForeColor = SnapUi.Ink;
-            menu.BackColor = Color.White;
+            SetColors(menu);
+            menu.Opening += delegate { SetColors(menu); };
             menu.Font = ui.Normal;
             menu.Padding = new Padding(ui.P(4), ui.P(6), ui.P(4), ui.P(6));
             if (symbols) {
@@ -49,6 +49,19 @@ namespace DefuSnap
                 using (var outline = Round(new Rectangle(0,0,menu.Width,menu.Height), ui.P(11)))
                     menu.Region = new Region(outline);
             };
+        }
+
+        static void SetColors(ContextMenuStrip menu)
+        {
+            menu.ForeColor = SnapUi.Ink;
+            menu.BackColor = SnapUi.Surface;
+            foreach (ToolStripItem row in menu.Items) {
+                var host = row as ToolStripControlHost;
+                if (host != null) {
+                    host.Control.BackColor = SnapUi.Surface;
+                    host.Control.ForeColor = SnapUi.Ink;
+                }
+            }
         }
 
         // Recompute when settings change, including when a long binding is removed.
@@ -107,7 +120,7 @@ namespace DefuSnap
         }
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            e.Graphics.FillRectangle(Brushes.White, e.AffectedBounds);
+            using (var brush = new SolidBrush(SnapUi.Surface)) e.Graphics.FillRectangle(brush, e.AffectedBounds);
         }
         protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
@@ -142,7 +155,7 @@ namespace DefuSnap
                 int width = Math.Min(item.Width, e.ToolStrip.ClientSize.Width);
                 var box = new Rectangle(ui.P(5),1,width-2*ui.P(5),item.Height-2);
                 var fill = chosen || item.Pressed ? SnapUi.Mint :
-                    SnapUi.Mix(Color.White,SnapUi.Hover,.45f+.55f*progress);
+                    SnapUi.Mix(SnapUi.Surface,SnapUi.Hover,.45f+.55f*progress);
                 ui.Box(g,box,7,fill,Color.Empty);
                 if (selected) {
                     int h = Math.Max(4,(int)(box.Height*(.28+.30*progress)));
@@ -159,7 +172,7 @@ namespace DefuSnap
             var old = g.SmoothingMode;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             float x = symbols ? ui.P(20) : box.X+box.Width*.5f, y=e.Item.Height*.5f, s=ui.Scale;
-            using (var p = new Pen(SnapUi.Primary,2*s) { StartCap=LineCap.Round,EndCap=LineCap.Round })
+            using (var p = new Pen(SnapUi.Symbol,2*s) { StartCap=LineCap.Round,EndCap=LineCap.Round })
                 g.DrawLines(p,new[]{new PointF(x-5*s,y),new PointF(x-1.5f*s,y+3.5f*s),new PointF(x+5*s,y-4*s)});
             g.SmoothingMode = old;
         }
@@ -188,6 +201,8 @@ namespace DefuSnap
             switch (item.Text) {
                 case "截图": key="snap";break;
                 case "历史截图":key="history";break;
+                case "只识别文字":key="ocr";break;
+                case "自定义托盘菜单":key="sliders";break;
                 case "使用说明":key="help";break;
                 case "图片功能":case "编辑图片":key="picture";break;
                 case "运行日志":key="info";break;
@@ -205,13 +220,19 @@ namespace DefuSnap
                 case "撤销钉图标记":key="undo";break;
                 default:key=item.Text.Contains("延时截图")?"timer":"pin";break;
             }
-            var color = !item.Enabled ? Color.FromArgb(153,164,182) : selected ? SnapUi.Primary : SnapUi.Muted;
+            var color = !item.Enabled ? Color.FromArgb(153,164,182) : selected ? SnapUi.Symbol : SnapUi.Muted;
             float cx=ui.P(20), cy=item.Height*.5f;
             var before = g.Save();
             g.TranslateTransform(cx,cy);
             g.ScaleTransform(ui.Scale,ui.Scale);
             using (var pen = new Pen(color,1.55f) { StartCap=LineCap.Round, EndCap=LineCap.Round,LineJoin=LineJoin.Round }) {
                 switch(key) {
+                    case "ocr":
+                        g.DrawLines(pen,new[]{new Point(-7,-3),new Point(-7,-7),new Point(-3,-7)});
+                        g.DrawLines(pen,new[]{new Point(3,-7),new Point(7,-7),new Point(7,-3)});
+                        g.DrawLines(pen,new[]{new Point(-7,3),new Point(-7,7),new Point(-3,7)});
+                        g.DrawLines(pen,new[]{new Point(3,7),new Point(7,7),new Point(7,3)});
+                        g.DrawLine(pen,-3,-3,3,-3);g.DrawLine(pen,0,-3,0,4);break;
                     case "power": g.DrawArc(pen,-6,-6,12,12,-51,282);g.DrawLine(pen,0,-7,0,0);break;
                     case "settings":
                         g.DrawEllipse(pen,-5.5f,-5.5f,11,11);g.DrawEllipse(pen,-2,-2,4,4);

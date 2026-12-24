@@ -120,7 +120,7 @@ namespace DefuSnap
             int px=Bound((int)Math.Round(textLook.Pixels*scale),Math.Max(13,U(13)),Math.Max(48,U(54)));
             Color fill=textLook.Fill;
             if (fill.A==0 || Math.Abs(fill.GetBrightness()-textLook.Color.GetBrightness())<.30f)
-                fill=textLook.Color.GetBrightness()>.57f?dark:Color.White;
+                fill=textLook.Color.GetBrightness()>.57f?SnapUi.InkTone.Day:Color.White;
             input=new CaptionBox { BackColor=fill, ForeColor=textLook.Color, BorderStyle=BorderStyle.FixedSingle,
                 Font=CaptionFont(textLook,px), Multiline=true, WordWrap=false, AcceptsReturn=true, Text=value,
                 MaxLength=8192, AccessibleName="编辑文字" };

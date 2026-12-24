@@ -306,7 +306,7 @@ namespace DefuSnap
                 int right=(int)Math.Ceiling(Math.Max(p[0].X,Math.Max(p[1].X,p[2].X))-.005);
                 int bottom=(int)Math.Ceiling(Math.Max(p[0].Y,Math.Max(p[1].Y,p[2].Y))-.005);
                 float twiceArea=Math.Abs((p[1].X-p[0].X)*(p[2].Y-p[0].Y)-(p[1].Y-p[0].Y)*(p[2].X-p[0].X));
-                if(right-left<2 || bottom-top<2 || twiceArea<Math.Max(right-left,bottom-top))return;
+                if(right-left<2 || bottom-top<2 || twiceArea<Math.Max(right-left,bottom-top)){Invalidate();return;}
                 var box=Rectangle.FromLTRB(left,top,right,bottom);
                 var units=new PointF[3];
                 for(int i=0;i<3;i++)units[i]=new PointF(Math.Max(0f,Math.Min(1f,(p[i].X-left)/box.Width)),Math.Max(0f,Math.Min(1f,(p[i].Y-top)/box.Height)));

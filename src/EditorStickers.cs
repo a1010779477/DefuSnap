@@ -17,6 +17,10 @@ namespace DefuSnap
             public PointF[] Nodes;
             public Cutout[] Cuts;
             public bool IsMark { get {return Nodes!=null;} }
+            // The two end nodes describe the lens. A third, middle node records
+            // the source centre relative to the destination, in image pixels.
+            public bool Guided { get {return Kind==Mode.Lens && Nodes!=null && Nodes.Length==3;} }
+            public PointF SampleCenter {get{return Guided?new PointF(X+Nodes[1].X,Y+Nodes[1].Y):new PointF(X,Y);}}
             public bool Permanent {get{return !IsText && (!IsMark || Kind==Mode.Mask);}}
             public float VectorScale { get {return Size/Math.Max(1f,Math.Max(Extent.Width,Extent.Height));} }
             public string Caption;
@@ -36,6 +40,7 @@ namespace DefuSnap
         List<Decal> decals=new List<Decal>();
         readonly List<Bitmap> assets=new List<Bitmap>();
         Decal decalStart;
+        bool dragLensSource;
         bool IsDecalDrag { get { return drag==Drag.Sticker || drag==Drag.Rotate || drag==Drag.Scale; } }
 
         void PruneAssets()
@@ -137,6 +142,7 @@ namespace DefuSnap
         }
         Decal ClampDecal(Decal d)
         {
+            if(d.Guided)return ClampGuided(d,d.SampleCenter);
             d.X=Math.Max(selection.Left,Math.Min(selection.Right,d.X));
             d.Y=Math.Max(selection.Top,Math.Min(selection.Bottom,d.Y));
             if(d.IsMark && d.Kind==Mode.Number)d.Size=Math.Max(14,Math.Min(240,d.Size));
@@ -157,7 +163,7 @@ namespace DefuSnap
             Decal d=decals[active];
             PointF rel=RelativeToDecal(d,p);
             float w=d.Width*scale*.5f+U(3),h=d.Height*scale*.5f+U(3);
-            if (Math.Abs(rel.X)<U(10) && Math.Abs(rel.Y+h+U(23))<U(10)) return Drag.Rotate;
+            if (!d.Guided && Math.Abs(rel.X)<U(10) && Math.Abs(rel.Y+h+U(23))<U(10)) return Drag.Rotate;
             if (Math.Abs(Math.Abs(rel.X)-w)<U(8) && Math.Abs(Math.Abs(rel.Y)-h)<U(8)) return Drag.Scale;
             return Drag.None;
         }
@@ -172,7 +178,7 @@ namespace DefuSnap
                 PointF rel=RelativeToDecal(d,p);
                 rel.X/=scale;rel.Y/=scale;
                 float pad=(d.Kind==Mode.Arrow?d.Line*5:d.Line)*d.VectorScale+U(4)/scale;
-                if(d.Kind!=Mode.Arrow && (Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad))continue;
+                if(!d.Guided && d.Kind!=Mode.Arrow && (Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad))continue;
                 if(d.Cuts!=null && IsCut(d,rel))continue;
                 if(!d.IsMark)return i;
                 float factor=d.Kind==Mode.Number?1:d.VectorScale;
@@ -194,6 +200,7 @@ namespace DefuSnap
                 if (decals[i].IsText) textLook=decals[i].Look;
             }
             decalStart=decals[active];
+            dragLensSource=decalStart.Guided && drag==Drag.Sticker && OnLensSource(decalStart,mouse);
             return true;
         }
         void AdjustDecal()
@@ -201,6 +208,14 @@ namespace DefuSnap
             Decal d=decalStart;
             PointF c=DecalCenter(d);
             double x=mouse.X-c.X,y=mouse.Y-c.Y,x0=down.X-c.X,y0=down.Y-c.Y;
+            if (drag==Drag.Sticker && d.Guided) {
+                float dx=(float)(x-x0)/scale,dy=(float)(y-y0)/scale;
+                var center=d.SampleCenter;
+                if(dragLensSource){center.X+=dx;center.Y+=dy;}
+                else {d.X+=dx;d.Y+=dy;}
+                decals[active]=ClampGuided(d,center);
+                return;
+            }
             if (drag==Drag.Sticker) { d.X+=(float)(x-x0)/scale; d.Y+=(float)(y-y0)/scale; }
             else if (drag==Drag.Rotate)
                 d.Angle+=(float)((Math.Atan2(y,x)-Math.Atan2(y0,x0))*180/Math.PI);
@@ -215,7 +230,7 @@ namespace DefuSnap
         {
             if (decals[active].Equals(decalStart)) return;
             Decal obj=decals[active];
-            if(!SampleMark(ref obj,active)){decals[active]=decalStart;return;}
+            if(!MovingLensView(obj) && !SampleMark(ref obj,active)){decals[active]=decalStart;return;}
             decals[active]=obj;
             if(obj.Kind==Mode.Number && obj.Size!=decalStart.Size){
                 numberSize=(int)Math.Round(obj.Size);SaveToolSize();
@@ -234,7 +249,7 @@ namespace DefuSnap
             {
                 if (editing==i && input!=null) continue;
                 var item=decals[i];
-                if(i==active && IsDecalDrag && item.Kind==Mode.Lens && !item.Equals(decalStart)) {
+                if(i==active && IsDecalDrag && item.Kind==Mode.Lens && !item.Equals(decalStart) && !MovingLensView(item)) {
                     // The temporary view uses current world coordinates. It never
                     // enters assets or undo; mouse-up commits one full-size sample.
                     if(SampleMark(ref item,i,true)){
@@ -270,16 +285,18 @@ namespace DefuSnap
             float w=d.Width*scale*.5f+U(3),h=d.Height*scale*.5f+U(3);
             using (Pen p=new Pen(accent,dpi*1.5f)) {
                 g.DrawRectangle(p,-w,-h,2*w,2*h);
-                g.DrawLine(p,0,-h,0,-h-U(22));
+                if(!d.Guided)g.DrawLine(p,0,-h,0,-h-U(22));
                 for (int i=0;i<4;i++) {
                     float x=(i%2==0?w:-w)-U(4), y=(i<2?h:-h)-U(4);
                     g.FillEllipse(Brushes.White,x,y,U(8),U(8));
                     g.DrawEllipse(p,x,y,U(8),U(8));
                 }
-                g.FillEllipse(Brushes.White,-U(8),-h-U(31),U(16),U(16));
-                g.DrawEllipse(p,-U(8),-h-U(31),U(16),U(16));
-                g.DrawArc(p,-U(4),-h-U(27),U(8),U(8),0,275);
-                g.DrawLine(p,0,-h-U(27),-U(2),-h-U(25));
+                if(!d.Guided){
+                    g.FillEllipse(Brushes.White,-U(8),-h-U(31),U(16),U(16));
+                    g.DrawEllipse(p,-U(8),-h-U(31),U(16),U(16));
+                    g.DrawArc(p,-U(4),-h-U(27),U(8),U(8),0,275);
+                    g.DrawLine(p,0,-h-U(27),-U(2),-h-U(25));
+                }
             }
             g.Restore(a);
             if(d.Kind==Mode.Number)PaintNumberSteps(g,d);

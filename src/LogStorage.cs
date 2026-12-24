@@ -55,13 +55,62 @@ namespace DefuSnap
         static void Remove(string path){
             try{if(Plain(path))File.Delete(path);}catch{}
         }
-        void Trim(string prefix,int count){
-            var files=Files(prefix,".txt");
-            for(int i=count;i<files.Count;i++){
-                // A different Windows session of the same account may still be running.
-                if(prefix=="Run-" && File.Exists(Path.ChangeExtension(files[i],".active")))continue;
-                Remove(files[i]);
+        // Run snapshots and crash reports share the same operation budget.
+        // Trim only the action section, retaining diagnostic stages and fault details.
+        int lastBudget=-1;
+        static string Id(string file){return Path.GetFileName(file).Split('-')[1].Substring(0,21);}
+        bool OtherSession(string file){
+            string active=Path.Combine(folder,"Run-"+Id(file)+".active");
+            return !String.Equals(active,marker,StringComparison.OrdinalIgnoreCase) && File.Exists(active);
+        }
+        void Trim(int actionCount){
+            int left=AppLog.ActionLimit-actionCount;
+            if(lastBudget==left)return;
+            var files=Files("Run-",".txt");
+            files.AddRange(Files("Crash-",".txt"));
+            files.Sort((a,b)=>String.CompareOrdinal(Id(b),Id(a)));
+            int kept=1;
+            foreach(string file in files){
+                if(file==run || file==crash || OtherSession(file))continue;
+                if(kept++>=AppLog.ActionLimit){Remove(file);continue;}
+                string contents=ReadSmall(file);
+                var section=Regex.Match(contents,@"(?m)^最近 [0-9]+ 次操作\r?\n");
+                if(!section.Success)continue;
+                int start=section.Index+section.Length;
+                int end=contents.IndexOf("运行与预览阶段（",start,StringComparison.Ordinal);
+                if(end<=start)continue;
+                string[] rows=contents.Substring(start,end-start).Split(new[]{'\r','\n'},StringSplitOptions.RemoveEmptyEntries);
+                int retain=Math.Min(left,rows.Length);
+                if(retain<rows.Length){
+                    var trimmed=new StringBuilder(contents.Substring(0,start));
+                    for(int i=rows.Length-retain;i<rows.Length;i++)trimmed.AppendLine(rows[i]);
+                    Save(file,trimmed.Append(contents.Substring(end)).ToString());
+                }
+                left-=retain;
             }
+            lastBudget=AppLog.ActionLimit-actionCount;
+        }
+        internal bool Clear(){
+            if(lease==null)return false;
+            try{
+                if((File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)return false;
+                bool ok=true;
+                foreach(string prefix in new[]{"Run-","Crash-"})
+                    foreach(string suffix in new[]{".txt",".txt.part"})
+                        foreach(string file in Files(prefix,suffix)){
+                            if(OtherSession(file))continue;
+                            Remove(file);if(File.Exists(file))ok=false;
+                        }
+                lastBudget=-1;Interrupted=false;Failed=!ok;return ok;
+            }catch{Failed=true;return false;}
+        }
+        // A pending Windows logoff/shutdown can terminate us before the
+        // message loop unwinds. A cancelled query resets the marker.
+        internal void SessionEnding(bool ending){
+            if(lease==null)return;
+            try{
+                lease.Position=0;lease.WriteByte(ending?(byte)1:(byte)0);lease.Flush(true);
+            }catch{Failed=true;}
         }
         void Recover(){
             foreach(var stale in Files("Run-",".active")){
@@ -77,8 +126,10 @@ namespace DefuSnap
                             bool latest=pending.EndsWith(AppLog.Footer+Environment.NewLine,StringComparison.Ordinal) &&
                                 (prior.Length==0 || File.GetLastWriteTimeUtc(original+".part")>=File.GetLastWriteTimeUtc(original));
                             if(latest)prior=pending;
-                            if(prior.Contains("[正常退出]")){
-                                if(latest)Save(original,prior);
+                            bool shutdown=probe.ReadByte()==1;
+                            if(shutdown || prior.Contains("[正常退出]")){
+                                if(shutdown)prior=prior.Replace("[运行中]","[正常退出] Windows 结束会话");
+                                if(latest || (shutdown && prior.Length>0))Save(original,prior);
                                 Remove(original+".part");
                             }
                             else{
@@ -107,7 +158,6 @@ namespace DefuSnap
                 if(previous.Count>0 && (normal.Count==0 || String.CompareOrdinal(
                         Path.GetFileName(previous[0]).Substring(6),Path.GetFileName(normal[0]).Substring(4))>0))
                     Interrupted=true;
-                Trim("Crash-",10);
                 string id=DateTime.UtcNow.ToString(Pattern,CultureInfo.InvariantCulture);
                 run=Path.Combine(folder,"Run-"+id+".txt");
                 marker=Path.ChangeExtension(run,".active");
@@ -115,16 +165,12 @@ namespace DefuSnap
                 lease=new FileStream(marker,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None);
             }catch{Failed=true;}
         }
-        bool trimmed;
-        internal bool Write(string data,bool fatal){
+        internal bool Write(string data,bool fatal,int actionCount=0){
             if(lease==null)return false;
             try{
                 Save(fatal?crash:run,data);
                 if(fatal)Remove(run);
-                if(fatal || !trimmed){
-                    trimmed=true;
-                    try{Trim(fatal?"Crash-":"Run-",fatal?10:5);}catch{Failed=true;}
-                }
+                try{Trim(actionCount);}catch{Failed=true;}
                 return true;
             }catch{Failed=true;return false;}
         }
@@ -142,7 +188,7 @@ namespace DefuSnap
             try{
                 if(!Directory.Exists(folder) || (File.GetAttributes(folder)&FileAttributes.ReparsePoint)!=0)return report.ToString();
                 foreach(var f in Files(fatal?"Crash-":"Run-",".txt")){
-                    if(count>=(fatal?10:5))break;
+                    if(count>=AppLog.ActionLimit)break;
                     if(!fatal && inMemory!=null && String.Equals(f,run,StringComparison.OrdinalIgnoreCase))continue;
                     try{
                         string contents=ReadSmall(f);

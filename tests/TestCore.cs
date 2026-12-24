@@ -257,8 +257,8 @@ namespace DefuSnap
                 string arch = Environment.Is64BitProcess ? "x64" : "x86";
                 Check(args.Length == 1 && args[0] == arch, "Unexpected process architecture");
                 var version=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Program).Assembly.Location);
-                Check(version.ProductVersion=="2.1.0" && version.FileVersion=="2.1.0.0" &&
-                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.1.0 正式版","release metadata");
+                Check(version.ProductVersion=="2.2.0" && version.FileVersion=="2.2.0.0" &&
+                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.2.0 正式版","release metadata");
                 Migration();
                 Preferences();
                 Scroll(0,117); Scroll(0,-117); Scroll(201,0); Scroll(-201,0);
@@ -278,6 +278,17 @@ namespace DefuSnap
                 checks+=TestFastPan.Run();
                 checks+=TestPins210.Run();
                 checks+=TestHistory210.Run();
+                TestLens220.Run();
+                TestLong220.Run();
+                TestTheme220.Run();
+                checks+=TestPreferences220.Run();
+                checks+=TestTimeWatermark.Run();
+                checks+=SettingsForm.TestWatermarkSettings();
+                checks+=EditorForm.TestWatermarkCapture();
+                checks+=TestWatermarkImages.Run();
+                checks+=TestCustomWatermark.Run();
+                checks+=SettingsForm.TestOtherWatermarkSettings();
+                checks+=EditorForm.TestOtherWatermarkCapture();
                 checks+=TestLayout.Run();
                 if(TestHistory.Main(new[]{"ui","stress"})!=0)throw new InvalidOperationException("History checks");
                 Console.WriteLine("PASS {0} ({1} checks): core, editor, shortcuts, HDR, plus separate history checks",arch,checks);

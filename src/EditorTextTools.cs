@@ -192,7 +192,7 @@ namespace DefuSnap
                 this.current=current; this.pick=pick;
                 cell=Math.Max(16,(int)Math.Round(28*dpi));
                 Size=new Size(cell*8+12,cell*3+12);
-                BackColor=Color.White; Cursor=Cursors.Hand; DoubleBuffered=true;
+                BackColor=SnapUi.Surface; Cursor=Cursors.Hand; DoubleBuffered=true;
             }
             int At(Point p)
             {

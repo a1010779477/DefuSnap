@@ -90,10 +90,38 @@ namespace DefuSnap
     // Shared drawing primitives. All dimensions passed to the helpers are logical pixels.
     internal sealed class SnapUi : IDisposable
     {
-        public static readonly Color Ink = Color.FromArgb(16, 23, 36), Muted = Color.FromArgb(91, 104, 123),
-            Accent = Color.FromArgb(8, 124, 255), Dark = Color.FromArgb(0, 90, 186), Mint = Color.FromArgb(220, 236, 255),
-            Hover = Color.FromArgb(238, 245, 255), Primary = Color.FromArgb(6, 106, 217),
-            Background = Color.FromArgb(245, 248, 252), Line = Color.FromArgb(221, 228, 238), Danger = Color.FromArgb(186, 55, 55);
+        // Controls store colours, while owner-drawn surfaces read them on demand.
+        // The paired values let a live window update without rebuilding its controls.
+        internal struct Tone
+        {
+            internal readonly Color Day, Night;
+            internal Tone(Color day, Color night) { Day = day; Night = night; }
+            internal Color Value { get { return AppTheme.Pick(Day, Night); } }
+            internal Color Other { get { return AppTheme.Pick(Night, Day); } }
+        }
+        internal static readonly Tone
+            SurfaceTone = new Tone(Color.White, Color.FromArgb(32, 40, 52)),
+            BackgroundTone = new Tone(Color.FromArgb(245, 248, 252), Color.FromArgb(21, 27, 37)),
+            InkTone = new Tone(Color.FromArgb(16, 23, 36), Color.FromArgb(237, 242, 250)),
+            MutedTone = new Tone(Color.FromArgb(91, 104, 123), Color.FromArgb(177, 192, 212)),
+            AccentTone = new Tone(Color.FromArgb(8, 124, 255), Color.FromArgb(89, 161, 255)),
+            DarkTone = new Tone(Color.FromArgb(0, 90, 186), Color.FromArgb(143, 201, 255)),
+            HoverTone = new Tone(Color.FromArgb(238, 245, 255), Color.FromArgb(43, 60, 81)),
+            DangerTone = new Tone(Color.FromArgb(186, 55, 55), Color.FromArgb(255, 149, 149));
+        public static Color Surface { get { return SurfaceTone.Value; } }
+        public static Color Background { get { return BackgroundTone.Value; } }
+        public static Color Ink { get { return InkTone.Value; } }
+        public static Color Muted { get { return MutedTone.Value; } }
+        public static Color Accent { get { return AccentTone.Value; } }
+        public static Color Dark { get { return DarkTone.Value; } }
+        public static Color Hover { get { return HoverTone.Value; } }
+        public static Color Danger { get { return DangerTone.Value; } }
+        public static Color Line { get { return AppTheme.Pick(Color.FromArgb(221,228,238), Color.FromArgb(65,80,101)); } }
+        public static Color Mint { get { return AppTheme.Pick(Color.FromArgb(220,236,255), Color.FromArgb(33,64,100)); } }
+        public static Color Primary { get { return AppTheme.Pick(Color.FromArgb(6,106,217), Color.FromArgb(31,104,196)); } }
+        public static Color PrimaryHot { get { return AppTheme.Pick(Dark, Color.FromArgb(24,89,173)); } }
+        public static Color Symbol { get { return AppTheme.Pick(Primary, Accent); } }
+        public static Color DangerHover { get { return AppTheme.Pick(Color.FromArgb(255,237,237), Color.FromArgb(77,44,52)); } }
         public readonly float Scale;
         public readonly Font Title, Strong, Normal, Small, Mid;
         Font keysFont;
@@ -353,7 +381,7 @@ namespace DefuSnap
             bool danger = StyleName == "danger";
             bool flat = rail || StyleName == "flat" || danger;
             float t = down ? 1 : hover.Value;
-            Color fill = flat ? BackColor : Color.White;
+            Color fill = flat ? BackColor : SnapUi.Surface;
             Color line = flat ? Color.Empty : SnapUi.Line;
             Color ink = originalStyle == "link" ? SnapUi.Muted : SnapUi.Ink;
             if (!Enabled)
@@ -362,18 +390,18 @@ namespace DefuSnap
             }
             else if (primary)
             {
-                fill = SnapUi.Mix(SnapUi.Primary, down ? Color.FromArgb(0,74,157) : SnapUi.Dark, t);
+                fill = SnapUi.Mix(SnapUi.Primary, down ? Color.FromArgb(0,74,157) : SnapUi.PrimaryHot, t);
                 line = Color.Empty; ink = Color.White;
             }
             else if (selected)
             {
-                fill = SnapUi.Mix(SnapUi.Mint, Color.FromArgb(202,227,255), t);
-                line = rail ? Color.Empty : SnapUi.Mix(Color.FromArgb(161,204,255), SnapUi.Accent, t);
+                fill = SnapUi.Mix(SnapUi.Mint, AppTheme.Pick(Color.FromArgb(202,227,255),Color.FromArgb(39,76,115)), t);
+                line = rail ? Color.Empty : SnapUi.Mix(AppTheme.Pick(Color.FromArgb(161,204,255),Color.FromArgb(64,115,170)), SnapUi.Accent, t);
                 ink = SnapUi.Dark;
             }
             else if (danger)
             {
-                fill = SnapUi.Mix(fill, Color.FromArgb(255,237,237), t);
+                fill = SnapUi.Mix(fill, SnapUi.DangerHover, t);
                 ink = SnapUi.Danger;
             }
             else

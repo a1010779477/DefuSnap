@@ -7,7 +7,7 @@ using System.Windows.Forms;
 namespace DefuSnap
 {
     // The text shipped with the installer and the in-app manual have one source.
-    internal sealed class GuideForm : Form
+    internal sealed class GuideForm : SnapForm
     {
         readonly SnapUi u=new SnapUi(854,622);
         readonly List<Topic> topics=new List<Topic>();
@@ -53,7 +53,7 @@ namespace DefuSnap
             u.Button(this,"清空","","flat",u.R(610,16,65,41),delegate{query.Clear();query.Focus();});
             CancelButton=u.Button(this,"关闭","","normal",u.R(729,16,103,41),Close);
             navigation=new Panel{AutoScroll=true,Bounds=u.R(18,75,210,532),BackColor=SnapUi.Background};
-            body=new Panel{AutoScroll=true,Bounds=u.R(238,75,596,495),BackColor=Color.White};
+            body=new Panel{AutoScroll=true,Bounds=u.R(238,75,596,495),BackColor=SnapUi.Surface};
             Controls.Add(navigation);Controls.Add(body);
             status=LabelAt(this,"",u.Mid,SnapUi.Muted,u.R(246,573,582,38));
             for(int i=0;i<topics.Count;i++){

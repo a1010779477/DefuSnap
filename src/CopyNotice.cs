@@ -3,13 +3,13 @@ using System.Drawing;
 using System.Windows.Forms;
 namespace DefuSnap {
     // Let the user paste straight away. Do not take focus back from the target.
-    internal sealed class CopyNotice:Form {
+    internal sealed class CopyNotice:SnapForm {
         readonly Timer lifetime=new Timer{Interval=1550};
         readonly SnapUi u=new SnapUi(260,58);
         CopyNotice(Rectangle work){
             AutoScaleMode=AutoScaleMode.None;ShowInTaskbar=false;
             StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;
-            DoubleBuffered=true;BackColor=SnapUi.Ink;
+            DoubleBuffered=true;BackColor=SnapUi.InkTone.Day;
             int w=u.P(236),h=u.P(49);
             Bounds=new Rectangle(work.Left+(work.Width-w)/2,work.Top+Math.Min(work.Height/4,u.P(66)),w,h);
             lifetime.Tick+=delegate{Close();};

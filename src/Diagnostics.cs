@@ -13,7 +13,7 @@ namespace DefuSnap
     internal static class AppLog
     {
         internal const string Footer="──── 本次记录结束 ────";
-        internal const string Product="一得截图工具 2.1.0 正式版";
+        internal const string Product="一得截图工具 2.2.0 正式版";
         static readonly object state=new object(), disk=new object();
         static readonly Queue<string> actions=new Queue<string>(), events=new Queue<string>(), issues=new Queue<string>();
         static readonly Stopwatch clock=Stopwatch.StartNew();
@@ -25,7 +25,9 @@ namespace DefuSnap
         static readonly Queue<string> ocr=new Queue<string>(),ocrFailures=new Queue<string>();
         static string activeOcr="";
         static int count;
-        const int ActionLimit=12,IssueLimit=6,EventLimit=48;
+        internal const int ActionLimit=10;
+        const int IssueLimit=6,EventLimit=48;
+        static bool cleared;
         static string Stamp(){return DateTime.Now.ToString("MM-dd HH:mm:ss.fff",CultureInfo.InvariantCulture)+"  ";}
         internal static bool Interrupted {get{return store!=null && store.Interrupted;}}
         internal static bool Failed {get{return store==null || store.Failed;}}
@@ -54,7 +56,7 @@ namespace DefuSnap
                         actions.Clear();events.Clear();issues.Clear();stageTimes.Clear();ocr.Clear();ocrFailures.Clear();activeOcr="";
                         environment=stall=lastStage=incident="";count=0;
                         header="==== "+Product+"  ·  "+DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss zzz",CultureInfo.InvariantCulture)+" ====";
-                        alive=true;scheduled=false;
+                        alive=true;scheduled=false;cleared=false;
                         Add(events,Stamp()+"程序启动",EventLimit);
                     }
                     Flush();
@@ -162,10 +164,8 @@ namespace DefuSnap
             }catch{}
         }
         static string Context(){
-            return (actions.Count>0?Environment.NewLine+"当时操作  "+Last(actions):"")+
-                (lastStage.Length>0?Environment.NewLine+"最近阶段  "+lastStage:"");
+            return lastStage.Length>0?Environment.NewLine+"最近阶段  "+lastStage:"";
         }
-        static string Last(Queue<string> q){string s="";foreach(var line in q)s=line;return s;}
         internal static void Fault(string where,Exception ex){
             try{
                 string message=Stamp()+(ex==null?"[告警] ":"[异常] ")+Clip(where,110)+"  托管线程 "+Thread.CurrentThread.ManagedThreadId+Cause(ex);
@@ -228,15 +228,29 @@ namespace DefuSnap
         static void Flush(){
             try{
                 lock(disk){
-                    string data;
+                    string data;int actionCount;
                     lock(state){
                         if(scheduled){writer.Change(Timeout.Infinite,Timeout.Infinite);scheduled=false;}
                         if(!alive || !changed)return;
-                        data=Snapshot("[运行中]");changed=false;
+                        data=Snapshot("[运行中]");actionCount=actions.Count;changed=cleared=false;
                     }
-                    if(!store.Write(data,false))lock(state)changed=true;
+                    if(!store.Write(data,false,actionCount))lock(state)changed=true;
                 }
             }catch{}
+        }
+        internal static bool Clear(){
+            lock(disk)lock(state){
+                if(!alive || store==null)return false;
+                writer.Change(Timeout.Infinite,Timeout.Infinite);
+                scheduled=changed=false;cleared=true;
+                actions.Clear();events.Clear();issues.Clear();stageTimes.Clear();
+                ocr.Clear();ocrFailures.Clear();count=0;
+                activeOcr=stall=lastStage=incident="";
+                return store.Clear();
+            }
+        }
+        internal static void SessionEnding(bool ending){
+            lock(disk)if(alive)store.SessionEnding(ending);
         }
         internal static void End(){Finish(null,null);}
         internal static void Crash(string where,Exception ex){Finish(where,ex);}
@@ -255,7 +269,7 @@ namespace DefuSnap
                             Add(events,Stamp()+(fatal?"因异常退出":"运行结束"),EventLimit);
                             data=Snapshot(fatal?"【崩溃】捕获到终止程序的异常":"[正常退出]");
                         }
-                        ok=store.Write(data,fatal);
+                        ok=store.Write(data,fatal,actions.Count);
                     }finally{store.Close(ok);}
                 }
             }catch{}
@@ -274,7 +288,7 @@ namespace DefuSnap
                 Flush();
                 if(store!=null){
                     string buffer=null;
-                    lock(state)if(alive)buffer=Snapshot(Failed && changed?"[仅内存 · 日志写入受限]":"[运行中]");
+                    lock(state)if(alive && !cleared)buffer=Snapshot(Failed && changed?"[仅内存 · 日志写入受限]":"[运行中]");
                     report.Runs=store.Read(false,out report.RunCount,buffer);
                     report.Crashes=store.Read(true,out report.CrashCount);
                 }

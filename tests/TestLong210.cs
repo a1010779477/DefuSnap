@@ -43,9 +43,9 @@ namespace DefuSnap
             Check(ScrollBridge.MapOffset(down,new Point(800,420-mapView.Height*91/100),mapView).IsEmpty,"reject a drag without enough overlap");
             using(var a=new Bitmap(620,374))
             using(var b=new Bitmap(620,374))
-            using(var dlg=new AlignDialog(a,b,2,0,new Point(-93,117))){
-                Check(dlg.Offset==new Point(-93,117) && dlg.DialogResult==System.Windows.Forms.DialogResult.None,
-                    "estimated drag waits for confirmation");
+            using(var dlg=new AlignDialog(a,b,2,0)){
+                Check(dlg.Offset.IsEmpty && dlg.DialogResult==System.Windows.Forms.DialogResult.None,
+                    "manual alignment starts at the previous frame");
             }
             Check(ScrollBridge.MapWheel(1,false,false,false,-120)==1,"down to right");
             Check(ScrollBridge.MapWheel(1,true,false,true,120)==3,"up to left");

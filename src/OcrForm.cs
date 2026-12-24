@@ -7,7 +7,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class OcrForm : Form
+    internal sealed class OcrForm : SnapForm
     {
         readonly Bitmap source; // Borrowed from the editor for the modal dialog only.
         readonly Bitmap mark;
@@ -70,12 +70,12 @@ namespace DefuSnap
             clear=Button("清空选择","","normal",ClearSelection);
             copyPicked=Button("复制所选","copy","secondary",delegate{Copy(false);});
             copyAll=Button("一键复制全部","copy","primary",delegate{Copy(true);});
-            message=new Label{BackColor=Color.White,ForeColor=SnapUi.Muted,Font=ui.Normal,
+            message=new Label{BackColor=SnapUi.Surface,ForeColor=SnapUi.Muted,Font=ui.Normal,
                 TextAlign=ContentAlignment.MiddleCenter,UseMnemonic=false,AutoEllipsis=true};
             Controls.Add(message);
             wait=new SnapProgress("文字识别进度",true);Controls.Add(wait);
             retry=Button("重新识别","","normal",Recognize);
-            smaller.BackColor=larger.BackColor=fit.BackColor=pick.BackColor=correct.BackColor=retry.BackColor=Color.White;
+            smaller.BackColor=larger.BackColor=fit.BackColor=pick.BackColor=correct.BackColor=retry.BackColor=SnapUi.Surface;
             dismiss.Tick+=delegate{dismiss.Stop();notice=null;Invalidate(StatusArea);};
             Arrange();
             preview.Set(source,null);
@@ -293,7 +293,7 @@ namespace DefuSnap
             if(Ready && StatusArea.Contains(e.ClipRectangle)){PaintStatus(g);return;}
             if(Ready && StatArea.Contains(e.ClipRectangle))
             {
-                g.Clear(Color.White);PaintStats(g);return;
+                g.Clear(SnapUi.Surface);PaintStats(g);return;
             }
             g.DrawImageUnscaled(mark,ui.P(20),ui.P(16));
             ui.Text(g,"文字识别",ui.Title,SnapUi.Ink,ui.R(70,15,120,42));
@@ -301,8 +301,8 @@ namespace DefuSnap
                 "左键拖选可多选，重复选择可取消。右击文字校对。";
             if(!Ready)tip="可滚轮缩放、拖动原图";
             ui.Text(g,tip,ui.Mid,SnapUi.Muted,new Rectangle(ui.P(190),ui.P(16),ClientSize.Width-ui.P(212),ui.P(40)),ContentAlignment.MiddleRight);
-            ui.Box(g,left,13,Color.White,SnapUi.Line);
-            ui.Box(g,right,13,Color.White,SnapUi.Line);
+            ui.Box(g,left,13,SnapUi.Surface,SnapUi.Line);
+            ui.Box(g,right,13,SnapUi.Surface,SnapUi.Line);
             using(var pen=new Pen(SnapUi.Line))
                 g.DrawLine(pen,left.Left+1,left.Top+ui.P(51),left.Right-2,left.Top+ui.P(51));
             int y=left.Top+ui.P(12);
@@ -310,7 +310,7 @@ namespace DefuSnap
             ui.Text(g,preview.Percentage,ui.Mid,SnapUi.Dark,new Rectangle(left.Left+ui.P(62),y,left.Width-ui.P(183),ui.P(32)));
             if(Ready)
             {
-                if(editing)ui.Box(g,Rectangle.Inflate(editor.Bounds,ui.P(6),ui.P(6)),8,Color.White,editor.Focused?SnapUi.Accent:SnapUi.Line);
+                if(editing)ui.Box(g,Rectangle.Inflate(editor.Bounds,ui.P(6),ui.P(6)),8,SnapUi.Surface,editor.Focused?SnapUi.Accent:SnapUi.Line);
                 PaintStats(g);
                 using(var pen=new Pen(SnapUi.Line))
                     g.DrawLine(pen,right.Left+1,right.Top+ui.P(54),right.Right-2,right.Top+ui.P(54));

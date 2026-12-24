@@ -36,6 +36,7 @@ namespace DefuSnap {
                 if(clipboardBox!=null && clipboardBox.Recording)return clipboardBox;
                 if(historyBox!=null && historyBox.Recording)return historyBox;
                 if(rackBox!=null && rackBox.Recording)return rackBox;
+                if(ocrBox!=null && ocrBox.Recording)return ocrBox;
                 foreach(var b in boxes.Values)if(b.Recording)return b;
                 return null;
             }
@@ -70,22 +71,22 @@ namespace DefuSnap {
         void DoubleAction(bool edit){editDouble=edit;editPin.Highlight(edit);closePin.Highlight(!edit);Changed();}
         void CreateMore(Panel storage){
             var screen=pages[1];Header(screen,"截图与识别");
-            Card(screen,44,267,118,192);
+            Card(screen,44,341,118,192,267);
             const string detection="自动识别窗口和控件";
             const string description="开启后，指向窗口或控件，单击选中。关闭后只能手动拖选。";
             Row(screen,54,detection,description,528);
             detectToggle=Switch(screen,69,detection,true);
             detectToggle.AccessibleDescription=description;
-            Row(screen,128,"文字识别","从悬浮球识别时不保存图片",354);
+            Row(screen,128,"文字识别","用识字快捷键或悬浮球时不存图",354);
             textManual=u.Button(screen,"逐字选择","","record",u.R(354,137,107,37),delegate{SelectOCR(false);});
             textAuto=u.Button(screen,"直接复制","","normal",u.R(470,137,105,37),delegate{SelectOCR(true);});
             Row(screen,202,"HDR 防过曝","按显示器单独处理",273);
             string[] modes={"智能适配","强制开启","关闭"};
             for(int i=0;i<3;i++){int j=i;hdrChoices[i]=u.Button(screen,modes[i],"","normal",u.R(273+103*i,212,97,37),delegate{SelectHDR(j);});}
-            Note(screen,"开启 HDR 的屏幕会尝试转换为适合分享的普通图片。设备不支持时沿用常规截图。",279);
-            Caption(screen,"选区操作",9,320,500,25,u.Strong,SnapUi.Dark);
-            Caption(screen,"按住左键拖动框选。少框了一块，点选区外的目标位置即可扩展。",9,353,569,27,u.Mid,SnapUi.Muted);
-            Caption(screen,"在比例栏选择异形截图，保存 PNG 可保留轮廓外的透明区域。",9,386,569,28,u.Mid,SnapUi.Muted);
+            Row(screen,276,"截图辅助线","进入截图时，横线和竖线立即跟随鼠标",528);
+            guideToggle=Switch(screen,291,"截图辅助线",true);
+            Note(screen,"辅助线默认开启，选定后隐藏，不会出现在复制或保存的图片中。",356);
+            Caption(screen,"按住左键拖动框选。少框了一块，单击选区外的目标位置即可扩展。",9,390,569,27,u.Mid,SnapUi.Muted);
             var pin=pages[3];
             Row(pin,196,"重叠钉图","首次拖放记住右上角。以后可右键钉图重设位置");
             stackToggle=Switch(pin,211,"重叠钉图，按图片右上角对齐",false);
@@ -108,7 +109,7 @@ namespace DefuSnap {
             u.FrameInput(path,u.R(12,173,562,32));
             u.Button(storage,"更改路径","folder","normal",u.R(470,131,105,35),PickFolder);
             u.Button(storage,"恢复默认","","flat",u.R(359,131,100,35),delegate{ChooseFolder(DefaultFolder);});
-            Caption(storage,"保存设置时自动迁移历史、分组和标注，目标目录同名图片会自动编号。",14,211,554,26,u.Small,SnapUi.Muted);
+            Caption(storage,"选好路径后即迁移历史、分组和标注，同名图片会自动编号。",14,211,554,26,u.Small,SnapUi.Muted);
             CreateKeys();
             SaveMoreState();
         }
@@ -119,7 +120,8 @@ namespace DefuSnap {
             var slider=new TransparencyTrack(u){AutoSize=false,Bounds=u.R(191,y,273,35),Minimum=0,Maximum=100,
                 SmallChange=1,LargeChange=10,TickFrequency=10,AccessibleName=title};
             host.Controls.Add(slider);
-            slider.ValueChanged+=delegate{amount.Text=slider.Value+"%";preview(slider.Value);Changed();};
+            slider.ValueChanged+=delegate{amount.Text=slider.Value+"%";preview(slider.Value);QueueSave(180);};
+            slider.MouseUp+=delegate{ApplyPending();};
             return slider;
         }
         // Reverse the native thumb, preserving the stored transparency and
@@ -136,7 +138,7 @@ namespace DefuSnap {
             internal TransparencyTrack(SnapUi u){
                 ui=u;hover=new SnapHover(this);
                 RightToLeft=RightToLeft.Yes;
-                BackColor=Color.White;Cursor=Cursors.Hand;TickStyle=TickStyle.None;
+                BackColor=SnapUi.Surface;Cursor=Cursors.Hand;TickStyle=TickStyle.None;
                 SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
             }
             protected override void OnValueChanged(EventArgs e){base.OnValueChanged(e);Invalidate();}
@@ -154,22 +156,27 @@ namespace DefuSnap {
         void CreateKeys(){
             var host=pages[2];
             Header(host,"快捷键");
-            Card(host,71,290,118,163,238);
+            Card(host,71,335,118,163,208,283);
             u.Button(host,"恢复默认","","normal",u.R(417,3,130,34),delegate{
-                foreach(var b in Shortcuts.All)boxes[b.Id].Stop(b.Original);
-                key.Stop(Keys.Control|Keys.Alt|Keys.F8);clipboardBox.Stop(Keys.F3);clipboardToggle.Checked=true;SetAccess(new AccessKeys());DoubleAction(false);
+                applying=true;
+                try{
+                    foreach(var b in Shortcuts.All)boxes[b.Id].Stop(b.Original);
+                    key.Stop(Keys.Control|Keys.Alt|Keys.F8);clipboardBox.Stop(Keys.F3);clipboardToggle.Checked=true;SetAccess(new AccessKeys());DoubleAction(false);
+                }finally{applying=false;}
+                Changed();
             });
-            Caption(host,"全局截图键在「通用设置」。单击按键框录入，保存设置后生效。",9,43,540,27,u.Small,SnapUi.Muted);
+            Caption(host,"全局截图键在「通用设置」。单击按键框录入，录入后自动生效。",9,43,540,27,u.Small,SnapUi.Muted);
             var defaults=new AccessKeys();
             clipboardBox=GlobalRow(host,"剪切板钉图",76,Keys.F3,out clipboardToggle);
             historyBox=GlobalRow(host,"历史截图",123,defaults.History,out historyToggle);
             rackBox=GlobalRow(host,"晾衣架",168,defaults.Rack,out rackToggle);
+            ocrBox=GlobalRow(host,"只识别文字，不存图",213,defaults.Ocr,out ocrToggle);
             savedAccess=Access.Encode();
-            Caption(host,"右侧开关可释放全局键。调出晾衣架前，请先在「钉图设置」开启并挂图。",9,206,540,27,u.Small,SnapUi.Muted);
-            Caption(host,"双击钉图",9,248,220,34,u.Strong,SnapUi.Ink);
-            closePin=u.Button(host,"关闭钉图","","record",u.R(320,246,109,36),delegate{DoubleAction(false);});
-            editPin=u.Button(host,"进入编辑","","normal",u.R(437,246,110,36),delegate{DoubleAction(true);});
-            int y=295;
+            Caption(host,"右侧开关可释放全局键。调出晾衣架前，请先在「钉图设置」开启并挂图。",9,251,540,27,u.Small,SnapUi.Muted);
+            Caption(host,"双击钉图",9,293,220,34,u.Strong,SnapUi.Ink);
+            closePin=u.Button(host,"关闭钉图","","record",u.R(320,291,109,36),delegate{DoubleAction(false);});
+            editPin=u.Button(host,"进入编辑","","normal",u.R(437,291,110,36),delegate{DoubleAction(true);});
+            int y=340;
             var now=Shortcuts.Snapshot();
             foreach(bool pin in new[]{true,false}){
                 Caption(host,pin?"钉图操作":"截图与编辑",9,y,540,36,u.Strong,SnapUi.Dark);
@@ -188,7 +195,7 @@ namespace DefuSnap {
             Folder=Path.GetFullPath(folder);path.Text=Folder;path.Select(path.TextLength,0);path.ScrollToCaret();Changed();
         }
         void PickFolder(){
-            using(var d=new FolderBrowserDialog{Description="选择新位置。点「保存设置」后会把现有历史截图、分组和标注移入这里。",SelectedPath=Folder,ShowNewFolderButton=true}){
+            using(var d=new FolderBrowserDialog{Description="选好新位置并确定后，会把现有历史截图、分组和标注移入这里。",SelectedPath=Folder,ShowNewFolderButton=true}){
                 if(d.ShowDialog(this)==DialogResult.OK)ChooseFolder(d.SelectedPath);
             }
         }

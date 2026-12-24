@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class LogForm:Form
+    internal sealed class LogForm:SnapForm
     {
         readonly SnapUi u=new SnapUi(738,565);
         readonly TextBox box;
@@ -22,9 +22,10 @@ namespace DefuSnap
             all=u.Button(this,"全部日志","","record",u.R(22,84,110,35),delegate{SelectPage(0);});
             runs=u.Button(this,"运行与预览","","normal",u.R(140,84,144,35),delegate{SelectPage(1);});
             crashes=u.Button(this,"崩溃与异常退出","","normal",u.R(292,84,180,35),delegate{SelectPage(2);});
+            u.Button(this,"一键清理","remove","normal",u.R(488,84,119,35),ClearLogs);
             u.Button(this,"刷新记录","","flat",u.R(618,84,98,35),Reload);
             box=new TextBox{ReadOnly=true,Multiline=true,WordWrap=false,MaxLength=0,ScrollBars=ScrollBars.Both,
-                BackColor=Color.White,Font=u.Mid,ForeColor=SnapUi.Ink,Bounds=u.R(22,132,694,316),
+                BackColor=SnapUi.Surface,Font=u.Mid,ForeColor=SnapUi.Ink,Bounds=u.R(22,132,694,316),
                 BorderStyle=BorderStyle.FixedSingle,ShortcutsEnabled=true,AccessibleName="本页日志内容"};
             Controls.Add(box);
             copy=u.Button(this,"一键复制日志","copy","primary",u.R(562,498,154,43),Copy);
@@ -32,6 +33,12 @@ namespace DefuSnap
             CancelButton=u.Button(this,"关闭","","flat",u.R(22,498,75,43),Close);
             AcceptButton=copy;
             Reload();
+        }
+        void ClearLogs(){
+            bool ok=AppLog.Clear();
+            Reload();
+            note=ok?"已清理日志，截图和设置不受影响。":"部分记录未清除，请检查写入权限。";
+            Invalidate();
         }
         void Reload(){
             report=AppLog.GetReport();
@@ -54,8 +61,8 @@ namespace DefuSnap
             base.OnPaint(e);
             var g=e.Graphics;
             u.Text(g,"运行日志",u.Title,SnapUi.Ink,u.R(22,11,264,35));
-            u.Text(g,"2.1.0   正式版",u.Mid,SnapUi.Muted,u.R(520,14,196,30),ContentAlignment.MiddleRight);
-            u.Text(g,"最近 5 次运行及 10 次异常退出。识别失败时，请导出「全部日志」查看阶段与退出码。",u.Mid,SnapUi.Muted,u.R(22,45,704,28));
+            u.Text(g,"2.2.0   正式版",u.Mid,SnapUi.Muted,u.R(520,14,196,30),ContentAlignment.MiddleRight);
+            u.Text(g,"只保留最近 10 条操作。清理会移除本机运行和异常日志，已导出的文件保留。",u.Mid,SnapUi.Muted,u.R(22,45,704,28));
             u.Text(g,AppLog.Failed?"部分日志可能无法写入或读取，请检查本机存储空间及写入权限。":
                 "记录设备与运行信息，不含截图、识别内容和路径，不会自动发送。",u.Small,
                 AppLog.Failed?SnapUi.Danger:SnapUi.Muted,u.R(22,455,694,26));

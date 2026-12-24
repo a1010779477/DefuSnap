@@ -5,7 +5,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class CoordinateDialog : Form
+    internal sealed class CoordinateDialog : SnapForm
     {
         readonly SnapUi u;
         readonly Rectangle desktop,initial;
@@ -27,7 +27,7 @@ namespace DefuSnap
             FormBorderStyle=FormBorderStyle.FixedDialog;
             AutoScaleMode=AutoScaleMode.None;
             MinimizeBox=MaximizeBox=ShowInTaskbar=false;
-            BackColor=Color.White;DoubleBuffered=true;
+            BackColor=SnapUi.Surface;DoubleBuffered=true;
             ClientSize=u.R(0,0,436,footer+116).Size;
 
             int first=corner==0?5:corner;
@@ -100,7 +100,7 @@ namespace DefuSnap
         {
             var box=FieldBox(field.TabIndex);
             float hot=field.Focused?1:hover[field.TabIndex].Value;
-            u.Box(g,box,8,Color.White,SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hot));
+            u.Box(g,box,8,SnapUi.Surface,SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hot));
             var axis=new Rectangle(box.X,box.Y,u.P(36),box.Height);
             u.Text(g,field.TabIndex%2==0?"X":"Y",u.Strong,SnapUi.Mix(SnapUi.Muted,SnapUi.Dark,hot),axis,ContentAlignment.MiddleCenter);
         }

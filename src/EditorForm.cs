@@ -6,14 +6,14 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed partial class EditorForm : Form
+    internal sealed partial class EditorForm : SnapForm
     {
         public event Action<Bitmap> Confirmed;
         public event Action<Rectangle, int> LongRequested;
         public event Action HistoryRequested;
 
         enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker, Polyline, Number, Lens, Eraser }
-        enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale, Slider, Radius, Trace, Vertex }
+        enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale, Slider, Radius, Trace, Vertex, Watermark }
         readonly Bitmap source;
         readonly PreviewTrace firstFrame;
         Rectangle area;
@@ -38,8 +38,12 @@ namespace DefuSnap
             Color.FromArgb(28,35,47), Color.White
         };
         static readonly int[] brushes = { 16, 32, 58 };
-        static readonly Color accent = SnapUi.Accent, dark = SnapUi.Ink,
-            sea = SnapUi.Dark, dim = SnapUi.Muted, pale = SnapUi.Mint, edge = SnapUi.Line;
+        static Color accent { get { return SnapUi.Accent; } }
+        static Color dark { get { return SnapUi.Ink; } }
+        static Color sea { get { return SnapUi.Dark; } }
+        static Color dim { get { return SnapUi.Muted; } }
+        static Color pale { get { return SnapUi.Mint; } }
+        static Color edge { get { return SnapUi.Line; } }
         static readonly Color shade = Color.FromArgb(128,8,20,41);
         static readonly Color badgeInk = Color.FromArgb(240,18,26,40);
         // These pixels belong to the annotation, not to the editor's theme.
@@ -60,7 +64,7 @@ namespace DefuSnap
             ShowInTaskbar = false; KeyPreview = true; StartPosition = FormStartPosition.Manual;
             FormBorderStyle = FormBorderStyle.None; TopMost = isLong;
             Bounds = area;
-            mouse = new Point(Cursor.Position.X - area.X, Cursor.Position.Y - area.Y);
+            mouse = CapturePoint(Cursor.Position);
             PickMonitor(mouse);
             textLook=new TextLook { Family="Microsoft YaHei UI", Pixels=Bound(U(20),18,64),
                                     Color=ink, Fill=Color.Transparent };
@@ -76,9 +80,17 @@ namespace DefuSnap
             statusTimer.Tick+=delegate{statusTimer.Stop();if(!fastBusy)status=null;Invalidate();};
             LayoutTools();
         }
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            // Window detection can take long enough for the pointer to move
+            // between freezing the desktop and the first visible frame.
+            if(!panoramic)SyncCapturePointer(Cursor.Position);
+        }
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
+            if(!panoramic)SyncCapturePointer(Cursor.Position);
             firstFrame.Expect();Invalidate();
             if(imageWindow)RefreshImageCanvas();
             else SetWindowPos(Handle, new IntPtr(-1), area.X, area.Y, area.Width, area.Height, protecting ? 0x50u : 0x40u);
@@ -93,6 +105,7 @@ namespace DefuSnap
                 StopCaptureKeys();statusTimer.Dispose();
                 if(fastToken!=null)fastToken.Cancel();
                 tipTimer.Dispose();
+                watermarkTile.Dispose();
                 ResetPreview();
                 Clear(undo); Clear(redo);
                 foreach (Bitmap img in assets) img.Dispose();
@@ -163,7 +176,7 @@ namespace DefuSnap
         protected override void OnMouseWheel(MouseEventArgs e)
         {
             mouse=e.Location;
-            if (ChangeDetail(e.Delta) || WheelLayer(e)) return;
+            if (WatermarkWheel(e,ModifierKeys) || ChangeDetail(e.Delta) || WheelLayer(e)) return;
             if (!panoramic || drag != Drag.None || input != null) return;
             if ((ModifierKeys & Keys.Control) != 0) Zoom(scale * (float)Math.Pow(1.25,e.Delta/120.0),e.Location);
             else
@@ -254,6 +267,7 @@ namespace DefuSnap
             if((selection.IsEmpty||ratios)&&drag==Drag.None&&OverProfiles(mouse))c=Cursors.Hand;
             if(drag==Drag.Radius||HitRadius())c=Cursors.SizeWE;
             if(drag==Drag.Vertex || (drag==Drag.None && !OverTool(mouse) && VertexAt(mouse)>=0))c=Cursors.Hand;
+            if(drag==Drag.Watermark || CanAdjustWatermark(mouse,ModifierKeys))c=Cursors.SizeAll;
             Cursor = PickingColor ? Cursors.Cross : c;
         }
         protected override void OnMouseMove(MouseEventArgs e)
@@ -273,7 +287,7 @@ namespace DefuSnap
         {
             mouse = e.Location;
             if(fastBusy){if(e.Button==MouseButtons.Right)CancelFast();return;}
-            if(RatioPointer(e) || TracePress(e))return;
+            if(WatermarkPointer(e,ModifierKeys) || RatioPointer(e) || TracePress(e))return;
             if (ExtraPointerDown(e)) return;
             if (e.Button==MouseButtons.Right) { Back(); return; }
             if (drag != Drag.None) return;
@@ -317,6 +331,7 @@ namespace DefuSnap
         }
         void UpdateDrag()
         {
+            if (drag==Drag.Watermark) { MoveWatermark(mouse);return; }
             if (drag==Drag.Trace) { AddTracePoint(Clamp(mouse,whole));Invalidate();return; }
             if (drag==Drag.Radius) { SetRadius();return; }
             if (drag==Drag.Vertex) { AdjustVertex();return; }
@@ -388,7 +403,7 @@ namespace DefuSnap
                 if (selection.Width<2 || selection.Height<2) selection=before;
                 if (!before.IsEmpty && selection!=before) { Rectangle r=selection; selection=before; RememberSelection(); selection=r; }
                 if (!manualBar) PickMonitor(mouse);
-                if(old==Drag.New && before.IsEmpty && !selection.IsEmpty && !String.IsNullOrEmpty(DirectAction)){CompleteDirect();return;}
+                if(old==Drag.New && before.IsEmpty && !selection.IsEmpty && !String.IsNullOrEmpty(DirectAction)){Invalidate();CompleteDirect();return;}
             }
             LayoutTools(); RefreshHover(); Invalidate();
         }
@@ -400,6 +415,7 @@ namespace DefuSnap
         void CancelDrag()
         {
             if(drag==Drag.Trace){ClearTrace();return;}
+            if(drag==Drag.Watermark){customMark.X=markStart.X;customMark.Y=markStart.Y;}
             if(drag==Drag.Radius)rounding=previousRounding;
             if(drag==Drag.Vertex)EndVertex(false);
             if (drag==Drag.Slider) FinishSlider(false);
@@ -480,9 +496,9 @@ namespace DefuSnap
         void BeginLong(int axis)
         {
             if(IsShaped){BadgeNote("长截图请先切换为普通矩形");return;}
-            if (selection.Width<64 || selection.Height<64) { MessageBox.Show(this,"请把选区扩大到至少 64 × 64 像素。","长截图"); return; }
+            if (selection.Width<64 || selection.Height<64) { SnapPrompt.Show(this,"请把选区扩大到至少 64 × 64 像素。","长截图"); return; }
             if (decals.Count>0 &&
-                MessageBox.Show(this,"长截图将重新采集屏幕，当前标记会丢失。继续吗？", "开始长截图", MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) return;
+                SnapPrompt.Show(this,"长截图将重新采集屏幕，当前标记会丢失。继续吗？", "开始长截图", MessageBoxButtons.OKCancel,MessageBoxIcon.Question)!=DialogResult.OK) return;
             Rectangle r=selection; r.Offset(area.Location);
             SavePreference("Long.Axis",axis);
             StopCaptureKeys();Hide();
@@ -499,7 +515,7 @@ namespace DefuSnap
             try
             {
                 var timing=System.Diagnostics.Stopwatch.StartNew();
-                result=FlattenSelection();
+                result=FlattenSelection(true);
                 AppLog.Stage("截图","选区合成完成",timing.ElapsedMilliseconds,result.Width,result.Height);
                 if (save && !Exporter.SaveAs(this,result,Lossless)) { result.Dispose(); return; }
             }
@@ -507,7 +523,7 @@ namespace DefuSnap
             {
                 AppLog.Fault("选区合成或导出",ex);
                 if (result!=null) result.Dispose();
-                MessageBox.Show(this,"导出失败，请尝试缩小选区或更换保存位置。\n"+ex.Message,"一得截图工具");
+                SnapPrompt.Show(this,"导出失败，请尝试缩小选区或更换保存位置。\n"+ex.Message,"一得截图工具");
                 return;
             }
             consumed=true; StopCaptureKeys();Hide();

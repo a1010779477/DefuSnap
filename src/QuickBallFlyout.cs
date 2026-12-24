@@ -35,14 +35,17 @@ namespace DefuSnap
             readonly Timer poll=new Timer{Interval=42};
             readonly Font title=new Font("Microsoft YaHei UI",16,FontStyle.Bold,GraphicsUnit.Pixel);
             readonly Font strong=new Font("Microsoft YaHei UI",13,FontStyle.Bold,GraphicsUnit.Pixel);
-            static readonly Color ink=SnapUi.Ink,muted=SnapUi.Muted,accent=SnapUi.Dark,
-                                  mint=SnapUi.Mint,edge=SnapUi.Line,ice=SnapUi.Background;
+            static Color ink { get { return SnapUi.Ink; } }
+            static Color muted { get { return SnapUi.Muted; } }
+            static Color accent { get { return SnapUi.Dark; } }
+            static Color mint { get { return SnapUi.Mint; } }
+            static Color edge { get { return SnapUi.Line; } }
+            static Color ice { get { return SnapUi.Background; } }
             readonly SnapHover glow;
             Page page;
             RectangleF[] hit;
             Point at;
             int hover=-1,down=-1,outside,selected;
-            string[] draft;
             bool failed;
             internal Flyout(QuickBall owner):base(null)
             {
@@ -56,7 +59,7 @@ namespace DefuSnap
             internal void Dismiss()
             {
                 if(IsDisposed || Disposing)return;
-                page=Page.Off;poll.Stop();draft=null;down=hover=-1;
+                page=Page.Off;poll.Stop();down=hover=-1;
                 if(IsHandleCreated && Capture)Capture=false;
                 Hide();if(!ball.IsDisposed && !ball.Disposing)ball.DrawBall();
             }
@@ -70,7 +73,6 @@ namespace DefuSnap
             void Setup(Page next,Rectangle anchor,Rectangle work,float scale)
             {
                 glow.Reset();page=next;down=hover=-1;outside=0;failed=false;selected=0;
-                draft=page==Page.Picker?(string[])ball.shortcuts.Clone():null;
                 AccessibleName=page==Page.Picker?"选择悬浮球快捷功能":"悬浮球快捷功能";
                 at=Place(anchor,work,sizes[(int)page],scale,out S).Location;
                 if(page==Page.Bar){
@@ -81,12 +83,12 @@ namespace DefuSnap
                     hit=new RectangleF[5];
                     for(int i=0;i<5;i++)hit[i]=Rect(12,11+i*40,148,38);
                 }else{
-                    hit=new RectangleF[7+keys.Length];
+                    hit=new RectangleF[6+keys.Length];
                     for(int i=0;i<3;i++)hit[i]=Rect(23+118*i,76,110,46);
                     for(int i=0;i<keys.Length;i++)hit[3+i]=Rect(23+118*(i%3),161+42*(i/3),110,36);
                     int foot=3+keys.Length;
-                    hit[foot]=Rect(22,429,96,35);hit[foot+1]=Rect(193,429,76,35);
-                    hit[foot+2]=Rect(277,429,92,35);hit[foot+3]=Rect(336,14,34,32);
+                    hit[foot]=Rect(22,429,96,35);hit[foot+1]=Rect(277,429,92,35);
+                    hit[foot+2]=Rect(336,14,34,32);
                 }
                 Cursor=Cursors.Default;
             }
@@ -149,19 +151,25 @@ namespace DefuSnap
                 }
                 if(page!=Page.Picker)return;
                 failed=false;
-                if(n<3)selected=n;
-                else if(n<3+keys.Length){
+                if(n<3){selected=n;Draw();return;}
+                if(n>3+keys.Length){Dismiss();return;}
+                // Only the committed shortcuts are displayed. A failed write
+                // leaves both the flyout and its next click on the last good set.
+                string[] next;
+                if(n<3+keys.Length){
+                    next=(string[])ball.shortcuts.Clone();
                     string id=keys[n-3];
-                    int other=Array.IndexOf(draft,id);
-                    if(other>=0)draft[other]=draft[selected];
-                    draft[selected]=id;
-                }else if(n==3+keys.Length)draft=Normalize(null);
-                else if(n==5+keys.Length){
-                    if(ball.Commit(draft)){Dismiss();return;}
-                    failed=true;
-                }else{Dismiss();return;}
+                    int other=Array.IndexOf(next,id);
+                    if(other>=0)next[other]=next[selected];
+                    next[selected]=id;
+                }else next=Normalize(null);
+                for(int i=0;i<next.Length;i++)if(next[i]!=ball.shortcuts[i]){
+                    failed=!ball.Commit(next);
+                    break;
+                }
                 Draw();
             }
+            internal override void RedrawTheme() { Draw(); }
             void Draw()
             {
                 if(page==Page.Off || IsDisposed || Disposing || !ball.Visible)return;
@@ -174,7 +182,7 @@ namespace DefuSnap
                 using(var g=BeginPaint(b)){
                     var body=Rect(6,5,size.Width-12,size.Height-16);
                     Shadow(g,body,15);
-                    Pill(g,body,15,Color.White,edge);
+                    Pill(g,body,15,SnapUi.Surface,edge);
                     if(page==Page.Bar)PaintBar(g);
                     else if(page==Page.Menu)PaintMenu(g);
                     else PaintPicker(g);
@@ -185,7 +193,7 @@ namespace DefuSnap
             {
                 if(hover!=i)return;
                 float t=glow.Value;
-                Pill(g,hit[i],8,down==i?mint:SnapUi.Mix(Color.White,SnapUi.Hover,.5f+.5f*t),Color.Empty);
+                Pill(g,hit[i],8,down==i?mint:SnapUi.Mix(SnapUi.Surface,SnapUi.Hover,.5f+.5f*t),Color.Empty);
                 if(page==Page.Menu){
                     float height=10+t*12;
                     Pill(g,Rect(hit[i].Left,hit[i].Top+19-height/2,3,height),1.5f,SnapUi.Accent,Color.Empty);
@@ -197,7 +205,7 @@ namespace DefuSnap
                     Common(g,i);
                     float cx=hit[i].Left+hit[i].Width/2;
                     int key=i==3?-1:Array.IndexOf(keys,ball.shortcuts[i]);
-                    IconAt(g,key,cx,27-(i==hover?glow.Value:0),i==hover?SnapUi.Dark:key<0?muted:SnapUi.Primary);
+                    IconAt(g,key,cx,27-(i==hover?glow.Value:0),i==hover?SnapUi.Dark:key<0?muted:SnapUi.Symbol);
                     TextAt(g,Rect(hit[i].Left,41,hit[i].Width,21),key<0?"自定义":labels[key],LabelFont,
                         i==hover?accent:key<0?muted:ink);
                 }
@@ -216,22 +224,22 @@ namespace DefuSnap
             void PaintPicker(Graphics g)
             {
                 LabelAt(g,23,16,299,28,"悬浮球快捷功能",title,ink);
-                LabelAt(g,23,46,347,21,"选择要更换的位置，再从下方选择一个功能。",LabelFont,muted);
+                LabelAt(g,23,46,347,21,"先选位置，再点下方功能，修改后自动保存。",LabelFont,muted);
                 for(int i=0;i<3;i++){
                     RectangleF r=hit[i];
                     bool chosen=i==selected;
-                    Pill(g,r,9,chosen?mint:hover==i?SnapUi.Hover:Color.White,chosen?SnapUi.Accent:hover==i?SnapUi.Primary:edge);
-                    Dot(g,chosen?accent:C(0xe9eef2),r.Left+19,r.Top+23,10);
+                    Pill(g,r,9,chosen?mint:hover==i?SnapUi.Hover:SnapUi.Surface,chosen?SnapUi.Accent:hover==i?SnapUi.Primary:edge);
+                    Dot(g,chosen?SnapUi.PrimaryHot:AppTheme.Pick(C(0xe9eef2),SnapUi.Line),r.Left+19,r.Top+23,10);
                     TextAt(g,Rect(r.Left+8,r.Top+11,22,23),(i+1).ToString(),NumberFont,chosen?Color.White:muted);
-                    TextAt(g,Rect(r.Left+29,r.Top+9,77,28),labels[Array.IndexOf(keys,draft[i])],strong,chosen?accent:ink);
+                    TextAt(g,Rect(r.Left+29,r.Top+9,77,28),labels[Array.IndexOf(keys,ball.shortcuts[i])],strong,chosen?accent:ink);
                 }
                 LabelAt(g,23,131,122,22,"可选功能",strong,ink);
-                LabelAt(g,140,131,229,22,failed?"保存失败，请重试":"已选的功能会交换位置",LabelFont,failed?SnapUi.Danger:muted,true);
+                LabelAt(g,140,131,229,22,failed?"保存失败，已保留原设置，请重试":"已选的功能会交换位置",LabelFont,failed?SnapUi.Danger:muted,true);
                 for(int j=0;j<keys.Length;j++){
                     int i=j+3;
                     var r=hit[i];
-                    bool used=Array.IndexOf(draft,keys[j])>=0;
-                    bool chosen=draft[selected]==keys[j];
+                    bool used=Array.IndexOf(ball.shortcuts,keys[j])>=0;
+                    bool chosen=ball.shortcuts[selected]==keys[j];
                     Pill(g,r,7,chosen?mint:hover==i?SnapUi.Hover:ice,chosen?SnapUi.Accent:hover==i?Color.FromArgb(170,210,255):Color.Empty);
                     Color tint=used || hover==i?accent:ink;
                     IconAt(g,j,r.Left+19,r.Top+18,tint,.8f);
@@ -239,12 +247,10 @@ namespace DefuSnap
                 }
                 using(var p=new Pen(edge))g.DrawLine(p,22,414,369,414);
                 int foot=3+keys.Length;
-                Common(g,foot);Common(g,foot+3);
-                Pill(g,hit[foot+1],7,hover==foot+1?SnapUi.Hover:Color.White,hover==foot+1?SnapUi.Accent:edge);
-                Pill(g,hit[foot+2],7,down==foot+2?C(0x00499d):hover==foot+2?accent:SnapUi.Primary,Color.Empty);
+                Common(g,foot);Common(g,foot+2);
+                Pill(g,hit[foot+1],7,down==foot+1?C(0x00499d):hover==foot+1?SnapUi.PrimaryHot:SnapUi.Primary,Color.Empty);
                 TextAt(g,hit[foot],"恢复默认",LabelFont,accent);
-                TextAt(g,hit[foot+1],"取消",strong,ink);
-                TextAt(g,hit[foot+2],"保存",strong,Color.White);
+                TextAt(g,hit[foot+1],"关闭",strong,Color.White);
                 XMark(g,353,30,ink);
             }
             static void LabelAt(Graphics g,float x,float y,float w,float h,string s,Font font,Color color,bool right=false)

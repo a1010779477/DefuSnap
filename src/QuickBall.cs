@@ -145,6 +145,7 @@ namespace DefuSnap
             DrawBall();
         }
         protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);waitForMove=hot=false;hoverRing.Set(false);DrawBall();}
+        internal override void RedrawTheme() { DrawBall(); }
         void DrawBall()
         {
             if(!Visible || IsDisposed || Disposing)return;
@@ -154,7 +155,7 @@ namespace DefuSnap
                     float radius=pressed?21:22+2*t;
                     for(int i=0;i<4;i++)Dot(g,Color.FromArgb(15,10,32,65),30,31.5f,radius+i+1);
                     if(t>0)Dot(g,Color.FromArgb((int)(88*t),SnapUi.Accent),30,30,radius+3.6f);
-                    Dot(g,Color.White,30,30,radius);
+                    Dot(g,SnapUi.Surface,30,30,radius);
                     float r=radius*.85f;
                     g.InterpolationMode=InterpolationMode.HighQualityBicubic;
                     g.PixelOffsetMode=PixelOffsetMode.HighQuality;

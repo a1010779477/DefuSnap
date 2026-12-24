@@ -37,7 +37,7 @@ namespace DefuSnap
             Rectangle glass=new Rectangle(x+U(4),y+U(4),side,side);
             int cx=glass.Left+side/2,cy=glass.Top+side/2;
             FillRound(g,Expanded(frame,U(2)),U(11),Color.FromArgb(65,0,0,0));
-            FillRound(g,frame,U(9),dark);
+            FillRound(g,frame,U(9),SnapUi.InkTone.Day);
             var selected=drag==Drag.Crop?Rect(start,end):selection;
             Point focus=end;
             if(drag==Drag.Resize){
@@ -70,7 +70,7 @@ namespace DefuSnap
                 else g.ExcludeClip(inside);
                 using(Brush veil=new SolidBrush(Color.FromArgb(69,23,38,58)))g.FillRectangle(veil,glass);
                 g.Restore(v);
-                using(var cross=new Pen(Color.FromArgb(210,dark),Math.Max(1,U(1)))) {
+                using(var cross=new Pen(Color.FromArgb(210,SnapUi.InkTone.Day),Math.Max(1,U(1)))) {
                     cross.DashStyle=DashStyle.Dash;
                     using(var guide=new Pen(Color.FromArgb(205,Color.White),cross.Width)){
                         g.DrawLine(guide,glass.Left,cy,glass.Right,cy);
@@ -87,7 +87,7 @@ namespace DefuSnap
             g.Restore(state);
             Label(g,zoom+"×",new Rectangle(x+U(8),glass.Bottom+U(2),U(46),U(21)),Color.FromArgb(133,192,255),13,true);
             Label(g,selected.Width+" × "+selected.Height+" px",new Rectangle(x+U(53),glass.Bottom+U(2),width-U(60),U(21)),Color.White,13,true);
-            Label(g,drag==Drag.Vertex?"拖动调整顶点 · 滚轮调倍数":"蓝线为选区边缘 · 滚轮调倍数",new Rectangle(x,glass.Bottom+U(22),width,U(21)),edge,11);
+            Label(g,drag==Drag.Vertex?"拖动调整顶点 · 滚轮调倍数":"蓝线为选区边缘 · 滚轮调倍数",new Rectangle(x,glass.Bottom+U(22),width,U(21)),AppTheme.Pick(edge,SnapUi.Muted),11);
         }
 
         internal event Action<Bitmap> PinRequested;
@@ -102,7 +102,8 @@ namespace DefuSnap
             if(!String.IsNullOrEmpty(label))Text="一得截图工具 · "+label;
             LayoutTools();
         }
-        Bitmap FlattenSelection()
+        // OCR uses the unwatermarked selection, even during a normal screenshot.
+        Bitmap FlattenSelection(bool forOutput=false)
         {
             var result=IsShaped?new Bitmap(selection.Width,selection.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb):source.Clone(selection,source.PixelFormat);
             try {
@@ -113,10 +114,13 @@ namespace DefuSnap
                 if (decals.Count>0) using (Graphics g=Graphics.FromImage(result)) {
                     g.TranslateTransform(-selection.X,-selection.Y); RenderDecals(g);
                 }
+                if(forOutput && HasWatermark)using(var g=Graphics.FromImage(result))
+                    PaintWatermarks(g,new Rectangle(Point.Empty,result.Size));
                 MaskShape(result);
                 return result;
             }catch{result.Dispose();throw;}
         }
+        internal bool SaveHistory=true;
         internal bool AutoText{get;set;}
         bool fastBusy;
         System.Threading.CancellationTokenSource fastToken;

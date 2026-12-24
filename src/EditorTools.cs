@@ -100,12 +100,10 @@ namespace DefuSnap
         {
             tipTimer.Stop();tip=null;Invalidate();
             var draft=new ToolbarLayout(Toolbar);
-            using(var dialog=new ToolbarDialog(draft))
-                if(!ShowEditorDialog(dialog,new Point(bar.Right-1,bar.Top)))return;
-            if(!draft.Save(ToolbarPath)){
-                BadgeNote("工具栏未保存，请检查目录权限");return;
-            }
-            ApplyToolbar(draft);
+            using(var dialog=new ToolbarDialog(draft,delegate(ToolbarLayout next){
+                if(!next.Save(ToolbarPath))return false;
+                ApplyToolbar(next);return true;
+            }))ShowEditorDialog(dialog,new Point(bar.Right-1,bar.Top));
         }
 
         void ApplyToolbar(ToolbarLayout draft)
@@ -156,7 +154,7 @@ namespace DefuSnap
                 case "redo": return Tool(key,34,"","重做  Ctrl+Y",false,redo.Count==0);
                 case "save": return Tool(key,34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S");
                 case "cancel": return Tool(key,34,"","取消截图  Esc");
-                case "confirm": return Tool(key,74,"完成",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":"复制到剪贴板并保存到历史  Enter");
+                case "confirm": return Tool(key,74,"完成",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":SaveHistory?"复制到剪贴板并保存到历史  Enter":"仅复制到剪贴板  Enter");
                 default:return null;
             }
         }

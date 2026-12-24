@@ -239,12 +239,14 @@ namespace DefuSnap
                 return digest;
             }finally{if(File.Exists(temp))File.Delete(temp);}
         }
-        static void CheckLimit(int limit){if(limit<1||limit>MaxCount)throw new ArgumentOutOfRangeException("limit");}
+        // Zero pauses new history writes. It is never a request to empty the store.
+        static void CheckLimit(int limit){if(limit<0||limit>MaxCount)throw new ArgumentOutOfRangeException("limit");}
         static string Digest(byte[] data){using(var h=SHA256.Create())return BitConverter.ToString(h.ComputeHash(data)).Replace("-","");}
         static string Digest(string file){using(var h=SHA256.Create())using(var f=File.OpenRead(file))return BitConverter.ToString(h.ComputeHash(f)).Replace("-","");}
         public string Add(byte[] bytes,int limit)
         {
             CheckLimit(limit);
+            if(limit==0)return null;
             if(bytes==null||bytes.Length<8)throw new InvalidDataException("截图数据不完整。");
             string ext;
             if(bytes[0]==0x89&&bytes[1]==0x50&&bytes[2]==0x4e&&bytes[3]==0x47&&bytes[4]==13&&bytes[5]==10&&bytes[6]==26&&bytes[7]==10)ext=".png";
@@ -422,6 +424,7 @@ namespace DefuSnap
         public void Trim(int limit)
         {
             CheckLimit(limit);
+            if(limit==0)return;
             lock(gate){
                 string[] files=List();
                 if(files.Length>limit)Delete(new ArraySegment<string>(files,limit,files.Length-limit));

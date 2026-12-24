@@ -33,6 +33,34 @@ namespace DefuSnap
             try{operation();}catch(IOException){count++;return;}
             throw new InvalidOperationException(reason);
         }
+        static void CheckPaused(HistoryStore store,byte[] bytes)
+        {
+            Check(store.Add(bytes,0)==null,"Zero skips new history");
+            Check(store.AddInteractive(bytes,0,null,delegate{throw new InvalidOperationException("Unexpected limit change");})==null,
+                "Zero skips the capacity dialog");
+            Check(store.ConfirmTrim(null,0),"Zero never prompts to clear history");
+            store.Trim(0);
+        }
+        static void CheckCapacity(int count)
+        {
+            using(var h=new HistoryCapacity(count,count)){
+                System.Windows.Forms.NumericUpDown limit=null;
+                SnapButton apply=null,cleanup=null;
+                foreach(System.Windows.Forms.Control c in h.Controls){
+                    if(c is System.Windows.Forms.NumericUpDown)limit=(System.Windows.Forms.NumericUpDown)c;
+                    if(c.Text=="更改上限并保存")apply=(SnapButton)c;
+                    if(c.Text=="清理最早并保存")cleanup=(SnapButton)c;
+                }
+                Check(limit!=null && limit.Minimum==0 && limit.Maximum==1000 && limit.Enabled,"Capacity range");
+                Check(apply!=null && apply.Enabled==(count<1000) && cleanup!=null && cleanup.Enabled,"Raise or clean up");
+                limit.Text="0";
+                Check(apply.Enabled && !cleanup.Enabled && h.NewLimit==0,"Typed zero pauses at any capacity");
+                limit.Value=count;
+                Check(!apply.Enabled && cleanup.Enabled,"No implicit trim while changing the limit");
+                limit.Value=0;
+                Check(h.NewLimit==0 && apply.Enabled && !cleanup.Enabled,"Zero by spinner");
+            }
+        }
         static void MoveChecks(string root,byte[] bytes)
         {
             string data=Path.Combine(root,"Move-"+Guid.NewGuid().ToString("N"));
@@ -135,6 +163,9 @@ namespace DefuSnap
                 Directory.CreateDirectory(folder);
                 var one=new HistoryStore(folder);
                 byte[] bytes=Bytes();
+                var unused=new HistoryStore(Path.Combine(folder,"unused"));
+                CheckPaused(unused,bytes);
+                Check(!Directory.Exists(unused.Folder),"Zero does not create a history directory");
                 Check(one.List().Length==0,"Empty store");
                 string legacy=Path.Combine(folder,"DefuSnap_202111012131011234567_0123456789abcdef0123456789abcdef.png");
                 File.WriteAllBytes(legacy,bytes);
@@ -151,6 +182,12 @@ namespace DefuSnap
                 string bound=EditArchive.FileFor(b);
                 Directory.CreateDirectory(Path.GetDirectoryName(bound));File.WriteAllBytes(bound,new byte[4]);
                 var two=new HistoryStore(folder);
+                string index=Path.Combine(folder,".yide-history-v1");
+                string original=File.ReadAllText(index);
+                using(var locked=new FileStream(index,FileMode.Open,FileAccess.Read,FileShare.None))
+                    CheckPaused(two,bytes);
+                Check(File.ReadAllText(index)==original && File.Exists(legacy) && File.Exists(a) && File.Exists(b) &&
+                    File.ReadAllBytes(bound).Length==4,"Zero skips index access and keeps legacy, grouped and editable records");
                 Check(two.Active=="板书"&&two.Next("板书")==2&&two.List().Length==3,"Persistence");
                 Check(HistoryStore.Render("{年}-{月}-{日} {时间}_{序号}","A",new DateTime(2026,1,27,12,3,4),2)=="2026-01-27 120304_002","Tokens");
                 two.Configure("","展示 {序号}",false,false,true);
@@ -173,8 +210,15 @@ namespace DefuSnap
                 Check(Path.GetFileName(d)=="展示 002 (2).png","Avoid existing");
                 two.Delete(new[]{outside});
                 Check(File.Exists(outside),"Ignore unmanaged files");
-                Reject(delegate{two.Add(bytes,1001);},"Limit 1001");
-                Reject(delegate{two.Add(bytes,0);},"Limit 0");
+                CheckPaused(two,bytes);
+                Check(two.AutoTrim && new HistoryStore(folder).List().Length==5 && File.Exists(bound) &&
+                    two.Next("演示")==3,"Paused auto-trim preserves all records, edits and numbering");
+                foreach(int invalid in new[]{-1,1001}){
+                    Reject(delegate{two.Add(bytes,invalid);},"Invalid add limit "+invalid);
+                    Reject(delegate{two.AddInteractive(bytes,invalid,null,null);},"Invalid interactive limit "+invalid);
+                    Reject(delegate{two.Trim(invalid);},"Invalid trim limit "+invalid);
+                    Reject(delegate{two.ConfirmTrim(null,invalid);},"Invalid confirmation limit "+invalid);
+                }
                 foreach(string invalid in new[]{"..","../Other","CON","2026-05-01","data."}){
                     string s=invalid;
                     Reject(delegate{two.Configure(s,"{组名}",true,false,false);},"Invalid group");
@@ -189,7 +233,8 @@ namespace DefuSnap
                     using(var h=new HistoryRules(two,true))Check(h.Controls.Count>0,"New group UI");
                     using(var h=new HistoryRules(two,false))Check(h.Controls.Count>0,"Custom rules UI");
                     using(var h=new HistoryRules(two,false,""))Check(h.Controls.Count>0,"Default rules UI");
-                    using(var h=new HistoryCapacity(1000,1000))Check(h.Controls.Count>0,"Full limit UI");
+                    CheckCapacity(50);
+                    CheckCapacity(1000);
                 }
                 two.Trim(2);
                 Check(!File.Exists(a)&&!File.Exists(legacy)&&!File.Exists(b)&&File.Exists(c)&&File.Exists(d),"Oldest first across groups");

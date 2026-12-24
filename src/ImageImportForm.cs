@@ -11,7 +11,7 @@ namespace DefuSnap
 {
     // Import only. The original files are always opened for reading and are
     // never held by the editor, modified or removed by any of these actions.
-    internal sealed class ImageImportForm : Form
+    internal sealed class ImageImportForm : SnapForm
     {
         readonly SnapUi u=new SnapUi(838,616);
         readonly List<Entry> items=new List<Entry>();
@@ -40,7 +40,7 @@ namespace DefuSnap
             {
                 u=owner.u;PathName=path;thumb=image;
                 detail=size.Width+" × "+size.Height+" px     ·     "+Path.GetExtension(path).TrimStart('.').ToUpperInvariant();
-                DoubleBuffered=true;BackColor=Color.White;Size=u.R(0,0,754,77).Size;
+                DoubleBuffered=true;BackColor=SnapUi.Surface;Size=u.R(0,0,754,77).Size;
                 Check=new CheckBox {Checked=true,AutoSize=false,Bounds=u.R(10,24,25,28),
                     Cursor=Cursors.Hand,AccessibleName="选择 "+Path.GetFileName(path)};
                 Check.CheckedChanged+=delegate{Invalidate();owner.RefreshActions();};
@@ -65,7 +65,7 @@ namespace DefuSnap
             void RowHover(object sender,EventArgs e)
             {
                 if(IsHandleCreated && !Disposing)
-                    BackColor=ClientRectangle.Contains(PointToClient(MousePosition))?SnapUi.Hover:Color.White;
+                    BackColor=ClientRectangle.Contains(PointToClient(MousePosition))?SnapUi.Hover:SnapUi.Surface;
             }
             protected override void OnPaint(PaintEventArgs e)
             {
@@ -105,20 +105,20 @@ namespace DefuSnap
             DoubleBuffered=true;BackColor=SnapUi.Background;
             ClientSize=u.R(0,0,838,616).Size;
             choose=u.Button(this,"选择图片","plus","primary",u.R(595,86,154,44),Browse);
-            choose.BackColor=Color.White;
+            choose.BackColor=SnapUi.Surface;
             dropHover=new SnapHover(this,false);
             choose.MouseEnter+=delegate{dropHover.Set(true);};
             choose.MouseLeave+=delegate{dropHover.Set(false);};
             all=u.Button(this,"全选","","normal",u.R(642,175,74,33),Toggle);
             clear=u.Button(this,"清空列表","","flat",u.R(720,175,94,33),ClearList);
             tips.SetToolTip(clear,"仅清空本页列表，保留原文件");
-            list=new Panel{AutoScroll=true,Bounds=u.R(31,219,777,307),BackColor=Color.White};
+            list=new Panel{AutoScroll=true,Bounds=u.R(31,219,777,307),BackColor=SnapUi.Surface};
             list.Paint+=delegate(object sender,PaintEventArgs e){
                 if(items.Count!=0)return;
                 var g=e.Graphics;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 u.Box(g,u.R(352,81,72,72),18,SnapUi.Hover,Color.Empty);
-                DrawPhoto(g,u.P(388),u.P(117),u.P(50),SnapUi.Primary);
+                DrawPhoto(g,u.P(388),u.P(117),u.P(50),SnapUi.Symbol);
                 u.Text(g,"尚未添加图片",u.Strong,SnapUi.Ink,u.R(14,151,749,31),ContentAlignment.MiddleCenter);
                 u.Text(g,"添加后可调整顺序，或直接编辑单张图片",u.Mid,SnapUi.Muted,u.R(14,185,749,29),ContentAlignment.MiddleCenter);
             };
@@ -167,7 +167,7 @@ namespace DefuSnap
             u.Text(g,"原文件不会被修改",u.Mid,SnapUi.Muted,u.R(557,10,257,37),ContentAlignment.MiddleRight);
             var drop=DropBox;
             float emphasis=drag?1:busy?0:dropHover.Value;
-            Color fill=drag?SnapUi.Mint:SnapUi.Mix(Color.White,SnapUi.Hover,emphasis);
+            Color fill=drag?SnapUi.Mint:SnapUi.Mix(SnapUi.Surface,SnapUi.Hover,emphasis);
             if(choose.BackColor!=fill)choose.BackColor=fill;
             u.Box(g,drop,13,fill,Color.Empty);
             using(var p=new Pen(drag?SnapUi.Dark:SnapUi.Accent,Math.Max(1,u.Scale*(1.2f+.45f*emphasis))){DashPattern=new float[]{5,4}})
@@ -183,7 +183,7 @@ namespace DefuSnap
             u.Text(g,"PNG、JPG、BMP、GIF、TIFF    ·    动图和多页图片取首帧",u.Mid,SnapUi.Muted,u.R(153,107,434,29));
             u.Text(g,"图片列表",u.Strong,SnapUi.Ink,u.R(24,173,78,37));
             u.Text(g,"共 "+items.Count+" 张    ·    已选 "+selected+" 张",u.Mid,SnapUi.Dark,u.R(105,173,380,37));
-            u.Box(g,u.R(22,214,794,317),11,Color.White,SnapUi.Line);
+            u.Box(g,u.R(22,214,794,317),11,SnapUi.Surface,SnapUi.Line);
             string note=selected>1 ? "按列表顺序拼图，可前移或后移调整位置。" : "勾选 1 张编辑，勾选 2 张及以上拼图。";
             u.Text(g,message??note,u.Mid,warning?SnapUi.Danger:SnapUi.Muted,u.R(25,551,497,43));
         }

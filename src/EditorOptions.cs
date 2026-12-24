@@ -104,6 +104,9 @@ namespace DefuSnap
             } else {
                 if(mode==Mode.Arrow){secondary.Add(Tool("uiArrow",110,arrowNames[arrowStyle]+" ▾","选择箭头样式"));secondary.Add(Divider());}
                 if(mode==Mode.Lens){
+                    secondary.Add(Tool("uiDirect",78,"原地放大","在框选位置直接放大",!guidedLens));
+                    secondary.Add(Tool("uiGuided",84,"引导线放大","圈选原图，再拖动放大图到想放的位置",guidedLens));
+                    secondary.Add(Divider());
                     secondary.Add(Tool("uiCircle",58,"圆形","椭圆放大区域",lensShape==1));
                     secondary.Add(Tool("uiSquare",58,"矩形","矩形放大区域",lensShape==0));
                     secondary.Add(Tool("uiZoom",70,lensLevels[lensZoom]+"× ▾","设置放大倍数"));
@@ -116,6 +119,13 @@ namespace DefuSnap
                 secondary.Add(Tool("uiSlider",200,"","拖动调整粗细，自动记住上次设置"));
             }
             AddPalette();LayerOptions();
+            if(mode==Mode.Lens){
+                int overflow=BarWidth(secondary)+2*U(9)-monitor.Width;
+                if(overflow>0){
+                    var slider=secondary.Find(b=>b.Key=="uiSlider");
+                    slider.Width=Math.Max(116,slider.Width-(int)Math.Ceiling(overflow/dpi));
+                }
+            }
         }
         Rectangle openMenuButton;
         void ShowToolPopup(ContextMenuStrip menu,Rectangle button,int gap)
@@ -148,8 +158,9 @@ namespace DefuSnap
         {
             if(MarkSelected){
                 var d=decals[active];
-                if(number)d.Style=index;else d.Value=index;
-                if(!number && !SampleMark(ref d,active))return;
+                if(number)d.Style=index;
+                else if(d.Guided)ChangeGuidedZoom(ref d,index);
+                else {d.Value=index;if(!SampleMark(ref d,active))return;}
                 ModifyMark(d);
             }
             if(number)numberFormat=index;else lensZoom=index;
@@ -164,6 +175,7 @@ namespace DefuSnap
             if(key=="uiPick"){BeginSample("ink");return;}
             if(key=="uiPrev" || key=="uiNext"){StepNumber(key=="uiPrev"?-1:1);return;}
             if(key=="uiStyle" || key=="uiZoom"){OptionPopup(key);return;}
+            if(key=="uiDirect" || key=="uiGuided")SetLensMode(key=="uiGuided");
             if(key=="uiEnd")CommitPolyline();
             if(key=="uiBack" && bends.Count>0)bends.RemoveAt(bends.Count-1);
             if(key.StartsWith("uiErase")){eraseType=int.Parse(key.Substring(7));SaveToolValue("Type",eraseType);}

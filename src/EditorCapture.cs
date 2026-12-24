@@ -14,6 +14,44 @@ namespace DefuSnap {
         int currentTarget;
         Rectangle candidate,downTarget;
         bool protecting,ratios;
+        bool captureGuides=true;
+        internal bool CaptureGuides {
+            get{return captureGuides;}
+            set{
+                if(captureGuides==value)return;
+                captureGuides=value;
+                if(IsHandleCreated)Invalidate();
+            }
+        }
+        Point CapturePoint(Point desktop){
+            return new Point(desktop.X-area.Left,desktop.Y-area.Top);
+        }
+        void SyncCapturePointer(Point desktop){
+            if(panoramic || drag!=Drag.None || !selection.IsEmpty)return;
+            Point current=CapturePoint(desktop);
+            if(mouse==current)return;
+            mouse=current;
+            if(!monitor.Contains(mouse))PickMonitor(mouse);
+            UpdateTarget(true);
+        }
+        // The full desktop is already in client coordinates, including negative-origin monitors.
+        // Draw on the overlay only, never into the source or the export surface.
+        void PaintCaptureGuides(Graphics g){
+            if(!CaptureGuides || panoramic || consumed || disposing || !whole.Contains(mouse))return;
+            bool waiting=selection.IsEmpty && drag==Drag.None;
+            if(!waiting && drag!=Drag.New && drag!=Drag.Resize && drag!=Drag.Move &&
+                drag!=Drag.Trace && drag!=Drag.Vertex && drag!=Drag.Radius && drag!=Drag.Crop)return;
+            var saved=g.Save();
+            g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.None;
+            using(var contrast=new Pen(Color.FromArgb(130,8,27,48)))
+            using(var line=new Pen(Color.FromArgb(240,76,215,255))){
+                g.DrawLine(contrast,0,mouse.Y+1,whole.Right-1,mouse.Y+1);
+                g.DrawLine(contrast,mouse.X+1,0,mouse.X+1,whole.Bottom-1);
+                g.DrawLine(line,0,mouse.Y,whole.Right-1,mouse.Y);
+                g.DrawLine(line,mouse.X,0,mouse.X,whole.Bottom-1);
+            }
+            g.Restore(saved);
+        }
         int ratio;
         static readonly string[] ratioLabels={"自由","1:1","4:3","3:4","16:9","9:16"};
         static readonly int[] rx={1,1,4,3,16,9},ry={1,1,3,4,9,16};

@@ -53,7 +53,7 @@ namespace DefuSnap
                 rules=null;
                 if(!Disposing && !IsDisposed){
                     Enabled=true;
-                    if(child.DialogResult==DialogResult.OK)Reload(0);
+                    if(child.Updated)Reload(0);
                 }
             };
             try{child.Show(this);rules=child;Enabled=false;}
@@ -78,7 +78,7 @@ namespace DefuSnap
         }
     }
 
-    internal sealed class HistoryRename : Form
+    internal sealed class HistoryRename : SnapForm
     {
         readonly SnapUi u=new SnapUi(432,192);
         internal string Result {get;private set;}
@@ -88,7 +88,7 @@ namespace DefuSnap
             AutoScaleMode=AutoScaleMode.None;
             StartPosition=FormStartPosition.CenterParent;
             MinimizeBox=MaximizeBox=ShowInTaskbar=false;
-            BackColor=Color.White;
+            BackColor=SnapUi.Surface;
             ClientSize=u.R(0,0,432,192).Size;
             Controls.Add(new Label{Text="图片名称",Bounds=u.R(21,15,390,28),Font=u.Strong,ForeColor=SnapUi.Ink});
             var name=new TextBox{Font=u.Normal,Text=HistoryStore.ExportName(file),MaxLength=150,
@@ -101,7 +101,7 @@ namespace DefuSnap
             AcceptButton=u.Button(this,"保存","check","primary",u.R(302,132,108,39),delegate{
                 try{Result=store.Rename(file,name.Text.Trim());DialogResult=DialogResult.OK;}
                 catch(Exception ex){
-                    MessageBox.Show(this,ex.Message,"未能改名",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                    SnapPrompt.Show(this,ex.Message,"未能改名",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                     name.Focus();name.SelectAll();
                 }
             });

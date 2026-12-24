@@ -329,7 +329,7 @@ namespace DefuSnap
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("关闭这张钉图",null,delegate { Remove(page); });
             menu.Items.Add("关闭全部钉图",null,delegate {
-                if (MessageBox.Show(sender,"关闭所有钉图？历史截图不受影响。","钉图",
+                if (SnapPrompt.Show(sender,"关闭所有钉图？历史截图不受影响。","钉图",
                        MessageBoxButtons.OKCancel,MessageBoxIcon.Question) == DialogResult.OK) Clear();
             });
             menu.Show(sender,position);

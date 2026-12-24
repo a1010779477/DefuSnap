@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed partial class SettingsForm : Form
+    internal sealed partial class SettingsForm : SnapForm
     {
         readonly Bitmap logo = Brand.DrawIcon(128);
         readonly SnapUi u = new SnapUi(810, 600);
@@ -33,11 +33,12 @@ namespace DefuSnap
             savedPercent=PinPercent=dialog.ScalePercent;
             savedExtra=DesktopPinOptions.ApplyPinSettings(savedExtra,dialog);
             pinOptions=DesktopPinOptions.Parse(savedExtra.Split('|'));
-            savedPins=pinToggle.Checked=true;
+            bool previous=applying;
+            applying=true;
+            try{savedPins=pinToggle.Checked=true;}finally{applying=previous;}
             pinToggle.Parent.Invalidate();
             notice="钉图设置已保存并生效。";
             UpdateState();
-            if(Dirty && !RecordingHotkey)summary.Text="钉图设置已生效。其他修改请点「保存设置」。";
         }
         bool savedPins;
         int savedStyle;
@@ -75,8 +76,8 @@ namespace DefuSnap
             savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "一得截图工具 · 2.1.0 正式版";
-            AutoScaleMode=AutoScaleMode.None;Font=u.Normal;BackColor=Color.White;
+            Text = "一得截图工具 · 2.2.0 正式版";
+            AutoScaleMode=AutoScaleMode.None;Font=u.Normal;BackColor=SnapUi.Surface;
             StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;ClientSize=u.R(0,0,810,600).Size;DoubleBuffered=true;
             var rail=new SettingsPanel{BackColor=SnapUi.Background,Bounds=u.R(0,0,176,600)};
@@ -85,19 +86,19 @@ namespace DefuSnap
                 e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 e.Graphics.DrawImage(logo,u.R(14,20,44,44));
                 u.Text(e.Graphics,"一得截图工具",u.Strong,SnapUi.Ink,u.R(65,18,107,25));
-                u.Text(e.Graphics,"2.1.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
+                u.Text(e.Graphics,"2.2.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
                 using(var line=new Pen(SnapUi.Line,Math.Max(1,u.Scale))){
                     e.Graphics.DrawLine(line,rail.Width-1,0,rail.Width-1,rail.Height);
                     e.Graphics.DrawLine(line,u.P(19),u.P(382),u.P(157),u.P(382));
                 }
             };
-            string[] sections={"通用设置","截图与识别","快捷键","钉图与悬浮球","历史与存储"};
-            string[] symbols={"sliders","snap","keys","pin","history"};
+            string[] sections={"通用设置","截图与识别","快捷键","钉图与悬浮球","历史与存储","时间与水印"};
+            string[] symbols={"sliders","snap","keys","pin","history","timer"};
             for(int i=0;i<sections.Length;i++){
                 int n=i;
-                pages[i]=new SettingsPanel{BackColor=Color.White,Bounds=u.R(201,94,584,428),Visible=false,AutoScroll=true};
+                pages[i]=new SettingsPanel{BackColor=SnapUi.Surface,Bounds=u.R(201,94,584,428),Visible=false,AutoScroll=true};
                 Controls.Add(pages[i]);
-                nav[i]=u.Button(rail,sections[i],symbols[i],"nav",u.R(12,96+49*i,152,41),delegate{ShowPage(n);});
+                nav[i]=u.Button(rail,sections[i],symbols[i],"nav",u.R(12,90+47*i,152,41),delegate{ShowPage(n);});
                 nav[i].Font=u.Normal;
             }
             u.Button(rail,"运行日志","info","link",u.R(12,396,152,38),delegate{if(LogsRequested!=null)LogsRequested();});
@@ -124,7 +125,7 @@ namespace DefuSnap
 
             var general=pages[0];
             Header(general,"通用设置");
-            Card(general,46,345,120,194,268);
+            Card(general,46,419,120,194,268,344);
             Row(general,56,"开机自启动","登录 Windows 后在系统托盘中运行");
             auto=Switch(general,66,"开机自启动",startup);
             Row(general,130,"截图快捷键","单击右侧录入新的全局快捷键",355);
@@ -139,18 +140,20 @@ namespace DefuSnap
                 choices[i]=u.Button(general,qualities[i],"",i==quality?"record":"normal",u.R(273+103*i,288,97,38),delegate{
                     this.quality=j;for(int k=0;k<3;k++)choices[k].Highlight(j==k);Changed();});
             }
-            Note(general,"原画无损保留细线和小字。均衡与小巧模式会优先减小文件体积。",360);
+            Row(general,354,"夜间模式","仅调整软件界面颜色，截图与标注保持原色",410);
+            nightToggle=Switch(general,369,"夜间模式",false);
+            u.Button(general,"自定义托盘菜单","","normal",u.R(420,3,155,34),delegate{if(TrayRequested!=null)TrayRequested();});
             var storage=pages[4];
             Header(storage,"历史与存储");
             Card(storage,45,314,119,241);
-            Row(storage,55,"保留历史截图","所有历史组共用 1–1000 张，达到上限时提醒");
+            Row(storage,55,"保留历史截图","0–1000 张，设为 0 停止新增，已有截图保留");
             u.Button(storage,"","minus","normal",u.R(413,66,36,34),delegate{Step(-1);}).AccessibleName="减少保留张数";
             number=new TextBox{Text=limit.ToString(),Font=u.Strong,MaxLength=4,BorderStyle=BorderStyle.FixedSingle,
                 TextAlign=HorizontalAlignment.Center,ForeColor=SnapUi.Ink,ImeMode=ImeMode.Disable,
-                Bounds=u.R(455,69,78,32),AccessibleName="历史保留张数，1 到 1000"};
+                Bounds=u.R(455,69,78,32),AccessibleName="历史保留张数，0 到 1000，设为 0 停止新增"};
             storage.Controls.Add(number);
             u.FrameInput(number,u.R(455,66,78,34));
-            number.TextChanged+=delegate{Changed();};number.Enter+=delegate{number.SelectAll();};
+            number.TextChanged+=delegate{QueueSave(Limit==0?0:680);};number.Leave+=delegate{ApplyPending();};number.Enter+=delegate{number.SelectAll();};
             number.KeyPress+=delegate(object sender,KeyPressEventArgs e){if(!Char.IsControl(e.KeyChar)&&!char.IsDigit(e.KeyChar))e.Handled=true;};
             number.KeyDown+=delegate(object sender,KeyEventArgs e){if(e.KeyCode==Keys.Up ||e.KeyCode==Keys.Down){Step(e.KeyCode==Keys.Up?1:-1);e.SuppressKeyPress=true;}};
             u.Button(storage,"","plus","normal",u.R(540,66,36,34),delegate{Step(1);}).AccessibleName="增加保留张数";
@@ -163,16 +166,16 @@ namespace DefuSnap
             pinToggle=Switch(pin,64,"启用钉图",enablePins);
             Row(pin,127,"钉图方式与晾衣架","置顶、阴影、保存历史、截图时隐藏和钉图去向");
             u.Button(pin,"钉图设置","pin","normal",u.R(428,134,148,39),delegate{if(PinSettingsRequested!=null)PinSettingsRequested();});
-            var save=u.Button(this,"保存设置","check","primary",u.R(664,541,120,40),delegate{Save();});
-            AcceptButton=save;
-            summary=Caption(this,"",230,535,423,51,u.Mid,SnapUi.Muted);
+            summary=Caption(this,"",230,535,548,51,u.Mid,SnapUi.Muted);
+            pending.Tick+=delegate{ApplyPending();};
             CreateMore(storage);
+            CreateWatermarkPage(pages[5]);
             ReflectDelay(seconds,useDelay);
             ShowPage(0);
             UpdateState();
         }
-        readonly Panel[] pages=new Panel[5];
-        readonly SnapButton[] nav=new SnapButton[5];
+        readonly Panel[] pages=new Panel[6];
+        readonly SnapButton[] nav=new SnapButton[6];
         Label delayCaption;
         void ShowPage(int i){
             for(int j=0;j<pages.Length;j++){pages[j].Visible=j==i;nav[j].Highlight(i==j);}
@@ -193,7 +196,7 @@ namespace DefuSnap
                 if(!r.IntersectsWith(e.ClipRectangle))return;
                 var g=e.Graphics;
                 g.SmoothingMode=SmoothingMode.AntiAlias;
-                u.Box(g,r,11,Color.White,SnapUi.Line);
+                u.Box(g,r,11,SnapUi.Surface,SnapUi.Line);
                 using(var line=new Pen(SnapUi.Line,Math.Max(1,u.Scale*.8f))){
                     foreach(int y in dividers){
                         int pos=u.P(y)+host.AutoScrollPosition.Y;
@@ -205,7 +208,7 @@ namespace DefuSnap
         void Note(Panel host,string text,int top){
             Caption(host,text,27,top,554,28,u.Small,SnapUi.Muted);
             host.Paint+=delegate(object sender,PaintEventArgs e){
-                u.Glyph(e.Graphics,"info",SnapUi.Primary,u.P(11),u.P(top+14)+host.AutoScrollPosition.Y,16);
+                u.Glyph(e.Graphics,"info",SnapUi.Symbol,u.P(11),u.P(top+14)+host.AutoScrollPosition.Y,16);
             };
         }
         Label Caption(Control host,string text,int x,int y,int w,int h,Font font,Color color){
@@ -232,52 +235,98 @@ namespace DefuSnap
                 e.Graphics.DrawLine(pen,u.P(176),u.P(526),Width,u.P(526));
             }
         }
-        void Changed() { notice = ""; if(key!=null && key.Parent!=null)key.Parent.Invalidate();UpdateState(); }
+        readonly Timer pending=new Timer();
+        bool autoSave,applying,savedNight,savedGuides=true;
+        Toggle nightToggle,guideToggle;
+        internal bool Night {get{return nightToggle.Checked;}}
+        internal bool Guides {get{return guideToggle.Checked;}}
+        internal event Action TrayRequested;
+        internal void ConfigureDisplay(bool guides,bool night){
+            guideToggle.Checked=savedGuides=guides;
+            nightToggle.Checked=savedNight=night;
+            UpdateState();
+        }
+        protected override void OnShown(EventArgs e){base.OnShown(e);autoSave=true;}
+        void QueueSave(int ms){
+            if(!autoSave || applying)return;
+            pending.Stop();notice="";UpdateState();
+            if(!Dirty || RecordingHotkey)return;
+            if(ms>0){pending.Interval=ms;pending.Start();}
+            else ApplyPending();
+        }
+        void ApplyPending(){
+            pending.Stop();
+            if(!autoSave || applying || !Dirty || RecordingHotkey)return;
+            applying=true;
+            try{
+                if(!Save()){
+                    // Restore the last committed state. A failed key or declined history
+                    // trim must not get silently retried by an unrelated toggle.
+                    var extra=savedExtra.Split('|');
+                    key.Stop(savedKey);auto.Checked=savedAuto;pinToggle.Checked=savedPins;
+                    number.Text=savedLimit.ToString();quality=savedQuality;
+                    for(int i=0;i<choices.Length;i++)choices[i].Highlight(i==quality);
+                    foreach(var binding in Shortcuts.Snapshot())boxes[binding.Key].Stop(binding.Value);
+                    SetAccess(AccessKeys.Parse(savedAccess));
+                    ConfigureDisplay(savedGuides,savedNight);
+                    ConfigureWatermark(TimeWatermark.Parse(savedWatermark));
+                    ConfigureOtherWatermark(CustomWatermark.Parse(savedOther));
+                    ConfigureMore(savedFolder,savedText,savedBall,savedRack,extra[0]=="1",extra[1]=="1",
+                        Int32.Parse(extra[2]),Int32.Parse(extra[3]),extra[6]=="1",DesktopPinOptions.Parse(extra),savedDetect);
+                    UpdateState();
+                }
+            }finally{applying=false;}
+        }
+        void Changed(){
+            if(applying)return;
+            notice="";if(key!=null && key.Parent!=null)key.Parent.Invalidate();
+            UpdateState();QueueSave(0);
+        }
         void UpdateState()
         {
             if (summary == null) return;
             if (RecordingHotkey) { summary.ForeColor = SnapUi.Dark; summary.Text = "按单键或组合键，按 Esc 取消录入。"; }
-            else if (Dirty) { summary.ForeColor = SnapUi.Dark; summary.Text = "修改未保存，请点击右侧「保存设置」。"; }
+            else if (Dirty) { summary.ForeColor = SnapUi.Dark; summary.Text = "正在应用设置…"; }
             else if (!String.IsNullOrEmpty(warning) && !Dirty) { summary.ForeColor = SnapUi.Danger; summary.Text = warning; }
             else if (!String.IsNullOrEmpty(notice)) { summary.ForeColor = SnapUi.Dark; summary.Text = notice; }
-            else { summary.ForeColor = SnapUi.Muted; summary.Text = "左键点托盘图标截图，右键进入设置或历史。"; }
+            else { summary.ForeColor = SnapUi.Muted; summary.Text = "设置自动保存。左键点托盘图标截图，右键打开菜单。"; }
             Invalidate();
         }
         int Limit
         {
-            get { int n; return Int32.TryParse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : 0; }
+            get { int n; return Int32.TryParse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : -1; }
         }
-        bool Dirty { get { return number != null && (Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty || (savedAccess!=null && savedAccess!=Access.Encode())); } }
-        void Step(int d) { number.Text = Math.Min(1000, Math.Max(1, Limit + d)).ToString(); }
+        bool Dirty { get { return number != null && (Night!=savedNight || Guides!=savedGuides || WatermarkDirty || OtherDirty || Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty || (savedAccess!=null && savedAccess!=Access.Encode())); } }
+        void Step(int d) {
+            int current=Limit;
+            if(current<0 || current>HistoryStore.MaxCount)current=savedLimit;
+            number.Text=Math.Min(HistoryStore.MaxCount,Math.Max(0,current+d)).ToString(); ApplyPending();
+        }
         bool Save()
         {
             int n = Limit;
-            if (n < 1 || n > 1000)
+            if (n < 0 || n > HistoryStore.MaxCount)
             {
-                MessageBox.Show(this, "请输入 1 到 1000 之间的整数。", "保留历史截图", MessageBoxButtons.OK, MessageBoxIcon.Information);
-                number.Focus(); number.SelectAll(); return false;
+                warning="历史保留数量须为 0 至 1000，已恢复上次的数量。";return false;
             }
-            string error=Shortcuts.Validate(Bindings,key.Value,ActiveClipboardKey,Access.ActiveHistory,Access.ActiveRack);
-            if(error!=null){MessageBox.Show(this,error,"请调整快捷键");return false;}
+            string error=Shortcuts.Validate(Bindings,key.Value,ActiveClipboardKey,Access.ActiveHistory,Access.ActiveRack,Access.ActiveOcr);
+            if(error!=null){warning=error;return false;}
             try { error = apply(key.Value, auto.Checked, n, quality, pinToggle.Checked, pinStyle); }
             catch (Exception ex) { error = ex.Message; }
             if (!String.IsNullOrEmpty(error))
             {
-                MessageBox.Show(this, error, "设置未保存", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                warning=error;
                 return false;
             }
-            SaveMoreState();savedAccess=Access.Encode();
+            SaveMoreState();savedAccess=Access.Encode();savedNight=Night;savedGuides=Guides;savedWatermark=watermark.Encode();savedOther=other.Encode();
             savedPins=pinToggle.Checked; savedStyle=pinStyle;savedOffset=PinOffset;savedPercent=PinPercent;savedHints=PinHints;
             savedLimit = n; savedAuto = auto.Checked; savedKey = key.Value; savedQuality = quality;
-            number.Text = n.ToString(); warning = ""; notice = "设置已保存。"; UpdateState(); return true;
+            number.Text = n.ToString(); warning = ""; notice = n==0?"设置已保存。已暂停新增历史截图，已有记录保留。":"已自动保存并生效。"; UpdateState(); return true;
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
-            if (e.CloseReason == CloseReason.UserClosing && Dirty)
-            {
-                var answer = MessageBox.Show(this, "设置有改动，是否保存？", "一得截图工具", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
-                if (answer == DialogResult.Cancel || (answer == DialogResult.Yes && !Save())) e.Cancel = true;
-            }
+            if(e.CloseReason==CloseReason.UserClosing)ApplyPending();
+            pending.Stop();
             base.OnFormClosing(e);
         }
         public bool RecordingHotkey { get { return RecordingBox!=null; } }
@@ -296,6 +345,7 @@ namespace DefuSnap
                 RecordingBox.Stop(data);
                 return true;
             }
+            if(data==Keys.Enter && (number.Focused || otherText.Focused)){ApplyPending();return true;}
             if (data == Keys.Escape) { Close(); return true; }
             return base.ProcessCmdKey(ref msg, data);
         }
@@ -328,7 +378,7 @@ namespace DefuSnap
             return mods + name;
         }
 
-        protected override void Dispose(bool disposing) { base.Dispose(disposing); if (disposing) { logo.Dispose(); u.Dispose(); } }
+        protected override void Dispose(bool disposing) { if(disposing){autoSave=false;pending.Dispose();} base.Dispose(disposing); if (disposing) { logo.Dispose(); u.Dispose(); } }
 
         sealed class KeyBox : SnapButton
         {
@@ -352,7 +402,7 @@ namespace DefuSnap
                 for(int i=0;i<names.Length;i++){
                     if(i>0)U.Text(g,"+",U.Mid,SnapUi.Muted,new Rectangle(x-gap,0,gap,Height),ContentAlignment.MiddleCenter);
                     var r=new Rectangle(x,(Height-h)/2,widths[i],h);
-                    U.Box(g,r,5,Color.White,SnapUi.Line);
+                    U.Box(g,r,5,SnapUi.Surface,SnapUi.Line);
                     U.Text(g,names[i],U.KeysFont,ink,r,ContentAlignment.MiddleCenter);
                     x+=widths[i]+gap;
                 }
@@ -379,7 +429,7 @@ namespace DefuSnap
             {
                 var g = e.Graphics; g.Clear(BackColor); g.SmoothingMode = SmoothingMode.AntiAlias;
                 var fill=Checked ? SnapUi.Mix(SnapUi.Accent,SnapUi.Primary,hover.Value)
-                    : SnapUi.Mix(SnapUi.Muted,SnapUi.Ink,hover.Value);
+                    : SnapUi.Mix(AppTheme.Pick(SnapUi.Muted,SnapUi.Line),AppTheme.Pick(SnapUi.Ink,Color.FromArgb(93,112,138)),hover.Value);
                 var ring=Focused && ShowFocusCues?SnapUi.Dark:SnapUi.Mix(BackColor,SnapUi.Mint,hover.Value);
                 u.Box(g,ClientRectangle,14,ring,Color.Empty);
                 int inset=Math.Max(1,u.P(2));

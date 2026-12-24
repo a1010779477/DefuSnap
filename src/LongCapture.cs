@@ -15,7 +15,7 @@ namespace DefuSnap
         SheetView accepted,observed,repairTarget;
         ScrollBridge.NativeView nativeView;
         Sweep sweep;
-        bool alignRequested,repairing,unavailable,finishAfterRepair;
+        bool alignRequested,repairing,unavailable;
         string incomplete;
         int blockedDirection=-1;
         long lastPoll, tickStart;
@@ -114,7 +114,7 @@ namespace DefuSnap
             expansion=-1;fillOnly=false;
             retracing=false;retryAt=0;
             if(repairing && !accepted.SameCell(repairTarget))incomplete="跳过的表格未全部补齐";
-            repairing=false;repairCount=0;missSince=0;finishAfterRepair=false;
+            repairing=false;repairCount=0;missSince=0;
             if(bridge!=null){bridge.ClearQueue();bridge.ResetEdge();}
             Invalidate();
         }
@@ -155,9 +155,6 @@ namespace DefuSnap
             attempts=wordOffset=0;missSince=retryAt=0;retracing=false;
             nextStep=lastMoved+preferences.WaitAfterMatch(sheet!=null,automation!=0 || repairing);
             UpdatePreview(ready);
-            if(repairing && accepted.SameCell(repairTarget) && finishAfterRepair){
-                repairing=false;finishAfterRepair=false;Finish();return;
-            }
             if(automation==2 && !holes && fillOnly){Stop("已补齐，点完成截图检查长图");return;}
             if(!finishing && automation==0 && !repairing)Say(IdleMessage());
         }
@@ -173,20 +170,17 @@ namespace DefuSnap
                                   "，请求 "+requested.Width+"×"+requested.Height);
             incomplete=reason;Say(reason);
         }
-        void Adjust(Bitmap candidate=null,Point? estimate=null){
+        void Adjust(){
             alignRequested=false;Halt();wordOffset=0;
             while(frames.Count>0)frames.Dequeue().Dispose();
             bool pace=bridge.Pace;bridge.Pace=false;notice=true;Hotkeys(false);
-            Bitmap image=candidate;
+            Bitmap image=null;
             try{
                 SheetView current=new SheetView();
                 if(sheet!=null && !sheet.Read(out current)){Say("请返回原来的表格视图");return;}
-                if(image==null)image=Grab();
-                using(var dlg=new AlignDialog(previous,image,axis,direction,estimate)){
-                    if(dlg.ShowDialog(this)!=DialogResult.OK || disposed){
-                        if(!disposed && estimate.HasValue)Say("未补接，请回到上次位置");
-                        return;
-                    }
+                image=Grab();
+                using(var dlg=new AlignDialog(previous,image,axis,direction)){
+                    if(dlg.ShowDialog(this)!=DialogResult.OK || disposed)return;
                     engine.LockBounds=false;
                     if(engine.AddAt(image,dlg.Offset)){
                         nativeView=new ScrollBridge.NativeView();
@@ -240,6 +234,9 @@ namespace DefuSnap
                 // Never advance the reference cell without a saved frame.
                 WaitForGrid("未能定位新行，请回滚或切换画面识别");return false;
             }
+            // A stable, measured last view can be placed directly. Do not
+            // rewind Excel to start a new repair after Finish was pressed.
+            if(finishing)return now>=finalAt;
             bool farX=Math.Abs(delta.X)>.74*rect.Width,farY=Math.Abs(delta.Y)>.74*rect.Height;
             if(!farX && !farY)return true;
             if(LeftPressed)return false;
@@ -262,7 +259,6 @@ namespace DefuSnap
                 repairTarget=current;repairing=true;repairCount=0;bridge.ClearQueue();
                 AppLog.Write("长截图：Excel 跳跃，分步补接 "+Math.Abs(current.Row-accepted.Row)+" 行 "+Math.Abs(current.Column-accepted.Column)+" 列");
             }
-            if(finishing){finishAfterRepair=true;finishing=false;}
             if((automation==0 && ++repairCount>600) || !sheet.Go(accepted)){WaitForGrid("未能补接，请回到上一段表格");return false;}
             observed=accepted;attempts=0;nextStep=now+170;
             Say("跨度较大，正在分段补接…");Invalidate();
@@ -364,7 +360,7 @@ namespace DefuSnap
             try{
                 // The last complete canvas is already available. Do not
                 // allocate yet another full screen just to confirm a limit.
-                if(finishing && limited){await FinishFrame();return;}
+                if(finishing && (limited || now>=finishDeadline)){await FinishFrame();return;}
                 if(paused && refreshPreview){
                     refreshPreview=false;
                     var size=PreviewSize();
@@ -399,7 +395,7 @@ namespace DefuSnap
                 }
                 if(alignRequested){Adjust();return;}
                 Point estimate=Point.Empty;
-                bool watchMap=assistMap && automation==0 && !finishing && !limited && sheet==null;
+                bool watchMap=assistMap && automation==0 && !limited && sheet==null;
                 if(bridge.MapDrag!=watchMap)bridge.MapDrag=watchMap;
                 if(watchMap && bridge.WaitForMap(out estimate)){
                     mapWaiting=true;Say("拖动定位中，停稳后松手");return;
@@ -423,7 +419,12 @@ namespace DefuSnap
                 bool useNative=!queued && sheet==null && !LeftPressed;
                 var currentView=useNative?bridge.ReadView():new ScrollBridge.NativeView();
                 long grabStart=clock.ElapsedMilliseconds;
-                image=queued?frames.Dequeue():Grab();
+                try{image=queued?frames.Dequeue():Grab();}
+                catch(ExternalException ex){
+                    if(!finishing)throw;
+                    AppLog.Fault("长截图 · 最后一帧采集失败，保留已有画面",ex);
+                }
+                if(image==null){await FinishFrame();return;}
                 long grabTime=clock.ElapsedMilliseconds-grabStart;
                 if(!queued && grabTime>=100 && now>=grabTraceNext){
                     AppLog.Stage("长截图",Bounds.IntersectsWith(rect)?"预览重叠采集较慢":"采集较慢",grabTime,rect.Width,rect.Height);
@@ -438,7 +439,7 @@ namespace DefuSnap
                     SheetView check;
                     if(!sheet.Read(out check) || !current.Same(check)){stableSince=now;return;}
                 }
-                engine.LockBounds=holdCanvas || (automation==2 && (fillOnly || sweep!=null));
+                engine.LockBounds=holdCanvas || (finishing && finishBounded) || (automation==2 && (fillOnly || sweep!=null));
                 engine.DirectionHint=LeftPressed || (retracing && wordOffset==0)?-1:
                     attempts>0?lastDir:holdCanvas?blockedDirection:-1;
                 engine.ExpectedOffset=sheet!=null?(Point?)delta:null;
@@ -446,16 +447,18 @@ namespace DefuSnap
                 engine.WordPixels=useNative?wordOffset:0;
                 engine.WordHorizontal=wordHorizontal;
                 var previewSize=PreviewSize();
+                // Do not place an unverified endpoint while a posted scroll
+                // is still being painted, or finish on a pre-click sample.
+                bool lastView=finishing && !queued && now>=finalAt;
                 bool good=await Task.Run(delegate{
                     long begin=clock.ElapsedMilliseconds;
-                    bool ok=engine.Add(image);
-                    if(!ok && !engine.AtLimit && current.Valid && !delta.IsEmpty)ok=engine.AddAt(image,delta);
+                    bool ok=engine.AddCapture(image,estimate,lastView);
                     long elapsed=clock.ElapsedMilliseconds-begin;
                     if((ok || elapsed>=150) && clock.ElapsedMilliseconds>=stitchNext){
                         AppLog.Stage("长截图",ok?"拼接成功":"拼接等待",elapsed,engine.Size.Width,engine.Size.Height);
                         stitchNext=clock.ElapsedMilliseconds+5000;
                     }
-                    if(ok)ready=BuildPreview(previewSize);
+                    if(ok && !lastView)ready=BuildPreview(previewSize);
                     return ok;
                 });
                 if(disposed)return;
@@ -463,12 +466,6 @@ namespace DefuSnap
                 if(good){nativeView=currentView; Record(image,current,ready);image=null;ready=null;}
                 else if(engine.AtLimit){
                     LimitReached(engine.Status,engine.RequestedSize);
-                }else if(!estimate.IsEmpty && assistMap && !finishing && automation==0 &&
-                         !pauseMenu && !notice && !bridge.TargetCovered()){
-                    // The mouse displacement is a suggestion, not proof of
-                    // a scroll. Never append featureless water without consent.
-                    Bitmap sample=image;image=null;
-                    Adjust(sample,estimate);
                 }else if(!engine.Unchanged || !nativeDelta.IsEmpty || wordOffset!=0){
                     missed++;
                     if(missSince==0)missSince=now;
@@ -482,7 +479,7 @@ namespace DefuSnap
                             AppLog.Stage("长截图","未接入 · "+engine.Status,now-missSince,rect.Width,rect.Height);
                         }
                         incomplete="当前画面未与上一段可靠重叠";
-                        if(automation==0){
+                        if(automation==0 && !finishing){
                             bool canAssist=axis==2 && sheet==null && popupTarget==null && bridge.Hooked;
                             Say(!canAssist?"未接入，请回滚一点或手动微调":
                                 assistMap?"未接入，请回移后用左键短拖":"未接入，回移或点方向选地图辅助");
@@ -497,7 +494,7 @@ namespace DefuSnap
                     if(!finishing && automation==0)Say(IdleMessage());
                 }
                 if(finishing){
-                    if(!queued && now>=finalAt && frames.Count==0)await FinishFrame();
+                    if(lastView && frames.Count==0)await FinishFrame();
                 }else if(!notice && !pauseMenu && !paused && frames.Count==0 && !queued){
                     if((good && sheet!=null) || (!good && engine.Unchanged && wordOffset==0 && nativeDelta.IsEmpty && !engine.AtLimit))Advance();
                 }
@@ -551,8 +548,8 @@ namespace DefuSnap
             return d==0?bounds.Bottom-rect.Height:d==1?bounds.Right-rect.Width:d==2?bounds.Top:bounds.Left;
         }
         // A complete rectangle is not necessarily the edge of the document.
-        // Extend one axis at a time, then sweep any new strips. The separate
-        // confirmation on Finish only fills gaps inside the requested area.
+        // Extend one axis at a time, then sweep any new strips. Selecting
+        // automatic fill on an incomplete area keeps its original bounds.
         int FullDirection(){
             if(expansion>=0)return expansion;
             if(!holes){

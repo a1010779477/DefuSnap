@@ -9,7 +9,7 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
-    internal sealed class BatchSaveForm : Form
+    internal sealed class BatchSaveForm : SnapForm
     {
         readonly SnapUi u=new SnapUi(804,603);
         readonly List<BatchFile> files;
@@ -39,7 +39,7 @@ namespace DefuSnap
             bool hover;
             public Entry(SnapUi ui,BatchFile item,int number)
             {
-                u=ui;file=item;index=number;DoubleBuffered=true;BackColor=Color.White;
+                u=ui;file=item;index=number;DoubleBuffered=true;BackColor=SnapUi.Surface;
                 Bounds=u.R(0,0,741,86);Top=number*Height;
                 Input=new TextBox {Font=u.Normal,ForeColor=SnapUi.Ink,BorderStyle=BorderStyle.None,
                     AccessibleName="第 "+(number+1)+" 张的文件名",AutoSize=true,MaxLength=255,TabIndex=0};
@@ -66,7 +66,7 @@ namespace DefuSnap
                 u.Text(g,time.ToString("HH:mm:ss"),u.Strong,SnapUi.Ink,u.R(150,15,99,28));
                 u.Text(g,time.ToString("yyyy-MM-dd"),u.Small,SnapUi.Muted,u.R(150,43,99,23));
                 bool error=!String.IsNullOrEmpty(file.Error);
-                u.Box(g,u.R(252,9,478,36),8,Color.White,error?SnapUi.Danger:active || hot?SnapUi.Accent:SnapUi.Line);
+                u.Box(g,u.R(252,9,478,36),8,SnapUi.Surface,error?SnapUi.Danger:active || hot?SnapUi.Accent:SnapUi.Line);
                 u.Text(g,Path.GetExtension(file.Source),u.Mid,SnapUi.Muted,u.R(653,9,62,36),ContentAlignment.MiddleRight);
                 string note=error?file.Error:!String.IsNullOrEmpty(file.Output)?
                     (Done?"已保存  ":"保存为  ")+Path.GetFileName(file.Output):"留空使用默认文件名";
@@ -96,7 +96,7 @@ namespace DefuSnap
             folder.GotFocus+=delegate{Invalidate();};
             folder.LostFocus+=delegate{Invalidate();};
             browse=u.Button(this,"选择文件夹","folder","normal",u.R(648,68,131,39),Browse);
-            list=new Panel {Bounds=u.R(22,125,760,400),AutoScroll=true,BackColor=Color.White,TabStop=false};
+            list=new Panel {Bounds=u.R(22,125,760,400),AutoScroll=true,BackColor=SnapUi.Surface,TabStop=false};
             Controls.Add(list);list.SuspendLayout();
             for(int i=0;i<files.Count;i++){
                 Entry row=new Entry(u,files[i],i){TabIndex=i};
@@ -230,8 +230,8 @@ namespace DefuSnap
             u.Text(g,"批量保存",u.Title,SnapUi.Ink,u.R(24,15,112,39));
             u.Text(g,"共 "+files.Count+" 张    ·    名称留空沿用历史文件名，按 Enter 编辑下一张",u.Mid,SnapUi.Muted,u.R(140,15,639,39));
             u.Text(g,"保存位置",u.Strong,SnapUi.Ink,u.R(25,66,79,42));
-            u.Box(g,u.R(106,68,535,39),8,Color.White,folder.Focused?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,folderHover.Value));
-            u.Box(g,u.R(19,120,766,409),10,Color.White,SnapUi.Line);
+            u.Box(g,u.R(106,68,535,39),8,SnapUi.Surface,folder.Focused?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,folderHover.Value));
+            u.Box(g,u.R(19,120,766,409),10,SnapUi.Surface,SnapUi.Line);
             u.Text(g,status??"",u.Mid,warning?SnapUi.Danger:SnapUi.Muted,u.R(24,544,482,39));
         }
         protected override void Dispose(bool disposing){

@@ -9,7 +9,7 @@ namespace DefuSnap
 {
     // Both frames belong to the caller. All offsets use source-image pixels,
     // independent of the zoom factor or the monitor's display scale.
-    internal sealed class AlignDialog : Form
+    internal sealed class AlignDialog : SnapForm
     {
         readonly SnapUi u=new SnapUi(996,690);
         readonly Bitmap previous,current;
@@ -26,7 +26,7 @@ namespace DefuSnap
         bool moving,panning;
         public Point Offset { get; private set; }
 
-        public AlignDialog(Bitmap previous,Bitmap current,int axis,int hint,Point? estimate=null)
+        public AlignDialog(Bitmap previous,Bitmap current,int axis,int hint)
         {
             this.previous=previous; this.current=current; this.axis=axis;
             Text="手动对齐 · 一得截图工具";
@@ -50,11 +50,6 @@ namespace DefuSnap
                 ? new[]{"向下","向右","向上","向左"}[hint] : "";
             string target=axis==0?"同一行":axis==1?"同一列":"同一个位置";
             tip=where+"拖动当前帧，让两帧的"+target+"重合，直到文字或线条不再有重影。";
-            if(axis==2 && estimate.HasValue){
-                Text="确认地图拖动距离 · 一得截图工具";
-                Offset=estimate.Value;
-                tip="地标不足，按拖动距离估算。若松手后地图滑动，请微调或取消。";
-            }
             overlay.SetColorMatrix(new ColorMatrix{ Matrix33=.50f });
             overlay.SetWrapMode(WrapMode.TileFlipXY);
             undo=u.Button(this,"撤销","","normal",u.R(549,26,71,35),Undo);
@@ -225,7 +220,7 @@ namespace DefuSnap
         {
             var state=g.Save();
             g.SetClip(viewport);
-            using(var b=new SolidBrush(Color.FromArgb(235,240,247)))g.FillRectangle(b,viewport);
+            using(var b=new SolidBrush(AppTheme.Pick(Color.FromArgb(235,240,247),SnapUi.Surface)))g.FillRectangle(b,viewport);
             var before=Display(Before); var after=Display(After);
             g.InterpolationMode=zoom>=1 ? InterpolationMode.NearestNeighbor : InterpolationMode.Bilinear;
             g.PixelOffsetMode=PixelOffsetMode.Half;
@@ -250,7 +245,7 @@ namespace DefuSnap
             u.Text(g,axis==0?"竖向":axis==1?"横向":"全向",u.Mid,SnapUi.Dark,u.R(136,15,68,25),ContentAlignment.MiddleCenter);
             u.Text(g,tip,u.Mid,SnapUi.Muted,u.R(24,46,517,27));
             u.Text(g,(zoom*100).ToString("0.#")+"%",u.Mid,SnapUi.Ink,u.R(753,26,75,35),ContentAlignment.MiddleCenter);
-            u.Box(g,Rectangle.Inflate(viewport,u.P(5),u.P(5)),9,Color.White,
+            u.Box(g,Rectangle.Inflate(viewport,u.P(5),u.P(5)),9,SnapUi.Surface,
                 SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hover.Value));
             if(g.IsVisible(viewport))DrawFrames(g);
             u.Box(g,u.R(23,576,14,14),4,SnapUi.Ink,Color.Empty);

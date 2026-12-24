@@ -90,7 +90,7 @@ namespace DefuSnap
             if (alpha)
             {
                 int size = u.P(10);
-                g.Clear(Color.White);
+                g.Clear(SnapUi.Surface);
                 using (var b = new SolidBrush(SnapUi.Line))
                     for (int y = 0; y < Height; y += size) for (int x = (y / size % 2) * size; x < Width; x += 2 * size)
                         g.FillRectangle(b,x,y,size,size);
@@ -112,7 +112,7 @@ namespace DefuSnap
         }
     }
 
-    internal sealed partial class HistoryForm : Form
+    internal sealed partial class HistoryForm : SnapForm
     {
         sealed class Record : IDisposable
         {
@@ -140,7 +140,7 @@ namespace DefuSnap
                     Thumb = new Bitmap(width, height);
                     using (var g = Graphics.FromImage(Thumb))
                     {
-                        g.Clear(Color.White);
+                        g.Clear(Color.Transparent);
                         float scale = Math.Min((float)width / Image.Width, (float)height / Image.Height);
                         float w = Math.Max(1, Image.Width * scale), h = Math.Max(1,Image.Height * scale);
                         g.DrawImage(Image, (width-w)/2, (height-h)/2, w,h);
@@ -238,8 +238,8 @@ namespace DefuSnap
             rename.AccessibleName="重命名当前图片 F2";
             save = u.Button(this, "另存为", "save", "normal", u.R(644,516,106,38), Save);
             copyButton = u.Button(this, "复制图片", "copy", "primary", u.R(761,516,126,38), Copy);
-            minus.BackColor=plus.BackColor=fit.BackColor=Color.White;
-            rename.BackColor = edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = Color.White;
+            minus.BackColor=plus.BackColor=fit.BackColor=SnapUi.Surface;
+            rename.BackColor = edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = SnapUi.Surface;
             PinsEnabled=false;
             if(managing){
                 Text="手动清理历史截图";
@@ -256,7 +256,7 @@ namespace DefuSnap
             try{
                 if(Modal){
                     using(var options=new HistoryRules(store,create,group))
-                        if(options.ShowDialog(this)==DialogResult.OK)Reload(0);
+                        {options.ShowDialog(this);if(options.Updated)Reload(0);}
                 }else OpenRules(create,group);
             }catch(Exception ex){Problem(ex);}
         }
@@ -341,7 +341,7 @@ namespace DefuSnap
         void Problem(Exception ex)
         {
             AppLog.Fault("历史图片处理",ex);
-            MessageBox.Show(this,ex.Message,"无法处理图片",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+            SnapPrompt.Show(this,ex.Message,"无法处理图片",MessageBoxButtons.OK,MessageBoxIcon.Warning);
         }
         void BatchSave()
         {
@@ -427,12 +427,12 @@ namespace DefuSnap
             foreach (Record r in list.Items) if (checkedOnly?list.Checked.Contains(r.File):all || r == Selected) targets.Add(r.File);
             string prompt=checkedOnly?"确定永久删除勾选的 "+list.Checked.Count+" 张截图及其可编辑标注吗？":
                 all?"确定永久删除所有组的 "+list.Items.Count+" 张历史截图及其可编辑标注吗？":"确定永久删除这张历史截图及其可编辑标注吗？";
-            if(MessageBox.Show(this,prompt,checkedOnly?"删除勾选":all?"清空历史":"删除截图", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+            if(SnapPrompt.Show(this,prompt,checkedOnly?"删除勾选":all?"清空历史":"删除截图", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
             try
             {
                 store.Delete(targets);
             }
-            catch (Exception ex) { AppLog.Fault("删除历史图片",ex);MessageBox.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+            catch (Exception ex) { AppLog.Fault("删除历史图片",ex);SnapPrompt.Show(this,ex.Message,"删除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             Reload(list.Index);
         }
         void Save()
@@ -452,7 +452,7 @@ namespace DefuSnap
                         throw new IOException("请另选文件，以免覆盖历史记录。");
                     File.Copy(current.File, dialog.FileName, true);
                 }
-                catch (Exception ex) { AppLog.Fault("保存历史图片",ex);MessageBox.Show(this,ex.Message,"保存失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
+                catch (Exception ex) { AppLog.Fault("保存历史图片",ex);SnapPrompt.Show(this,ex.Message,"保存失败",MessageBoxButtons.OK,MessageBoxIcon.Warning); }
             }
         }
         protected override bool ProcessCmdKey(ref Message msg, Keys data)
@@ -478,7 +478,7 @@ namespace DefuSnap
             if(list.Enabled)u.Text(g,managing?"勾选多张或整组后删除":"保存到   "+store.ActiveName,u.Small,SnapUi.Dark,
                 u.R(22,managing?61:100,252,29));
             int split=u.P(287);
-            g.FillRectangle(Brushes.White,split,0,ClientSize.Width-split,ClientSize.Height);
+            using(var panel=new SolidBrush(SnapUi.Surface))g.FillRectangle(panel,split,0,ClientSize.Width-split,ClientSize.Height);
             using(var edge=new Pen(SnapUi.Line))g.DrawLine(edge,split,0,split,ClientSize.Height);
             u.Box(g,Rectangle.Inflate(preview.Bounds,u.P(5),u.P(5)),10,preview.BackColor,SnapUi.Line);
             var item = Selected;
@@ -494,7 +494,7 @@ namespace DefuSnap
             if(managing)help="删除前请确认所选图片。删除后点击左下角返回，继续保存新截图。";
             else if(list.Checked.Count==0)help="点组名展开或收起，点「···」设为保存组。勾选多张可拼图或批量保存。";
             if(item!=null) {
-                u.Glyph(g,"info",SnapUi.Primary,u.P(310),u.P(577),17);
+                u.Glyph(g,"info",SnapUi.Symbol,u.P(310),u.P(577),17);
                 u.Text(g,savedMessage ?? help,u.Mid,savedMessage==null?SnapUi.Muted:SnapUi.Dark,u.R(325,559,565,36));
             }
         }
@@ -724,7 +724,7 @@ namespace DefuSnap
             void Box(Graphics g,int y,bool tick,string text,int logicalWidth=18)
             {
                 var box=u.R(logicalWidth>18?3:9,0,logicalWidth,18);box.Y=y;
-                u.Box(g,box,5,tick?SnapUi.Primary:Color.White,tick?SnapUi.Primary:SnapUi.Muted);
+                u.Box(g,box,5,tick?SnapUi.Primary:SnapUi.Surface,tick?SnapUi.Primary:SnapUi.Muted);
                 if(tick)u.Text(g,text,u.Small,Color.White,box,ContentAlignment.MiddleCenter);
             }
             void PaintHeader(Graphics g,Section group,int y)
@@ -737,7 +737,7 @@ namespace DefuSnap
                 int checkedCount=0;
                 foreach(int i in group.Members)if(IsChecked(i))checkedCount++;
                 if(total>0)Box(g,y+u.P(10),checkedCount>0,checkedCount==total?"✓":"−");
-                using(var pen=new Pen(hot?SnapUi.Primary:SnapUi.Muted,Math.Max(1.4f,1.6f*u.Scale))
+                using(var pen=new Pen(hot?SnapUi.Symbol:SnapUi.Muted,Math.Max(1.4f,1.6f*u.Scale))
                     {StartCap=LineCap.Round,EndCap=LineCap.Round,LineJoin=LineJoin.Round}){
                     int cx=u.P(42),cy=y+Header/2,d=u.P(4),r=u.P(2);
                     g.DrawLines(pen,expanded.Contains(group.Name)?
@@ -749,8 +749,8 @@ namespace DefuSnap
                 u.Text(g,total.ToString(),u.Small,SnapUi.Muted,new Rectangle(RightEdge-u.P(65),y,u.P(34),Header),ContentAlignment.MiddleCenter);
                 if(Configure!=null){
                     var more=new Rectangle(RightEdge-u.P(31),y+u.P(6),u.P(29),Header-u.P(12));
-                    if(hot && overMore)u.Box(g,more,7,Color.White,SnapUi.Line);
-                    u.Text(g,"···",u.Strong,hot?SnapUi.Primary:SnapUi.Muted,more,ContentAlignment.MiddleCenter);
+                    if(hot && overMore)u.Box(g,more,7,SnapUi.Surface,SnapUi.Line);
+                    u.Text(g,"···",u.Strong,hot?SnapUi.Symbol:SnapUi.Muted,more,ContentAlignment.MiddleCenter);
                 }
             }
             protected override void OnPaint(PaintEventArgs e)
@@ -766,8 +766,8 @@ namespace DefuSnap
                     if(top[i]<0||y>=Height||y+Row<=0)continue;
                     Record r=Items[i];bool active=i==Index;
                     bool hot=top[i]==hotTop;
-                    Color fill=active?SnapUi.Mint:Color.White;
-                    if(hot)fill=SnapUi.Mix(fill,active?Color.FromArgb(205,228,255):SnapUi.Hover,hover.Value);
+                    Color fill=active?SnapUi.Mint:SnapUi.Surface;
+                    if(hot)fill=SnapUi.Mix(fill,active?AppTheme.Pick(Color.FromArgb(205,228,255),Color.FromArgb(39,76,115)):SnapUi.Hover,hover.Value);
                     u.Box(g,new Rectangle(0,y,RightEdge,Row-u.P(8)),9,fill,
                         active?SnapUi.Accent:hot?SnapUi.Mix(SnapUi.Line,SnapUi.Accent,.55f*hover.Value):SnapUi.Line);
                     if(active)u.Box(g,new Rectangle(0,y+u.P(18),u.P(4),u.P(30)),2,SnapUi.Primary,Color.Empty);

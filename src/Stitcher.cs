@@ -465,6 +465,7 @@ namespace DefuSnap
                         int q=anchors[j];
                         int dy=q/w-y, dx=q%w-x;
                         if (dx==0 || dy==0 || Math.Abs(dy)*10>h*9 || Math.Abs(dx)*10>w*9) continue;
+                        if(axis==0 && Math.Abs(dx)>DriftLimit(w) || axis==1 && Math.Abs(dy)>DriftLimit(h))continue;
                         int id=(dy+h)*(w*2)+dx+w;
                         int n;
                         if (!bins.TryGetValue(id,out n) && bins.Count>64000) continue;
@@ -753,6 +754,7 @@ namespace DefuSnap
             ambiguous=!delta.IsEmpty && second-best<Math.Max(0.0015,best*0.025);
             return !delta.IsEmpty && !ambiguous;
         }
+        static int DriftLimit(int span){return Math.Min(96,Math.Max(8,span/6));}
         bool Find(out Point delta,out bool ambiguous)
         {
             ambiguous=false;
@@ -762,17 +764,21 @@ namespace DefuSnap
             if(axis!=0) AxisCandidates(false,0);
             if(Choose(out delta,out ambiguous))return true;
             if(ambiguous)return false;
-            if(axis==2)
+            if(axis!=2)
             {
                 candidates.Clear();
-                DiagonalCandidates();
-                return Choose(out delta,out ambiguous);
+                for(int k=1;k<=3;k++)
+                {
+                    AxisCandidates(axis==0,k);AxisCandidates(axis==0,-k);
+                }
+                if(Choose(out delta,out ambiguous))return true;
+                if(ambiguous)return false;
             }
+            // A slanted single-axis drag can exceed the narrow three-pixel
+            // search. Find its two-dimensional translation from landmarks
+            // and validate the same overlap as an all-direction capture.
             candidates.Clear();
-            for(int k=1;k<=3;k++)
-            {
-                AxisCandidates(axis==0,k);AxisCandidates(axis==0,-k);
-            }
+            DiagonalCandidates();
             return Choose(out delta,out ambiguous);
         }
         // Index sparse, distinctive corners of already pasted pixels on
@@ -1274,10 +1280,57 @@ namespace DefuSnap
             if(shiftX!=0 || shiftY!=0)
             {
                 delta.Offset(-shiftX,-shiftY);
-                if(Math.Abs(driftX+shiftX)>8 || Math.Abs(driftY+shiftY)>8)
+                if(Math.Abs(driftX+shiftX)>DriftLimit(w) || Math.Abs(driftY+shiftY)>DriftLimit(h))
                 {Status="请回到原来的滚动方向";return false;}
             }
             return Commit(delta,shiftX,shiftY);
+        }
+        // First try visual registration. The capture window also has access
+        // to measured scroll coordinates and, only in map assist, a drag.
+        // A blank span needs measured endpoints, never a guessed wheel step.
+        internal bool AddCapture(Bitmap frame,Point drag,bool finishing){
+            if(Add(frame))return true;
+            if(AtLimit)return false;
+            Point offset=ExpectedOffset.GetValueOrDefault();
+            if(offset.IsEmpty && finishing){
+                offset=NativeHint;
+                if(offset.IsEmpty && WordPixels!=0)
+                    offset=WordHorizontal?new Point(WordPixels,0):new Point(0,WordPixels);
+                // A settled native position can rescue a frame with an
+                // animated hover band. Reject a contradictory overlap.
+                if(!offset.IsEmpty && Math.Abs((long)offset.X)<w && Math.Abs((long)offset.Y)<h &&
+                   !CompatibleOverlap(offset))return false;
+            }
+            if(offset.IsEmpty){
+                if(axis!=2 || drag.IsEmpty || !NativeHint.IsEmpty || ExpectedOffset.HasValue ||
+                   Math.Abs((long)drag.X)*10>w*9L || Math.Abs((long)drag.Y)*10>h*9L ||
+                   !CompatibleOverlap(drag))return false;
+                // The estimate is less reliable than the captured canvas.
+                // Keep all previously verified pixels across this overlap.
+                partialPan=true;
+                x0=y0=0;x1=w;y1=h;
+                return Commit(drag,0,0);
+            }
+            if(axis==0 && offset.X!=0 || axis==1 && offset.Y!=0 ||
+               Math.Abs((long)offset.X)>CanvasSide || Math.Abs((long)offset.Y)>CanvasSide ||
+               !finishing && (Math.Abs(offset.X)>w || Math.Abs(offset.Y)>h))return false;
+            // Excel supplies cell geometry even when the screen jumps beyond
+            // the previous view. Cover leaves the unobserved interval blank.
+            partialPan=!ExpectedOffset.HasValue;
+            return Commit(offset,0,0);
+        }
+        bool CompatibleOverlap(Point d){
+            int left=Math.Max(0,-d.X),right=w-Math.Max(0,d.X);
+            int top=Math.Max(0,-d.Y),bottom=h-Math.Max(0,d.Y);
+            int step=Math.Max(1,(int)Math.Sqrt((right-left)*(bottom-top)/24000.0));
+            int shift=d.Y*w+d.X,n=0,bad=0;
+            for(int y=top;y<bottom;y+=step)
+            for(int x=left+y%step;x<right;x+=step){
+                int p=y*w+x;
+                n++;
+                if(Dist(after[p],before[p+shift])>48)bad++;
+            }
+            return n>=64 && bad*20<=n;
         }
         // A natively reported scroll distance may resolve a perfectly
         // repeated list. It never bypasses an independent overlap check.
@@ -1349,9 +1402,12 @@ namespace DefuSnap
                 return false;
             }
             Rectangle prior=Bounds;
-            Cover(combined,view);
             Position=next;
             driftX+=shiftX;driftY+=shiftY;
+            // Only cover pixels actually visible after straightening. An
+            // uncovered strip must remain white until a later view fills it.
+            view.Offset(driftX,driftY);
+            Cover(combined,view);
             if(!alreadyCovered) {Paint(after,delta);landmarkIndex=null;}
             if(pendingTiles.Count>0)ReloadTiles();
             if(axis==2 && !ExpectedOffset.HasValue && NativeHint.IsEmpty && w>=480 && h>=320){
@@ -1395,17 +1451,20 @@ namespace DefuSnap
         // headers and footers without resampling text or keeping every frame.
         void Paint(int[] frame,Point delta)
         {
-            int maxX=Math.Min(w,Bounds.Right-Position.X),maxY=Math.Min(h,Bounds.Bottom-Position.Y);
+            int minX=Math.Max(driftX,Math.Max(0,Bounds.Left-Position.X));
+            int minY=Math.Max(driftY,Math.Max(0,Bounds.Top-Position.Y));
+            int maxX=Math.Min(w+Math.Min(0,driftX),Bounds.Right-Position.X);
+            int maxY=Math.Min(h+Math.Min(0,driftY),Bounds.Bottom-Position.Y);
             bool cropX=delta.X!=0 && (x0>26 || x1<w-26);
             bool cropY=delta.Y!=0 && (y0>26 || y1<h-26);
-            for(int y=Math.Max(0,Bounds.Top-Position.Y);y<maxY;y++)
+            for(int y=minY;y<maxY;y++)
             {
                 int sy=Position.Y+y, yOffset=(sy&(Side-1))*Side;
                 int wy=axis==1 ? 0 : Math.Min(y,h-1-y);
                 int oldY=y+delta.Y;
                 bool pinnedY=cropY && (y<y0 || y>=y1);
                 bool replaceY=cropY && oldY>=0 && oldY<h && (oldY<y0 || oldY>=y1);
-                for(int x=Math.Max(0,Bounds.Left-Position.X);x<maxX;)
+                for(int x=minX;x<maxX;)
                 {
                     int sx=Position.X+x, offset=sx&(Side-1);
                     int id=TileKey(sx,sy);
@@ -1413,8 +1472,8 @@ namespace DefuSnap
                     int limit = Math.Min(maxX,x+Side-offset);
                     int[] color=tile.color;
                     ushort[] weight=tile.weight;
-                    int row=Math.Max(0,Math.Min(h-1,y-driftY))*w;
-                    for(int p=yOffset+offset,i=row+x;x<limit;x++,p++,i++)
+                    int row=(y-driftY)*w;
+                    for(int p=yOffset+offset,i=row+x-driftX;x<limit;x++,p++,i++)
                     {
                         int v=1+wy+(axis==0?0:Math.Min(x,w-1-x));
                         if(weight[p]!=0)
@@ -1431,8 +1490,7 @@ namespace DefuSnap
                                !(cropX && oldX>=0 && oldX<w && (oldX<x0 || oldX>=x1))) continue;
                         }
                         weight[p]=(ushort)v;
-                        int k=driftX==0?i:row+Math.Max(0,Math.Min(w-1,x-driftX));
-                        color[p]=frame[k] | unchecked((int)0xff000000);
+                        color[p]=frame[i] | unchecked((int)0xff000000);
                     }
                 }
             }

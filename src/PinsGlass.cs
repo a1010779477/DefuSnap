@@ -39,6 +39,8 @@ namespace DefuSnap
             if (m.Msg == 0x21 && (!AcceptFocus || (ModifierKeys&Keys.Control)!=0)) { m.Result = (IntPtr)3; return; }
             base.WndProc(ref m);
         }
+        // UpdateLayeredWindow surfaces do not repaint on Invalidate.
+        internal virtual void RedrawTheme() { }
         protected readonly PinShelf Shelf;
         protected readonly Font LabelFont = new Font("Microsoft YaHei UI", 12, FontStyle.Regular, GraphicsUnit.Pixel);
         protected readonly Font NumberFont = new Font("Segoe UI", 12, FontStyle.Bold, GraphicsUnit.Pixel);
@@ -183,11 +185,11 @@ namespace DefuSnap
         protected Color Paper {
             get {
                 switch (Shelf.Style) {
-                    case 1: return C(0xeef7ff);
+                    case 1: return AppTheme.Pick(C(0xeef7ff),C(0x192e44));
                     case 2: return C(0x25243d);
-                    case 3: return C(0xffeff2);
+                    case 3: return AppTheme.Pick(C(0xffeff2),C(0x39272e));
                     case 4: return C(0x202224);
-                    default: return Color.White;
+                    default: return SnapUi.Surface;
                 }
             }
         }

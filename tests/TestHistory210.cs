@@ -45,7 +45,7 @@ namespace DefuSnap
             var saved=AccessKeys.Parse(new AccessKeys(Keys.F5,false,Keys.F9,true).Encode());
             Check(saved.History==Keys.F5&&saved.ActiveHistory==Keys.None&&saved.ActiveRack==Keys.F9,"preserve disabled key");
             using(var ui=new SettingsForm(shot,false,10,0,null,delegate{return null;},delegate{},delegate{},delegate{},true,0)){
-                Check(ui.Text=="一得截图工具 · 2.1.0 正式版","release title");
+                Check(ui.Text=="一得截图工具 · 2.2.0 正式版","release title");
                 ui.ConfigureAccess(saved);
                 Check(ui.Access.Encode()==saved.Encode(),"load global keys");
                 ((CheckBox)Field(ui,"historyToggle")).Checked=true;
@@ -64,9 +64,9 @@ namespace DefuSnap
             Check(!stable.Portable&&stable.DataFolder==Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"DefuSnap"),"unmarked EXE uses release settings");
             Check(stable.RunName=="DefuSnap"&&stable.MutexName==@"Local\DefuSnap.Main.12CADBB3"&&
-                stable.ShowName==@"Local\DefuSnap.Show.12CADBB3","2.0 release startup and activation");
+                stable.ShowName==@"Local\DefuSnap.Show.12CADBB3","release startup and activation");
             Check(StoragePaths.InstallerKey==@"Software\DefuSnap\Installer"+(Environment.Is64BitProcess?"":"-x86"),
-                "2.0 installer registration");
+                "release installer registration");
             Check(stable.InstalledAt(portable+@"\")&&!stable.InstalledAt(Path.Combine(root,"preview210"))&&
                 !stable.InstalledAt(null),"only the registered installation defaults to colocated history");
             string folder=Path.Combine(portable,"历史截图");

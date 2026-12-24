@@ -16,7 +16,7 @@ namespace DefuSnap
             if(marquee)Style=ProgressBarStyle.Marquee;
             if(SystemInformation.HighContrast)return;
             SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
-            BackColor=Color.White;
+            BackColor=SnapUi.Surface;
             if(!marquee)return;
             MarqueeAnimationSpeed=0;
             pulse=new Timer { Interval=32 };
@@ -55,15 +55,16 @@ namespace DefuSnap
         internal bool ConfirmTrim(IWin32Window owner,int limit,Migration migration=null)
         {
             CheckLimit(limit);
+            if(limit==0)return true;
             try {
                 int count=migration==null?List().Length:migration.CombinedCount;
                 string prefix=migration==null?"此目录有 ":"合并新旧目录后共有 ";
-                return count<=limit || MessageBox.Show(owner,prefix+count+" 张历史截图，保存后将永久删除最早的 "+
+                return count<=limit || SnapPrompt.Show(owner,prefix+count+" 张历史截图，保存后将永久删除最早的 "+
                     (count-limit)+" 张及其可编辑标注。确定继续吗？","调整历史保留数量",
                     MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.OK;
             }catch(Exception ex){
                 AppLog.Fault("检查历史上限",ex);
-                MessageBox.Show(owner,"历史目录无法读取。请检查目录权限或更换保存位置。","历史截图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
+                SnapPrompt.Show(owner,"历史目录无法读取。请检查目录权限或更换保存位置。","历史截图",MessageBoxButtons.OK,MessageBoxIcon.Warning);
                 return false;
             }
         }
@@ -73,6 +74,7 @@ namespace DefuSnap
         internal string AddInteractive(byte[] bytes,int limit,IWin32Window owner,Action<int> saveLimit)
         {
             CheckLimit(limit);
+            if(limit==0)return null;
             while(!AutoTrim){
                 int count=List().Length;
                 if(count<limit)break;
@@ -98,7 +100,7 @@ namespace DefuSnap
 
     // A modal progress window keeps the settings form responsive while copying
     // large histories. Do not let a second screenshot edit either index.
-    internal sealed class HistoryTransfer : Form
+    internal sealed class HistoryTransfer : SnapForm
     {
         readonly HistoryStore.Migration move;
         readonly Action commit;
@@ -117,7 +119,7 @@ namespace DefuSnap
             AutoScaleMode=AutoScaleMode.Dpi;
             AutoScaleDimensions=new SizeF(96,96);
             ClientSize=new Size(398,100);
-            BackColor=Color.White;
+            BackColor=SnapUi.Surface;
             text=new Label{Bounds=new Rectangle(20,16,358,27),ForeColor=SnapUi.Ink,TextAlign=ContentAlignment.MiddleLeft};
             bar=new SnapProgress("历史截图迁移进度",false){Bounds=new Rectangle(20,60,358,8),Maximum=Math.Max(1,move.Count)};
             Controls.Add(text);Controls.Add(bar);
@@ -153,7 +155,7 @@ namespace DefuSnap
         }
     }
 
-    internal sealed class HistoryCapacity : Form
+    internal sealed class HistoryCapacity : SnapForm
     {
         readonly SnapUi u=new SnapUi(488,308);
         readonly CheckBox remember;
@@ -167,26 +169,37 @@ namespace DefuSnap
             Text="历史截图";FormBorderStyle=FormBorderStyle.FixedDialog;
             StartPosition=FormStartPosition.CenterScreen;
             ShowInTaskbar=MinimizeBox=MaximizeBox=false;
-            BackColor=Color.White;
+            BackColor=SnapUi.Surface;
             LabelAt("历史截图已达上限",u.Title,18,13,455,37);
             LabelAt("已保留 "+count+" 张，上限 "+maximum+" 张。这次保存需要清理最早的 "+(count+1-maximum)+" 张。",u.Normal,19,56,454,29);
-            LabelAt("可提高上限或先手动清理。跳过时，已有历史保持不变。",u.Mid,19,85,455,28);
-            bool canRaise=count<HistoryStore.MaxCount;
-            LabelAt(canRaise?"保留上限":"已达最大上限",u.Mid,19,129,110,30);
-            limit=new NumericUpDown{Minimum=Math.Min(HistoryStore.MaxCount,count+1),Maximum=HistoryStore.MaxCount,
+            LabelAt((count<HistoryStore.MaxCount?"可提高上限":"已达最大上限")+"，也可设为 0 停止新增，保留已有截图和标注。",u.Mid,19,85,455,28);
+            LabelAt("保留上限",u.Mid,19,129,110,30);
+            limit=new NumericUpDown{Minimum=0,Maximum=HistoryStore.MaxCount,
                 Value=Math.Min(HistoryStore.MaxCount,Math.Max(count+1,maximum*2)),Font=u.Normal,
-                Bounds=u.R(137,129,110,31),AccessibleName="更改历史保留上限",Enabled=canRaise};
+                Bounds=u.R(137,129,110,31),AccessibleName="更改历史保留上限，设为 0 停止新增"};
             Controls.Add(limit);
-            u.Button(this,"更改上限并保存","","normal",u.R(263,123,201,40),delegate{
-                if(limit.Value>count)DialogResult=DialogResult.Yes;
-            }).Enabled=canRaise;
+            var apply=u.Button(this,"应用新上限","","normal",u.R(263,123,201,40),delegate{
+                if(NewLimit==0 || NewLimit>count)DialogResult=DialogResult.Yes;
+            });
             remember=new CheckBox{Text="以后自动清理最早的截图，不再弹窗",Font=u.Mid,ForeColor=SnapUi.Ink,Bounds=u.R(20,178,451,37),Cursor=Cursors.Hand};
             remember.MouseEnter+=delegate{remember.ForeColor=SnapUi.Dark;};
             remember.MouseLeave+=delegate{remember.ForeColor=SnapUi.Ink;};
             Controls.Add(remember);
             CancelButton=u.Button(this,"本次不保存","","flat",u.R(16,245,121,41),delegate{DialogResult=DialogResult.Cancel;});
             u.Button(this,"手动清理","","normal",u.R(150,245,122,41),delegate{DialogResult=DialogResult.Retry;});
-            u.Button(this,"清理最早并保存","","primary",u.R(283,245,181,41),delegate{DialogResult=DialogResult.OK;});
+            var cleanup=u.Button(this,"清理最早并保存","","primary",u.R(283,245,181,41),delegate{DialogResult=DialogResult.OK;});
+            // Track typed input as well as the arrows. At the 1000-image
+            // ceiling, zero is still available without deleting anything.
+            Action update=delegate{
+                int n;
+                bool valid=Int32.TryParse(limit.Text,out n) && n>=0 && n<=HistoryStore.MaxCount;
+                bool pause=valid && n==0;
+                apply.Text=pause?"停止新增历史":"更改上限并保存";
+                apply.Enabled=valid && (pause || n>count);
+                remember.Enabled=cleanup.Enabled=!pause;
+            };
+            limit.TextChanged+=delegate{update();};
+            update();
         }
         void LabelAt(string text,Font font,int x,int y,int w,int h)
         {
@@ -201,14 +214,16 @@ namespace DefuSnap
         protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing)u.Dispose();}
     }
 
-    internal sealed class HistoryRules : Form
+    internal sealed class HistoryRules : SnapForm
     {
         readonly SnapUi u=new SnapUi(550,510);
         readonly TextBox name,pattern;
         readonly ComboBox groups;
         readonly CheckBox inherit,activate,automatic;
         readonly Label sample,caption;
-        readonly SnapButton remove;
+        readonly SnapButton remove,createGroup;
+        readonly Label feedback;
+        internal bool Updated {get;private set;}
         HistoryStore store;
         internal void SetStore(HistoryStore value){store=value;Preview();}
         readonly string[] custom;
@@ -223,7 +238,7 @@ namespace DefuSnap
             this.store=store;custom=store.CustomGroups();
             AutoScaleMode=AutoScaleMode.None;
             ClientSize=u.R(0,0,550,510).Size;Text="历史组与命名规则";
-            BackColor=Color.White;StartPosition=FormStartPosition.CenterParent;
+            BackColor=SnapUi.Surface;StartPosition=FormStartPosition.CenterParent;
             FormBorderStyle=FormBorderStyle.FixedDialog;
             ShowInTaskbar=MinimizeBox=MaximizeBox=false;
             LabelAt("历史组",u.Strong,22,18,84,33);
@@ -258,15 +273,26 @@ namespace DefuSnap
             sample=LabelAt("",u.Strong,22,310,505,33);
             sample.BackColor=SnapUi.Hover;sample.Padding=new Padding(u.P(9),0,0,0);
             LabelAt("可混排文字和字段。序号从 001 开始，数字从 1 开始，每组单独计数。",u.Small,22,345,508,24);
-            LabelAt("点「保存」后生效。设置期间的新截图仍保存到上一次选定的组。",u.Small,22,371,508,25);
+            feedback=LabelAt("",u.Small,22,371,508,25);
             automatic=Check("达到上限时自动清理最早的截图，不再弹窗",22,401,504);
             automatic.Checked=store.AutoTrim;
             remove=u.Button(this,"删除空组","","danger",u.R(14,451,112,40),Forget);
-            CancelButton=u.Button(this,"取消","","normal",u.R(285,451,99,40),delegate{DialogResult=DialogResult.Cancel;if(!Modal)Close();});
-            AcceptButton=u.Button(this,"保存","check","primary",u.R(394,451,133,40),delegate{Save(false);});
+            CancelButton=u.Button(this,"关闭","","normal",u.R(285,451,99,40),Close);
+            createGroup=u.Button(this,"新建历史组","check","primary",u.R(394,451,133,40),delegate{Save(false);});
             groups.SelectedIndexChanged+=delegate{UpdateGroup();};
-            inherit.CheckedChanged+=delegate{Preview();};
-            pattern.TextChanged+=delegate{Preview();};name.TextChanged+=delegate{Preview();};
+            inherit.CheckedChanged+=delegate{if(!loading){loading=true;try{if(inherit.Checked)pattern.Text=store.RuleFor("");}finally{loading=false;}ApplyRule();}};
+            pattern.TextChanged+=delegate{ApplyRule();};name.TextChanged+=delegate{Preview();};
+            activate.CheckedChanged+=delegate{ApplyRule();};
+            automatic.CheckedChanged+=delegate{
+                if(loading)return;
+                try{
+                    store.Configure("",store.RuleFor(""),false,false,automatic.Checked);
+                    Updated=true;
+                }catch(Exception ex){
+                    loading=true;automatic.Checked=!automatic.Checked;loading=false;
+                    feedback.ForeColor=SnapUi.Danger;feedback.Text="自动清理未更改。"+ex.Message;
+                }
+            };
             groups.SelectedIndex=create?groups.Items.Count-1:1+Array.IndexOf(custom,initial??store.Active);
             Shown+=delegate{if(NewGroup)name.Focus();};
         }
@@ -275,8 +301,8 @@ namespace DefuSnap
             field.BorderStyle=BorderStyle.None;
             field.ForeColor=SnapUi.Ink;
             field.MouseEnter+=delegate{if(!field.Focused)field.BackColor=SnapUi.Hover;Invalidate();};
-            field.MouseLeave+=delegate{field.BackColor=Color.White;Invalidate();};
-            field.GotFocus+=delegate{field.BackColor=Color.White;Invalidate();};
+            field.MouseLeave+=delegate{field.BackColor=SnapUi.Surface;Invalidate();};
+            field.GotFocus+=delegate{field.BackColor=SnapUi.Surface;Invalidate();};
             field.LostFocus+=delegate{Invalidate();};
         }
         void PaintField(Graphics g,TextBox field,Rectangle bounds)
@@ -317,6 +343,10 @@ namespace DefuSnap
             caption.Text=NewGroup?"组名":Daily?"每天创建日期组，新组默认沿用此规则。":"当前组「"+NameKey+"」  ·  可单独设置或跟随全局规则";
             if(NewGroup)name.Clear();
             remove.Visible=!NewGroup&&!Daily;
+            createGroup.Visible=NewGroup;
+            AcceptButton=NewGroup?(IButtonControl)createGroup:CancelButton;
+            feedback.ForeColor=SnapUi.Muted;
+            feedback.Text=NewGroup?"填好组名和规则，点「新建历史组」创建。":"修改有效的命名规则或切换保存组后自动生效。";
             activate.Text=Daily?"接下来的截图按日期自动分组":"接下来的截图保存到此组";
             activate.Checked=NewGroup||store.Active==NameKey;
             activate.Enabled=NewGroup||store.Active!=NameKey;
@@ -341,9 +371,25 @@ namespace DefuSnap
                 sample.Text="示例   "+value+".png";
             }catch(ArgumentException ex){sample.ForeColor=SnapUi.Danger;sample.Text=ex.Message;}
         }
+        void ApplyRule(){
+            if(loading)return;
+            Preview();
+            if(NewGroup)return;
+            try{
+                if((Daily || !inherit.Checked) && pattern.Text.Length==0)throw new ArgumentException("请输入文件命名规则。");
+                store.Configure(NameKey,Rule,activate.Checked,false,automatic.Checked);
+                activate.Enabled=store.Active!=NameKey;
+                Updated=true;
+                feedback.ForeColor=SnapUi.Muted;feedback.Text="已自动保存，下一张截图使用当前保存组的规则。";
+            }catch(Exception ex){
+                loading=true;
+                try{activate.Checked=store.Active==NameKey;}finally{loading=false;}
+                feedback.ForeColor=SnapUi.Danger;feedback.Text="仍用上次的设置。"+ex.Message;
+            }
+        }
         void Forget()
         {
-            if(MessageBox.Show(this,"删除此空组的命名设置？若它是当前组，之后将自动按日期分组。","删除空组",
+            if(SnapPrompt.Show(this,"删除此空组的命名设置？若它是当前组，之后将自动按日期分组。","删除空组",
                 MessageBoxButtons.OKCancel,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.OK)Save(true);
         }
         void Save(bool forget)
@@ -353,9 +399,10 @@ namespace DefuSnap
                 if(NewGroup&&!HistoryStore.CustomName(NameKey))throw new ArgumentException("请输入有效组名。不可留空，也不能与日期组名称相同。");
                 if((Daily||!inherit.Checked)&&pattern.Text.Length==0&&!forget)throw new ArgumentException("请输入文件命名规则。");
                 store.Configure(NameKey,Rule,activate.Checked,forget,automatic.Checked);
+                Updated=true;
                 DialogResult=DialogResult.OK;
                 if(!Modal)Close();
-            }catch(Exception ex){MessageBox.Show(this,ex.Message,"历史组设置未保存",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
+            }catch(Exception ex){SnapPrompt.Show(this,ex.Message,"历史组设置未保存",MessageBoxButtons.OK,MessageBoxIcon.Warning);}
         }
         protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing)u.Dispose();}
     }
