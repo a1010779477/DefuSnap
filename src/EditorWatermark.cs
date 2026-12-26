@@ -7,27 +7,57 @@ namespace DefuSnap
     internal sealed partial class EditorForm
     {
         TimeWatermark captureWatermark;
+        TimeWatermark timeStyle;
         DateTime captureTime;
         CustomWatermark customMark;
+        CustomWatermark customStyle;
         readonly CustomWatermark.Tile watermarkTile=new CustomWatermark.Tile();
-        Bitmap customImage; // Borrowed from SnapContext for the duration of this edit.
+        Bitmap customImage,ownedMarkImage;
         Point markStart;
         PointF markOffset;
         Rectangle markSpace;
 
         internal void SetCaptureWatermark(TimeWatermark value,DateTime time)
         {
-            captureWatermark=value.Enabled?value.Copy():null;
+            timeStyle=value.Copy();
+            captureWatermark=timeStyle.Enabled?timeStyle:null;
             captureTime=time;
         }
-        internal void SetOtherWatermark(CustomWatermark value,Bitmap image)
+        internal void SetOtherWatermark(CustomWatermark value,Bitmap image,bool takeOwnership=false)
         {
             watermarkTile.Dispose();
+            if(ownedMarkImage!=null && ownedMarkImage!=image)ownedMarkImage.Dispose();
+            // The default image belongs to SnapContext. A picture chosen in the
+            // one-shot editor belongs to this window and never replaces that default.
+            ownedMarkImage=takeOwnership?image:null;
+            customStyle=value.Copy();
             bool usable=value.UseImage?image!=null:!String.IsNullOrWhiteSpace(value.Text);
-            customMark=value.Enabled && usable && value.Transparency<100?value.Copy():null;
+            customMark=value.Enabled && usable && value.Transparency<100?customStyle:null;
             customImage=customMark!=null && value.UseImage?image:null;
         }
         bool HasWatermark {get{return (captureWatermark!=null || customMark!=null) && DirectAction!="ocr";}}
+
+        bool CanEditWatermark {get{return (!panoramic || timeStyle!=null) && DirectAction==null;}}
+        void EditWatermark()
+        {
+            if(!CanEditWatermark || selection.IsEmpty || consumed || fastBusy)return;
+            tip=hovered=null;tipTimer.Stop();Invalidate();
+            using(var dialog=new SettingsForm(timeStyle,customStyle,captureTime)){
+                dialog.TopMost=TopMost;
+                ShowEditorDialog(dialog,mouse);
+                if(!IsDisposed)ApplyCaptureWatermark(dialog);
+            }
+            if(!IsDisposed){Activate();RefreshHover();Invalidate();}
+        }
+        void ApplyCaptureWatermark(SettingsForm dialog)
+        {
+            if(dialog.DialogResult!=DialogResult.OK)return;
+            var other=dialog.OtherWatermark;
+            var image=other.Enabled && other.UseImage?dialog.TakeWatermarkPicture():null;
+            SetCaptureWatermark(dialog.Watermark,captureTime);
+            SetOtherWatermark(other,image,true);
+            LayoutTools();
+        }
 
         bool SeparateClock {get{return captureWatermark!=null && customMark!=null && customMark.Repeated && !IsShaped;}}
 

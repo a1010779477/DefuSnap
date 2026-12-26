@@ -21,6 +21,11 @@ namespace DefuSnap
         bool showHints = true, capturing, rackEnabled;
         bool topmost = true, pinToRack;
         internal bool ShowShadow=true;
+        internal PinBorder Border=new PinBorder();
+        internal void ApplyAppearance(DesktopPinOptions options){
+            ShowShadow=options.Shadow;
+            Border=options.Border;
+        }
         internal bool ToRack {get{return RackEnabled && pinToRack;}}
         int pinTransparency;
         internal int PinTransparency {
@@ -53,10 +58,15 @@ namespace DefuSnap
                 rackEnabled=value;
                 if(!value){
                     reveal=resume=beforeSuspend=false;
+                    // The settings preview may still be borrowing the rack pages.
+                    ClosePreview();
                     strip.Dismiss();
-                    // Moving off the rack must not discard the pinned pictures.
-                    var onRack=Pages.FindAll(p=>!Floating(p));
-                    for(int i=0;i<onRack.Count;i++) Float(onRack[i],onRack[i].LastBounds,i,onRack.Count);
+                    Pages.RemoveAll(page=>{
+                        if(Floating(page))return false;
+                        strip.Forget(page);
+                        page.Dispose();
+                        return true;
+                    });
                 } else if(Pages.Count>0) {
                     strip.WarmFirst();
                     reveal=true;

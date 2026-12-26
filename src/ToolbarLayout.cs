@@ -10,7 +10,7 @@ namespace DefuSnap
     {
         static readonly string[] editorDefaults={
             "Box","Oval","Arrow","Line","Dash","Polyline","Pen","Text","Number","Lens","Eraser","clearAll",
-            "Mask","Long","ratio","Crop","ocr","pin","history","undo","redo","save","cancel","confirm"
+            "Mask","Long","ratio","Crop","Transform","watermark","ocr","scan","pin","history","undo","redo","save","cancel","confirm"
         };
         static readonly string[] trayDefaults={"截图","延时截图","只识别文字","剪切板钉图","历史截图","设置","使用说明","图片功能","运行日志","关闭全部钉图"};
         readonly string[] defaults;
@@ -57,6 +57,9 @@ namespace DefuSnap
                 foreach(string key in defaults)if(!result.order.Contains(key)){
                     // Upgrade existing toolbars without moving the user's other tools.
                     if(key=="clearAll")result.order.Insert(result.order.IndexOf("Eraser")+1,key);
+                    else if(key=="Transform")result.order.Insert(result.order.IndexOf("Crop")+1,key);
+                    else if(key=="watermark")result.order.Insert(result.order.IndexOf("Transform")+1,key);
+                    else if(key=="scan")result.order.Insert(result.order.IndexOf("ocr")+1,key);
                     else result.order.Add(key);
                 }
                 return result;

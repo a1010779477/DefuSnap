@@ -12,7 +12,12 @@ namespace DefuSnap
         internal Rectangle? DesktopOrigin {
             get {
                 if(panoramic)return null;
-                var r=selection;r.Offset(area.Location);return r;
+                var r=selection;r.Offset(area.Location);
+                if(outputTransform.SwapsAxes){
+                    r.Size=new Size(r.Height,r.Width);
+                    if(!area.Contains(r))return null; // Fit tall rotated pins using the normal placement rule.
+                }
+                return r;
             }
         }
 
@@ -27,6 +32,7 @@ namespace DefuSnap
                     g.DrawImageUnscaled(source,-selection.X,-selection.Y);
                 }
                 if(!BakeForHistory(background,selection))return;
+                if(!outputTransform.Identity)TransformHistory(background);
                 byte[] png=Exporter.Png(background);
                 using(var buffer=new MemoryStream())
                 using(var w=new BinaryWriter(buffer,Encoding.UTF8)){

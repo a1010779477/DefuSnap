@@ -15,6 +15,7 @@ param([ValidateSet('all','x64','x86')][string]$Platform='all')
 
 Set-StrictMode -Version 2
 $ErrorActionPreference = 'Stop'
+$barcode = & "$PSScriptRoot\..\third_party\ZXing.Net\CompilerOptions.ps1"
 $platforms = if ($Platform -ne 'all') {
     if ($Platform -eq 'x64' -and ![Environment]::Is64BitOperatingSystem) { throw '需要 64 位 Windows 才能运行 x64 测试。' }
     $Platform.ToLowerInvariant()
@@ -23,7 +24,9 @@ $platforms = if ($Platform -ne 'all') {
 $src = Join-Path (Split-Path -Parent $PSScriptRoot) 'src'
 $sources = (Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName
 $test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs','TestV140.cs','TestPinStack.cs','TestClipboardPin.cs','TestGlobalHotkeys.cs','TestLayout.cs',
-    'TestEditor210.cs','TestLong210.cs','TestAutoPan.cs','TestWordPan.cs','TestFastPan.cs','TestPins210.cs','TestHistory210.cs','TestLens220.cs','TestLong220.cs','TestTheme220.cs','TestPreferences220.cs','TestTimeWatermark.cs','TestWatermarkCapture.cs','TestCustomWatermark.cs','TestWatermarkImages.cs','TestOtherWatermark.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    'TestEditor210.cs','TestLong210.cs','TestAutoPan.cs','TestWordPan.cs','TestFastPan.cs','TestPins210.cs','TestHistory210.cs','TestLens220.cs','TestLong220.cs','TestTheme220.cs','TestPreferences220.cs','TestTimeWatermark.cs','TestWatermarkCapture.cs','TestCustomWatermark.cs','TestWatermarkImages.cs','TestOtherWatermark.cs',
+    'TestCapture230.cs','TestHotkeys230.cs','TestPins230.cs','TestTransforms230.cs','TestMarkDialog230.cs',
+    'TestQuickSetting240.cs','TestQuickCapture240.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
 if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
 
@@ -50,7 +53,7 @@ foreach ($arch in $platforms) {
         $exe = Join-Path $stage 'TestCore.exe'
         $appManifest = Join-Path $stage 'TestCore.manifest'
         [IO.File]::WriteAllText($appManifest,$xml,[Text.UTF8Encoding]::new($false))
-        & $compiler /nologo /codepage:65001 /define:TEST_LAYOUT /unsafe+ /optimize+ /target:exe /main:DefuSnap.TestCore "/platform:$arch" "/out:$exe" "/win32manifest:$appManifest" "/resource:$src\Brand.png,Defu.Brand.png" "/resource:$src\Author.jpg,Defu.Author.jpg" "/resource:$src\Group.jpg,Defu.Group.jpg" "/resource:$src\Guide.txt,Defu.Guide.txt" /reference:System.Security.dll @refs $sources @test
+        & $compiler /nologo /codepage:65001 /define:TEST_LAYOUT /unsafe+ /optimize+ /target:exe /main:DefuSnap.TestCore "/platform:$arch" "/out:$exe" "/win32manifest:$appManifest" "/resource:$src\Brand.png,Defu.Brand.png" "/resource:$src\Author.jpg,Defu.Author.jpg" "/resource:$src\Group.jpg,Defu.Group.jpg" "/resource:$src\Guide.txt,Defu.Guide.txt" /reference:System.Security.dll @barcode @refs $sources @test
         if ($LASTEXITCODE) { throw "$arch 编译失败。" }
         & $exe $arch
         if ($LASTEXITCODE) { throw "$arch 测试失败。" }

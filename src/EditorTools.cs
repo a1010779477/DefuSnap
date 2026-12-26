@@ -37,6 +37,9 @@ namespace DefuSnap
             if(key=="undo" && bends.Count>0){bends.RemoveAt(bends.Count-1);LayoutTools();Invalidate();return;}
             if (key.StartsWith("txt")) { TextCommand(key); return; }
             if (key=="ocr") { RecognizeSelection(); return; }
+            if (key=="scan") { ScanSelection(); return; }
+            if (key=="watermark") { EditWatermark(); return; }
+            if (key=="Transform") { OpenTransformMenu(primary.Find(b=>b.Key==key).R); return; }
             if (key=="pin") { Finish(false,true); return; }
             if (key=="confirm") { Finish(false); return; }
             if (key=="save") { Finish(true); return; }
@@ -108,7 +111,7 @@ namespace DefuSnap
 
         void ApplyToolbar(ToolbarLayout draft)
         {
-            bool exitTool=primary.Exists(b=>b.Lit && draft.IsHidden(b.Key));
+            bool exitTool=primary.Exists(b=>b.Key!="watermark" && b.Lit && draft.IsHidden(b.Key));
             Toolbar=draft;
             if(exitTool)Choose(Mode.Select);
             else {LayoutTools();RefreshHover();Invalidate();}
@@ -122,6 +125,8 @@ namespace DefuSnap
                 case "Lens":return "局部放大"; case "Eraser":return "橡皮擦"; case "Mask":return "马赛克贴画";
                 case "clearAll":return "一键清除";
                 case "Long":return "长截图"; case "ratio":return "比例与形状"; case "Crop":return "裁剪";
+                case "Transform":return "旋转与镜像"; case "scan":return "识别码";
+                case "watermark":return "水印截图";
                 case "ocr":return "文字识别"; case "pin":return "钉图"; case "history":return "历史截图";
                 case "undo":return "撤销"; case "redo":return "重做"; case "save":return "另存为";
                 case "cancel":return "取消截图"; case "confirm":return "完成"; default:return key;
@@ -145,8 +150,11 @@ namespace DefuSnap
                 case "clearAll": return Tool(key,34,"清","一键清除可编辑标注、马赛克和贴画  Ctrl+Delete",false,decals.Count==0 && bends.Count<2);
                 case "Mask": return Tool(key,78,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker);
                 case "Long": return !panoramic && !IsShaped?Tool(key,78,"长截图","竖向、横向或全向长截图",mode==Mode.Long):null;
-                case "ratio": return !panoramic?Tool(key,84,"比例 / 形状","坐标截图、固定比例、圆角矩形、正圆、椭圆、三角形、手绘套索和多边形"):null;
+                case "ratio": return !panoramic?Tool(key,84,"比例 / 形状","重复上次截图、坐标截图、固定比例、圆角矩形、正圆、椭圆、三角形、手绘套索和多边形"):null;
                 case "Crop": return panoramic?Tool(key,34,"","裁剪图片  C",mode==Mode.Crop):null;
+                case "Transform": return Tool(key,34,"","旋转与镜像 · 向左、向右旋转或水平、垂直镜像");
+                case "watermark": return CanEditWatermark?Tool(key,70,"水印截图","水印截图 · 调整本张的时间、文字或图片水印",HasWatermark):null;
+                case "scan": return Tool(key,36,"","离线识别二维码、条形码并复制内容");
                 case "ocr": return Tool(key,36,"","文字识别  O");
                 case "pin": return PinEnabled?Tool(key,36,"","钉图  I"):null;
                 case "history": return Tool(key,34,"","历史截图、二次编辑与拼图");
@@ -173,8 +181,11 @@ namespace DefuSnap
                 primary.Add(item);
             }
             primary.Add(Tool("customize",34,"","自定义工具栏 · 排序或隐藏工具"));
+            // Keep the full set usable at the editor's minimum logical width.
             if(BarWidth(primary)+2*U(9)>monitor.Width)
-                foreach(var button in primary)if(button.Width==34)button.Width=30;
+                foreach(var button in primary)if(button.Key=="watermark"){button.Width=40;button.Label="水印";}
+            for(int width=33;width>=26 && BarWidth(primary)+2*U(9)>monitor.Width;width--)
+                foreach(var button in primary)if(button.Width>width && button.Width<=36)button.Width=width;
         }
 
         void LayoutTools()
@@ -238,7 +249,7 @@ namespace DefuSnap
             if (secondary.Count!=0)
             {
                 int left=x+w/2;
-                foreach (ButtonItem b in primary) if (b.Lit) left=b.R.Left+b.R.Width/2;
+                foreach (ButtonItem b in primary) if (b.Lit && b.Key!="watermark") left=b.R.Left+b.R.Width/2;
                 int sw=BarWidth(secondary);
                 if (y+both+pad>monitor.Bottom) above=true;
                 if (y-h-gap-pad<monitor.Top) above=false;

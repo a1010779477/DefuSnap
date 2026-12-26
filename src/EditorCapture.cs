@@ -63,14 +63,14 @@ namespace DefuSnap {
         };
         const int FirstShortcut=13200;
         // Ratios and free-form outlines are mutually exclusive. Keep their
-        // selection together; never remember points or desktop coordinates.
+        // selection together. Never save desktop coordinates to preferences.
         void RestoreProfile(){
             int profile=Preference("Capture.Profile",0,ratioLabels.Length-1,1-profiles.Length);
             outline=profile<0?(Outline)(-profile):Outline.Rect;
             ratio=outline==Outline.Circle?1:Math.Max(0,profile);
         }
         internal void PrepareCapture(ScrollPopup popup,string action=null,bool autoDetect=true){
-            if(string.IsNullOrEmpty(action))RestoreProfile();
+            if(string.IsNullOrEmpty(action) || action=="quick")RestoreProfile();
             // Native menus still need input forwarding during manual selection.
             popupSnapshot=popup;protecting=true;
             candidates.Clear();currentTarget=0;candidate=downTarget=Rectangle.Empty;
@@ -198,7 +198,7 @@ namespace DefuSnap {
             PaintRatios(g);
         }
         Rectangle RatioBox(){
-            int w=U(618),h=U(42);
+            int w=U(734),h=U(42);
             int x=monitor.Left+(monitor.Width-w)/2,y=monitor.Bottom-h-U(50);
             if(!selection.IsEmpty){
                 x=bar.Left+(bar.Width-w)/2;
@@ -234,6 +234,7 @@ namespace DefuSnap {
             var rect=RatioBox();
             if((selection.IsEmpty||ratios)&&OverProfiles(mouse)){
                 if(CoordinateButton(rect).Contains(mouse)){EditCoordinates(0);return true;}
+                if(RepeatButton(rect).Contains(mouse)){RepeatCapture();return true;}
                 if(ProfilePress(rect))return true;
                 for(int i=0;i<ratioLabels.Length;i++)if(RatioButton(rect,i).Contains(mouse)){
                     if(!selection.IsEmpty){

@@ -137,6 +137,16 @@ namespace DefuSnap
                     }
                     using(var dialog=new ToolbarDialog(new ToolbarLayout()))InspectForm(dialog,"toolbar");
                     using(var dialog=new ToolbarDialog(new ToolbarLayout(true)))InspectForm(dialog,"tray");
+                    using(var dialog=new CodeResultDialog("https://example.org/path?a=12&b=34",delegate{}))InspectForm(dialog,"barcode");
+                    using(var bitmap=new Bitmap(file))
+                    using(var dialog=new TransformDialog(bitmap,true,true))InspectForm(dialog,"transform");
+                    using(var stamp=new SettingsForm(new TimeWatermark{Enabled=true},new CustomWatermark{Text="仅供本次使用"},new DateTime(2026,12,25,16,30,10))){
+                        InspectForm(stamp,"capture-time");
+                        stamp.ShowWatermarkTab(true);
+                        InspectForm(stamp,"capture-stamp");
+                        stamp.ConfigureOtherWatermark(new CustomWatermark{UseImage=true});
+                        InspectForm(stamp,"capture-picture");
+                    }
                     foreach(int corner in new[]{0,6}){
                         var desktop=new Rectangle(-1920,-500,4480,1940);
                         using(var dialog=new CoordinateDialog(desktop,new Rectangle(-30,40,800,600),corner))

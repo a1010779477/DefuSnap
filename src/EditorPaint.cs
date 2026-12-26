@@ -95,12 +95,12 @@ namespace DefuSnap
                 return;
             }
             if(IsClearButton(b.Key)){Label(g,b.Label,r,c,15,true);return;}
-            if(b.Key.StartsWith("ui") || b.Key=="ratio"){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
+            if(b.Key.StartsWith("ui") || b.Key=="ratio" || b.Key=="watermark"){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
             if(b.Key=="Number"){
                 using(var border=new Pen(c,Math.Max(1f,dpi*1.5f)))g.DrawEllipse(border,cx-U(10),cy-U(10),2*U(10),2*U(10));
                 Label(g,"序",r,c,12,true);return;
             }
-            if (b.Key=="ocr") {
+            if (b.Key=="ocr" || b.Key=="scan") {
                 using(var line=new Pen(c,Math.Max(1,dpi*1.4f))){
                     float radius=U(10),arm=U(4);
                     for(int a=-1;a<=1;a+=2)for(int d=-1;d<=1;d+=2) {
@@ -108,7 +108,7 @@ namespace DefuSnap
                         g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*radius,cy+d*(radius-arm));
                     }
                 }
-                Label(g,"文",r,c,14,true);return;
+                Label(g,b.Key=="ocr"?"文":"码",r,c,14,true);return;
             }
             if (b.Key.StartsWith("txt")) { PaintTextTool(g,b,c); return; }
             if (b.Key=="%") { Label(g, (scale*100).ToString(scale<.1f?"0.0":"0")+"%",r,dark,13,true); return; }
@@ -156,14 +156,14 @@ namespace DefuSnap
         {
             var state=g.Save();
             g.TranslateTransform(cx,cy);g.ScaleTransform(factor,factor);
-            if(key=="Number" || key=="ocr" || IsClearButton(key)){
+            if(key=="Number" || key=="ocr" || key=="scan" || IsClearButton(key)){
                 using(var pen=new Pen(color,1.4f))
                 using(var font=new Font("Microsoft YaHei UI",12,FontStyle.Bold,GraphicsUnit.Pixel))
                 using(var ink=new SolidBrush(color))
                 using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
                     if(key=="Number")g.DrawEllipse(pen,-10,-10,20,20);
-                    else if(key=="ocr")g.DrawRectangle(pen,-9,-9,18,18);
-                    g.DrawString(key=="Number"?"序":key=="ocr"?"文":"清",font,ink,PointF.Empty,fmt);
+                    else if(key=="ocr" || key=="scan")g.DrawRectangle(pen,-9,-9,18,18);
+                    g.DrawString(key=="Number"?"序":key=="ocr"?"文":key=="scan"?"码":"清",font,ink,PointF.Empty,fmt);
                 }
             }else if(key=="ratio"){
                 using(var pen=new Pen(color,1.5f)){
@@ -179,6 +179,17 @@ namespace DefuSnap
             {
                 p.StartCap=p.EndCap=LineCap.Round; p.LineJoin=LineJoin.Round;
                 switch (key) {
+                    case "Transform":
+                        g.DrawArc(p,-8,-8,16,16,18,281);
+                        g.DrawLine(p,4,-7,0,-7);g.DrawLine(p,4,-7,4,-11);
+                        g.DrawPolygon(p,new[]{new Point(0,-4),new Point(4,0),new Point(0,4),new Point(-4,0)});
+                        break;
+                    case "watermark":
+                        g.DrawEllipse(p,-3,-9,6,6);
+                        g.DrawLines(p,new[]{new Point(-2,-3),new Point(-2,0),new Point(-8,2),new Point(-8,5),
+                            new Point(8,5),new Point(8,2),new Point(2,0),new Point(2,-3)});
+                        g.DrawLine(p,-7,9,7,9);
+                        break;
                     case "pin":
                         g.RotateTransform(35);
                         g.DrawPolygon(p,new Point[]{new Point(-5,-8),new Point(5,-8),new Point(4,-6),new Point(4,-2),
@@ -364,7 +375,7 @@ namespace DefuSnap
             if (selection.IsEmpty && drag!=Drag.New && drag!=Drag.Resize) {
                 if(trace.Count>0){PaintTrace(g);return;}
                 PaintCandidate(g);
-                if(OverProfiles(mouse))return;
+                if(OverProfiles(mouse)){if(status!=null)PaintEditorExtras(g);return;}
                 int px=mouse.X+U(22),py=mouse.Y+U(26);
                 if (px+U(385)>monitor.Right) px=mouse.X-U(400);
                 if (py+U(32)>monitor.Bottom) py=mouse.Y-U(44);

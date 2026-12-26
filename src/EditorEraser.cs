@@ -19,7 +19,7 @@ namespace DefuSnap
             {
                 using(var path=(GraphicsPath)world.Clone())
                 using(var matrix=new Matrix()){
-                    matrix.Scale(1/d.Width,1/d.Height);
+                    matrix.Scale((d.Mirrored?-1:1)/d.Width,1/d.Height);
                     matrix.Rotate(-d.Angle);matrix.Translate(-d.X,-d.Y);
                     path.Transform(matrix);Nodes=path.PathPoints;Types=path.PathTypes;
                 }
@@ -40,7 +40,7 @@ namespace DefuSnap
         static RectangleF PlacedBounds(Decal d)
         {
             if(d.Kind==Mode.Arrow)using(var path=ArrowArea(d,0))using(var matrix=new Matrix()){
-                matrix.Translate(d.X,d.Y);matrix.Rotate(d.Angle);matrix.Scale(d.VectorScale,d.VectorScale);
+                matrix.Translate(d.X,d.Y);matrix.Rotate(d.Angle);matrix.Scale(d.Mirrored?-d.VectorScale:d.VectorScale,d.VectorScale);
                 var bounds=path.GetBounds(matrix);bounds.Inflate(1,1);return bounds;
             }
             float margin=d.IsMark && d.Kind!=Mode.Number && d.Kind!=Mode.Mask ?
@@ -85,6 +85,7 @@ namespace DefuSnap
             using(var solid=PathOf(d,true,0))
             using(var m=new Matrix()){
                 m.Translate(d.X,d.Y);m.Rotate(d.Angle);
+                if(d.Mirrored)m.Scale(-1,1);
                 var area=new Region(solid);
                 if(d.IsMark && d.Kind!=Mode.Number)
                     using(var resize=new Matrix()){
@@ -108,7 +109,7 @@ namespace DefuSnap
             if(mode==Mode.Sticker)mode=Mode.Select;
             RestoreToolStyle(mode);
             LayoutTools();RefreshHover();
-            BadgeNote("已清除全部标注  ·  "+SettingsForm.FormatHotkey(Shortcuts.Actual(Keys.Control|Keys.Z))+" 撤销");
+            BadgeNote(Shortcuts.Enabled?"已清除全部标注  ·  "+SettingsForm.FormatHotkey(Shortcuts.Actual(Keys.Control|Keys.Z))+" 撤销":"已清除全部标注");
         }
         void Erase()
         {

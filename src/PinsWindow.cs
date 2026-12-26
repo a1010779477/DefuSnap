@@ -17,7 +17,7 @@ namespace DefuSnap
         PinTools tools;
         readonly Timer dropView=new Timer {Interval=4000};
         readonly Timer dismiss=new Timer {Interval=90};
-        readonly int pad;
+        int pad {get{return P(7)+Shelf.Border.Padding;}}
         Point anchor;
         Rectangle image, origin;
         bool pressed, moving, exporting, dirty=true;
@@ -34,7 +34,7 @@ namespace DefuSnap
 
         public PinWindow(PinShelf shelf, PinnedPage item, Rectangle? at, int index, int count,bool stack=false) : base(shelf)
         {
-            page=item;pad=P(7);TopMost=item.OnTop;
+            page=item;TopMost=item.OnTop;
             image=at.HasValue && at.Value.Width>0 && at.Value.Height>0
                 ? at.Value : Place(page.Size, Screen.FromPoint(Cursor.Position).WorkingArea, index, count, pad);
             if (!SystemInformation.VirtualScreen.IntersectsWith(image))
@@ -134,7 +134,7 @@ namespace DefuSnap
                 // Capture the rendered pin once, never the desktop. A slider
                 // gesture then changes just the constant blend alpha.
                 PrepareView();
-                using(var b=Render(view,image.Size,pad,Shelf.ShowShadow,editingStamp,page.Size))
+                using(var b=RenderView())
                     opacitySurface=new LayerSurface(b);
             }
             dropView.Stop();dropView.Interval=750;dropView.Start();
@@ -153,7 +153,7 @@ namespace DefuSnap
             if (!Shelf.Active || IsDisposed || Shelf.Capturing) return;
             ReleaseOpacitySurface();
             PrepareView();
-            using(var b=Render(view,image.Size,pad,Shelf.ShowShadow,editingStamp,page.Size)){
+            using(var b=RenderView()){
                 Display(b,new Point(image.X-pad,image.Y-pad),Shelf.PinAlpha);
                 dirty=false;
             }
@@ -162,16 +162,27 @@ namespace DefuSnap
             if((long)view.Width*view.Height>=128*1024)dropView.Start();
             if(tools!=null && tools.Visible)tools.Open();
         }
-        internal static Bitmap Render(Bitmap pixels,Size size,int pad,bool shadow,PinStamp active=null,Size source=default(Size))
+        Bitmap RenderView(){
+            return Render(view,image.Size,pad,Shelf.ShowShadow,editingStamp,page.Size,Shelf.Border);
+        }
+        internal static Bitmap Render(Bitmap pixels,Size size,int pad,bool shadow,PinStamp active=null,Size source=default(Size),PinBorder border=null)
         {
             var result=new Bitmap(size.Width+2*pad,size.Height+2*pad,PixelFormat.Format32bppPArgb);
             try{
                 using(var g=Graphics.FromImage(result)){
                     var frame=new Rectangle(pad,pad,size.Width,size.Height);
+                    // Draw outside the image. The shadow follows the border's outer edge.
+                    int width=border==null?0:Math.Min(pad,border.Padding);
+                    int margin=pad-width;
                     if(shadow){
-                        for(int i=pad-1;i>=1;--i)
-                        using(var p=new Pen(Color.FromArgb(i==1?120:Math.Max(6,60-60*i/pad),17,36,57)))
-                            g.DrawRectangle(p,pad-i,pad-i,size.Width+i*2-1,size.Height+i*2-1);
+                        for(int i=margin-1;i>=1;--i)
+                        using(var p=new Pen(Color.FromArgb(i==1?120:Math.Max(6,60-60*i/margin),17,36,57)))
+                            g.DrawRectangle(p,margin-i,margin-i,size.Width+(width+i)*2-1,size.Height+(width+i)*2-1);
+                    }
+                    if(width>0){
+                        using(var p=new Pen(border.Ink))
+                            for(int i=1;i<=width;i++)
+                                g.DrawRectangle(p,pad-i,pad-i,size.Width+i*2-1,size.Height+i*2-1);
                     }
                     // Transparent pixels must also respond to drag/resize.
                     using(var hit=new SolidBrush(Color.FromArgb(1,255,255,255)))g.FillRectangle(hit,frame);

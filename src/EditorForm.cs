@@ -106,6 +106,7 @@ namespace DefuSnap
                 if(fastToken!=null)fastToken.Cancel();
                 tipTimer.Dispose();
                 watermarkTile.Dispose();
+                if(ownedMarkImage!=null)ownedMarkImage.Dispose();
                 ResetPreview();
                 Clear(undo); Clear(redo);
                 foreach (Bitmap img in assets) img.Dispose();
@@ -523,9 +524,18 @@ namespace DefuSnap
             {
                 AppLog.Fault("选区合成或导出",ex);
                 if (result!=null) result.Dispose();
+                if(DirectAction=="quick"){
+                    DirectAction=null;
+                    LayoutTools();RefreshHover();Invalidate();
+                }
                 SnapPrompt.Show(this,"导出失败，请尝试缩小选区或更换保存位置。\n"+ex.Message,"一得截图工具");
                 return;
             }
+            PublishFinished(result,pin);
+        }
+        void PublishFinished(Bitmap result,bool pin)
+        {
+            RememberCapture();
             consumed=true; StopCaptureKeys();Hide();
             try {
                 if(pin && PinEnabled && PinRequested!=null)PinRequested(result);

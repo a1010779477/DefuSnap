@@ -22,6 +22,10 @@ $builtVersion=$current.ProductVersion
 $family=if ($Platform -eq 'x86') { '{4A5695BE-4D16-4BEF-BA72-19AF4CE25DFF}' } else { '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}' }
 $trialFamily=if ($Platform -eq 'x86') { '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}' } else { '{8764BA15-E185-4AE1-878C-5222C632429B}' }
 $preview=$current.UpgradeCode -eq $trialFamily -and $builtVersion -eq '2.1.0'
+if ($builtVersion -in '2.3.0','2.4.0') {
+    $trialFamily=if ($Platform -eq 'x86') { '{CD50AAA6-CD4E-409B-8C73-41760D851306}' } else { '{546E39E0-1993-4434-B397-992F87A592DA}' }
+    $preview=$current.UpgradeCode -eq $trialFamily
+}
 if (!$preview -and ($current.UpgradeCode -ne $family -or [version]$builtVersion -lt [version]'2.0.0')) {
     throw "请选择与 $Platform 匹配的 MSI。"
 }

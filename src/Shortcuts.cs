@@ -28,12 +28,19 @@ namespace DefuSnap {
             new Binding("pinOcr","选取文字",Keys.O),new Binding("pinTop","切换置顶",Keys.I)
         };
         internal static bool DoubleClickEdit;
+        internal static bool Enabled=true;
         static Dictionary<string,Keys> active=Defaults();
         internal static Dictionary<string,Keys> Defaults(){
             var d=new Dictionary<string,Keys>();foreach(var b in All)d.Add(b.Id,b.Original);return d;
         }
         internal static Dictionary<string,Keys> Snapshot(){return new Dictionary<string,Keys>(active);}
-        internal static bool Match(Keys data,string id){Keys value;return active.TryGetValue(id,out value)&&value!=Keys.None&&data==value;}
+        internal static bool Match(Keys data,string id){Keys value;return Enabled&&active.TryGetValue(id,out value)&&value!=Keys.None&&data==value;}
+        // Retry every requested binding when resuming. During ordinary edits,
+        // an unchanged key still busy in another program must not block a save.
+        internal static Keys RequestedGlobal(bool enable,Keys wanted,Keys previous,Keys live){
+            if(!enable || (Enabled && wanted==previous && live==Keys.None))return Keys.None;
+            return wanted;
+        }
         internal static bool IsModifier(Keys k){
             return k==Keys.ControlKey || k==Keys.Menu || k==Keys.ShiftKey || k==Keys.LWin || k==Keys.RWin ||
                 k==Keys.LControlKey || k==Keys.RControlKey || k==Keys.LMenu || k==Keys.RMenu || k==Keys.LShiftKey || k==Keys.RShiftKey;
@@ -91,14 +98,16 @@ namespace DefuSnap {
             }
             return null;
         }
-        internal static string Encode(Dictionary<string,Keys> map){
+        internal static string Encode(Dictionary<string,Keys> map,bool? enabled=null){
             var entries=new List<string>();
             foreach(var b in All)entries.Add(b.Id+"="+(int)map[b.Id]);
+            if(!(enabled??Enabled))entries.Add("enabled=0");
             return string.Join(",",entries.ToArray());
         }
         internal static void Load(string raw,bool edit,Keys capture=Keys.None,Keys pin=Keys.None){
-            var d=Defaults();DoubleClickEdit=edit;
+            var d=Defaults();DoubleClickEdit=edit;Enabled=true;
             if(!string.IsNullOrEmpty(raw))foreach(string entry in raw.Split(',')){
+                if(entry=="enabled=0"){Enabled=false;continue;}
                 var pair=entry.Split('=');int k;
                 if(pair.Length!=2 || !d.ContainsKey(pair[0]) || !int.TryParse(pair[1],out k))continue;
                 if(Valid((Keys)k) || (k==0 && pair[0]=="clearAll"))d[pair[0]]=(Keys)k;
@@ -111,21 +120,25 @@ namespace DefuSnap {
             active=d;
         }
         internal static Keys Actual(Keys original){
-            foreach(var b in All)if(!b.Pin&&b.Original==original)return active[b.Id];return original;
+            foreach(var b in All)if(!b.Pin&&b.Original==original)return Enabled?active[b.Id]:Keys.None;return original;
         }
         internal static bool Translate(ref Keys pressed){
-            bool displaced=false;
+            bool displaced=!Enabled && pressed==(Keys.Control|Keys.Shift|Keys.Z);
             foreach(var b in All)if(!b.Pin){
-                if(active[b.Id]==pressed){pressed=b.Original;return false;}
+                if(Enabled && active[b.Id]==pressed){pressed=b.Original;return false;}
                 if(b.Original==pressed)displaced=true;
             }
             return displaced;
         }
         internal static string Hint(string s){
             if(string.IsNullOrEmpty(s))return s;
-            foreach(var b in All)if(!b.Pin && active[b.Id]!=b.Original){
+            foreach(var b in All)if(!b.Pin && (!Enabled || active[b.Id]!=b.Original)){
                 var name=SettingsForm.FormatHotkey(b.Original).Replace(" ","");
-                if(s.EndsWith(" "+name,StringComparison.Ordinal))return s.Substring(0,s.Length-name.Length)+SettingsForm.FormatHotkey(active[b.Id]);
+                if(s.EndsWith(" "+name,StringComparison.Ordinal)){
+                    string label=s.Substring(0,s.Length-name.Length);
+                    return Enabled?label+SettingsForm.FormatHotkey(active[b.Id]):label.TrimEnd();
+                }
+                if(!Enabled && s.Contains("  "+name+"    "))return s.Replace("  "+name+"    ","  ");
             }
             return s;
         }
@@ -136,7 +149,7 @@ namespace DefuSnap {
             var result=new List<Keys>();
             foreach(Keys original in defaults){
                 var key=Shortcuts.Actual(original);
-                if(!result.Contains(key))result.Add(key);
+                if(key!=Keys.None && !result.Contains(key))result.Add(key);
             }
             foreach(var b in Shortcuts.All)if(!b.Pin){
                 Keys k=Shortcuts.Actual(b.Original);if(k!=Keys.None && !result.Contains(k))result.Add(k);

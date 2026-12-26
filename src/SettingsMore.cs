@@ -25,7 +25,8 @@ namespace DefuSnap {
         string savedFolder,savedExtra;
         SnapButton textManual,textAuto,closePin,editPin;
         readonly SnapButton[] hdrChoices=new SnapButton[3];
-        Toggle ballToggle,stackToggle,clipboardToggle,detectToggle;
+        Toggle ballToggle,stackToggle,clipboardToggle,detectToggle,shortcutsToggle;
+        internal bool ShortcutsEnabled {get{return shortcutsToggle==null || shortcutsToggle.Checked;}}
         KeyBox clipboardBox;
         TextBox path;
         TrackBar fade,pinFade;
@@ -47,9 +48,9 @@ namespace DefuSnap {
         internal string Extra{
             get{
                 var desktop=new DesktopPinOptions(clipboardBox.Value,clipboardToggle.Checked,pinFade.Value,
-                    pinOptions.Shadow,pinOptions.AddToHistory,pinOptions.HideDuringCapture);
+                    pinOptions.Shadow,pinOptions.AddToHistory,pinOptions.HideDuringCapture,pinOptions.Border);
                 return (PinTopmost?"1":"0")+"|"+(PinToRack?"1":"0")+"|"+BallTransparency+"|"+hdr+"|"+
-                    (editDouble?"1":"0")+"|"+Shortcuts.Encode(Bindings)+"|"+(StackPins?"1":"0")+"|"+desktop.Encode();
+                    (editDouble?"1":"0")+"|"+Shortcuts.Encode(Bindings,ShortcutsEnabled)+"|"+(StackPins?"1":"0")+"|"+desktop.Encode();
             }
         }
         bool MoreDirty {get{return savedBall!=BallEnabled || savedRack!=Rack || savedText!=AutoText || savedDetect!=AutoDetect ||
@@ -71,21 +72,25 @@ namespace DefuSnap {
         void DoubleAction(bool edit){editDouble=edit;editPin.Highlight(edit);closePin.Highlight(!edit);Changed();}
         void CreateMore(Panel storage){
             var screen=pages[1];Header(screen,"截图与识别");
-            Card(screen,44,341,118,192,267);
+            Card(screen,44,354,106,168,230,292);
             const string detection="自动识别窗口和控件";
             const string description="开启后，指向窗口或控件，单击选中。关闭后只能手动拖选。";
-            Row(screen,54,detection,description,528);
-            detectToggle=Switch(screen,69,detection,true);
+            Row(screen,48,detection,description,528);
+            detectToggle=Switch(screen,63,detection,true);
             detectToggle.AccessibleDescription=description;
-            Row(screen,128,"文字识别","用识字快捷键或悬浮球时不存图",354);
-            textManual=u.Button(screen,"逐字选择","","record",u.R(354,137,107,37),delegate{SelectOCR(false);});
-            textAuto=u.Button(screen,"直接复制","","normal",u.R(470,137,105,37),delegate{SelectOCR(true);});
-            Row(screen,202,"HDR 防过曝","按显示器单独处理",273);
+            const string quickNote="仅对截图快捷键生效。选好区域后直接复制，无需点「完成」。";
+            Row(screen,110,"快速截图",quickNote,528);
+            quickToggle=Switch(screen,125,"快速截图",false);
+            quickToggle.AccessibleDescription=quickNote;
+            Row(screen,172,"文字识别","用识字快捷键或悬浮球时不存图",354);
+            textManual=u.Button(screen,"逐字选择","","record",u.R(354,181,107,37),delegate{SelectOCR(false);});
+            textAuto=u.Button(screen,"直接复制","","normal",u.R(470,181,105,37),delegate{SelectOCR(true);});
+            Row(screen,234,"HDR 防过曝","按显示器单独处理",273);
             string[] modes={"智能适配","强制开启","关闭"};
-            for(int i=0;i<3;i++){int j=i;hdrChoices[i]=u.Button(screen,modes[i],"","normal",u.R(273+103*i,212,97,37),delegate{SelectHDR(j);});}
-            Row(screen,276,"截图辅助线","进入截图时，横线和竖线立即跟随鼠标",528);
-            guideToggle=Switch(screen,291,"截图辅助线",true);
-            Note(screen,"辅助线默认开启，选定后隐藏，不会出现在复制或保存的图片中。",356);
+            for(int i=0;i<3;i++){int j=i;hdrChoices[i]=u.Button(screen,modes[i],"","normal",u.R(273+103*i,244,97,37),delegate{SelectHDR(j);});}
+            Row(screen,296,"截图辅助线","进入截图时，横线和竖线立即跟随鼠标",528);
+            guideToggle=Switch(screen,311,"截图辅助线",true);
+            Note(screen,"辅助线默认开启，选定后隐藏，不会出现在复制或保存的图片中。",359);
             Caption(screen,"按住左键拖动框选。少框了一块，单击选区外的目标位置即可扩展。",9,390,569,27,u.Mid,SnapUi.Muted);
             var pin=pages[3];
             Row(pin,196,"重叠钉图","首次拖放记住右上角。以后可右键钉图重设位置");
@@ -153,19 +158,29 @@ namespace DefuSnap {
                 ui.DrawSlider(e.Graphics,Width,y,x,pad,hover.Value,Focused&&ShowFocusCues);
             }
         }
+        void RefreshShortcutLabels(){
+            keyCaption.Text=ShortcutsEnabled?"单击右侧录入新的全局快捷键":"总开关已关闭，可在「快捷键」中开启";
+            ReflectDelay(seconds,useDelay);
+        }
         void CreateKeys(){
             var host=pages[2];
-            Header(host,"快捷键");
+            Caption(host,"快捷键",2,3,145,36,u.Title,SnapUi.Ink);
+            Caption(host,"快捷键总开关",187,3,119,36,u.Strong,SnapUi.Ink);
+            shortcutsToggle=new Toggle(u){AccessibleName="快捷键总开关",Bounds=u.R(311,8,46,25),Checked=Shortcuts.Enabled};
+            shortcutsToggle.CheckedChanged+=delegate{RefreshShortcutLabels();Changed();};
+            host.Controls.Add(shortcutsToggle);
+            RefreshShortcutLabels();
             Card(host,71,335,118,163,208,283);
             u.Button(host,"恢复默认","","normal",u.R(417,3,130,34),delegate{
                 applying=true;
                 try{
+                    shortcutsToggle.Checked=true;
                     foreach(var b in Shortcuts.All)boxes[b.Id].Stop(b.Original);
                     key.Stop(Keys.Control|Keys.Alt|Keys.F8);clipboardBox.Stop(Keys.F3);clipboardToggle.Checked=true;SetAccess(new AccessKeys());DoubleAction(false);
                 }finally{applying=false;}
                 Changed();
             });
-            Caption(host,"全局截图键在「通用设置」。单击按键框录入，录入后自动生效。",9,43,540,27,u.Small,SnapUi.Muted);
+            Caption(host,"截图键在「通用设置」。关闭总开关会暂停全局、编辑和钉图快捷键，保留键位。",9,43,540,27,u.Small,SnapUi.Muted);
             var defaults=new AccessKeys();
             clipboardBox=GlobalRow(host,"剪切板钉图",76,Keys.F3,out clipboardToggle);
             historyBox=GlobalRow(host,"历史截图",123,defaults.History,out historyToggle);

@@ -45,7 +45,7 @@ namespace DefuSnap
             var saved=AccessKeys.Parse(new AccessKeys(Keys.F5,false,Keys.F9,true).Encode());
             Check(saved.History==Keys.F5&&saved.ActiveHistory==Keys.None&&saved.ActiveRack==Keys.F9,"preserve disabled key");
             using(var ui=new SettingsForm(shot,false,10,0,null,delegate{return null;},delegate{},delegate{},delegate{},true,0)){
-                Check(ui.Text=="一得截图工具 · 2.2.0 正式版","release title");
+                Check(ui.Text=="一得截图工具 · 2.4.0 正式版","release title");
                 ui.ConfigureAccess(saved);
                 Check(ui.Access.Encode()==saved.Encode(),"load global keys");
                 ((CheckBox)Field(ui,"historyToggle")).Checked=true;

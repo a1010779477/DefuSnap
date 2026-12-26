@@ -33,7 +33,7 @@ internal sealed class InstallLocation : Form
             throw new ArgumentException("请选择一个不超过 150 个字符的独立文件夹。");
         if(new DriveInfo(Path.GetPathRoot(folder)).DriveType!=DriveType.Fixed)
             throw new ArgumentException("请选择本机固定磁盘中的文件夹。");
-        foreach(string branch in new[]{"","Preview140","Preview210"}){
+        foreach(string branch in new[]{"","Preview140","Preview210","Preview230"}){
             foreach(string suffix in new[]{"","-x86"}){
                 string other=@"Software\DefuSnap\Installer"+branch+suffix;
                 if(!Same(other,Key)&&Same(Registered(other),folder))

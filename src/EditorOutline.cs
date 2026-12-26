@@ -60,6 +60,7 @@ namespace DefuSnap
                 if(!AutoText)EnableEditing();
                 RecognizeSelection();
             }
+            else if(DirectAction=="quick")Finish(false);
             else if(DirectAction=="pin"){
                 if(PinEnabled)Finish(false,true);
                 else{Program.Error("请先在设置中开启钉图。");Close();}
@@ -88,6 +89,11 @@ namespace DefuSnap
             using(var divider=new Pen(edge,dpi))
                 g.DrawLine(divider,panel.Left+U(517),panel.Top+U(11),panel.Left+U(517),panel.Bottom-U(11));
             Label(g,"坐标截图",coordinates,sea,13,true);
+            var repeat=RepeatButton(panel);
+            ChoiceFace(g,repeat,false,repeat.Contains(mouse)?1:0);
+            using(var divider=new Pen(edge,dpi))
+                g.DrawLine(divider,panel.Left+U(613),panel.Top+U(11),panel.Left+U(613),panel.Bottom-U(11));
+            Label(g,"重复上次截图",repeat,sea,13,true);
             if(!profileMenu)return;
             Rectangle r=ProfileBox();PanelFace(g,r);
             for(int i=0;i<profiles.Length;i++){
@@ -99,6 +105,7 @@ namespace DefuSnap
         string SelectionHint(){
             if(outline==Outline.Free)return "按住左键画轮廓 · 松开自动闭合 · Esc 取消";
             if(outline==Outline.Polygon)return "逐点单击 · 双击或回车闭合 · 退格撤回";
+            if(DirectAction=="quick")return "快速截图 · 选好即复制 · Esc 退出";
             if(DirectAction=="ocr")return "框选后直接识别文字 · Esc 退出";
             if(DirectAction=="pin")return "框选后直接钉图 · Esc 退出";
             if(outline==Outline.Round)return "框选后拖动右上蓝色圆点调圆角";
@@ -210,6 +217,7 @@ namespace DefuSnap
         bool TraceKey(Keys key)
         {
             if(!NeedsTrace || !selection.IsEmpty)return false;
+            if(DirectAction=="quick" && trace.Count==0 && drag==Drag.None && key==(Keys.Control|Keys.A))return false;
             if(key==Keys.Escape){
                 if(trace.Count==0 && pendingShape==null)Close();
                 else ClearTrace();

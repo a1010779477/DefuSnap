@@ -113,17 +113,19 @@ namespace DefuSnap
             watermarkPreview=new SettingsPanel{Bounds=u.R(0,0,584,150),AccessibleName="时间水印实时预览"};
             host.Controls.Add(watermarkPreview);
             watermarkPreview.Paint+=DrawWatermarkPreview;
-            var clock=new Timer{Interval=1000};
-            clock.Tick+=delegate{
-                var now=DateTime.Now;
-                if(watermark.Format(previewTime)!=watermark.Format(now)){
-                    watermarkPreview.Invalidate();
-                    watermarkStyle.Invalidate();
-                }
-                previewTime=now;
-            };
-            watermarkPreview.VisibleChanged+=delegate{previewTime=DateTime.Now;clock.Enabled=watermarkPreview.Visible;};
-            watermarkPreview.Disposed+=delegate{clock.Dispose();};
+            if(!singleCapture){
+                var clock=new Timer{Interval=1000};
+                clock.Tick+=delegate{
+                    var now=DateTime.Now;
+                    if(watermark.Format(previewTime)!=watermark.Format(now)){
+                        watermarkPreview.Invalidate();
+                        watermarkStyle.Invalidate();
+                    }
+                    previewTime=now;
+                };
+                watermarkPreview.VisibleChanged+=delegate{previewTime=DateTime.Now;clock.Enabled=watermarkPreview.Visible;};
+                watermarkPreview.Disposed+=delegate{clock.Dispose();};
+            }
 
             Card(host,161,373,214,267,320);
             Caption(host,"显示内容",14,170,66,35,u.Strong,SnapUi.Ink);
@@ -299,7 +301,7 @@ namespace DefuSnap
                 }
             }finally{g.Restore(state);}
             u.Box(g,u.R(12,12,78,25),6,Color.FromArgb(137,9,38,63),Color.Empty);
-            u.Text(g,"实时预览",u.Small,Color.White,u.R(12,12,78,25),ContentAlignment.MiddleCenter);
+            u.Text(g,singleCapture?"效果预览":"实时预览",u.Small,Color.White,u.R(12,12,78,25),ContentAlignment.MiddleCenter);
         }
 
         void DrawWatermarkPreview(object sender,PaintEventArgs e)

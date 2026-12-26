@@ -65,11 +65,17 @@ function New-DefuSetup {
         [IO.File]::WriteAllLines("$stage\list.txt",[string[]]$lines,[Text.Encoding]::ASCII)
         $csc=Join-Path $env:windir 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
         $manifest=[IO.File]::ReadAllText("$src\DefuSnap.manifest").Replace('name="DefuSnap"','name="DefuSnap.Setup"')
+        $manifest=$manifest -replace '<assemblyIdentity version="[0-9.]+"',('<assemblyIdentity version="'+$version+'.0"')
         if ($Platform -eq 'x86') { $manifest=$manifest.Replace('processorArchitecture="amd64"','processorArchitecture="x86"') }
         [IO.File]::WriteAllText("$stage\Setup.manifest",$manifest)
         $trial=$current.UpgradeCode -in '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}','{8764BA15-E185-4AE1-878C-5222C632429B}'
         $suffix=if($trial){'Preview210'}else{''}
         $label=if($trial){' 试用版'}else{''}
+        if($current.UpgradeCode -in '{CD50AAA6-CD4E-409B-8C73-41760D851306}','{546E39E0-1993-4434-B397-992F87A592DA}'){
+            $trial=$true
+            $suffix='Preview230'
+            $label=" $version 试用版"
+        }
         $metadata='[assembly:System.Reflection.AssemblyVersion("'+$version+'.0")]'
         $metadata+='[assembly:System.Reflection.AssemblyFileVersion("'+$version+'.0")]'
         $displayVersion=if($trial){$version+'-preview'}else{$version}

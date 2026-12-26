@@ -103,7 +103,44 @@ namespace DefuSnap
 
         Rectangle CoordinateButton(Rectangle panel)
         {
-            return new Rectangle(panel.Left+U(519),panel.Top+U(5),panel.Width-U(526),panel.Height-U(10));
+            return new Rectangle(panel.Left+U(519),panel.Top+U(5),U(92),panel.Height-U(10));
+        }
+        Rectangle RepeatButton(Rectangle panel)
+        {
+            return new Rectangle(panel.Left+U(615),panel.Top+U(5),panel.Width-U(622),panel.Height-U(10));
+        }
+
+        // Only the last completed desktop selection, in absolute pixels. Never
+        // retain an editor, screenshot, undo buffer or annotation in this slot.
+        static Change lastCapture;
+        internal Rectangle? LongCaptureRegion;
+        void RememberCapture()
+        {
+            if(LongCaptureRegion.HasValue){
+                lastCapture=new Change{Rect=LongCaptureRegion.Value,Rounding=rounding};return;
+            }
+            if(panoramic || selection.IsEmpty)return;
+            var state=SelectionState();
+            state.Rect.Offset(area.Location);
+            if(contour!=null)state.Path=(PointF[])contour.Clone();
+            lastCapture=state;
+        }
+        void RepeatCapture()
+        {
+            var state=lastCapture;
+            if(state==null){BadgeNote("请先完成一次截图");return;}
+            if(!area.Contains(state.Rect)){
+                BadgeNote("上次选区超出当前桌面，请重新框选");return;
+            }
+            if(pendingShape!=null)Remember(pendingShape);
+            else if(!selection.IsEmpty)RememberSelection();
+            pendingShape=null;trace.Clear();active=-1;
+            RestoreSelection(state);
+            selection.Offset(-area.Left,-area.Top);
+            if(contour!=null)contour=(PointF[])contour.Clone();
+            status=null;LocateSelection();
+            Choose(Mode.Select);
+            CompleteDirect();
         }
         int CoordinateCorner(Point p)
         {

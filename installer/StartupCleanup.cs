@@ -12,7 +12,8 @@ internal static class StartupCleanup
         if (args.Length != 2 || !Path.IsPathRooted(args[0]) ||
             !String.Equals(Path.GetFileName(args[0]), "DefuSnap.exe", StringComparison.OrdinalIgnoreCase)) return 1;
         string name = args[1];
-        if (name != "DefuSnap" && name != "DefuSnapPreview210" && !name.StartsWith("DFLab_", StringComparison.Ordinal)) return 1;
+        if (name != "DefuSnap" && name != "DefuSnapPreview210" && name != "DefuSnapPreview230" &&
+            !name.StartsWith("DFLab_", StringComparison.Ordinal)) return 1;
         try
         {
             using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))

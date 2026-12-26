@@ -5,19 +5,19 @@
 <h1 align="center">一得截图工具</h1>
 
 <p align="center">
-  <strong>Windows · 2.2.0 正式版</strong><br>
-  截下讲义，把公式放大到旁边，给截图加上时间或自己的水印。长截图、拼图和文字识别都在本机完成。
+  <strong>Windows · 2.4.0 正式版</strong><br>
+  开启快速截图，框选松手就能复制。课件翻页后，还能截同一块板书。长截图、拼图、识字和识码都在本机完成。
 </p>
 
 <p align="center">
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-2.2.0-x64-Setup.exe"><strong>下载 64 位安装包</strong></a>　·
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-2.2.0-x86-Setup.exe"><strong>下载 32 位安装包</strong></a>　·
-  <a href="#下载与升级">单文件与免安装版</a>　·
-  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v2.2.0">全部文件</a>
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-2.4.0-x64-Setup.exe"><strong>下载 64 位安装包</strong></a>　·
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-2.4.0-x86-Setup.exe"><strong>下载 32 位安装包</strong></a>　·
+  <a href="#下载与升级">单文件与便携版</a>　·
+  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v2.4.0">全部文件</a>
 </p>
 
 <p align="center">
-  <a href="docs/一得截图工具-2.2.0-更新内容介绍.txt">新版变化</a> ·
+  <a href="docs/一得截图工具-2.4.0-更新内容介绍.txt">新版变化</a> ·
   <a href="src/Guide.txt">使用说明书</a> ·
   <a href="#一张截图的三种用法">快速上手</a> ·
   <a href="#常用快捷键">快捷键</a> ·
@@ -28,34 +28,36 @@
 
 > **第一次用**　按 `Ctrl + Alt + F8`，拖出范围，按 `Enter` 复制。复制一段文字或图片后，按 `F3` 钉到桌面。
 >
-> **从 2.1.0 升级**　先右键点托盘图标退出旧版，再运行同位数安装包。建议沿用原安装位置，继续使用正式版的设置、快捷键和历史。
+> **从 2.2.0 升级**　先右键点托盘图标退出旧版，再运行同位数安装包。建议沿用原安装位置，继续使用正式版的设置、快捷键和历史。
+>
+> **快速截图默认关闭**　在「截图与识别」打开「快速截图」，再按截图快捷键，框好范围松开鼠标就会复制。要临时标注或修改水印，点主窗口「开始截图」或左键点托盘图标即可。
 
 ## 下载与升级
 
 在 Windows「设置 → 系统 → 关于」里看「系统类型」。新用户按系统位数选一行，已有安装版的用户选择与原软件位数相同的安装包。
 
-| Windows | 安装包，创建快捷方式 | 单文件，直接运行 | 免安装 ZIP，数据随目录移动 |
+| Windows | 安装包，创建快捷方式 | 单文件，直接运行 | 便携版 ZIP，数据随目录移动 |
 | --- | --- | --- | --- |
-| 64 位 Windows 10 / 11 | [DefuSnap-2.2.0-x64-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-2.2.0-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap.exe) | [DefuSnap.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap.zip) |
-| 32 位 Windows 10 | [DefuSnap-2.2.0-x86-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-2.2.0-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-x86.exe) | [DefuSnap-x86.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-x86.zip) |
+| 64 位 Windows 10 / 11 | [DefuSnap-2.4.0-x64-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-2.4.0-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap.exe) | [DefuSnap.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap.zip) |
+| 32 位 Windows 10 | [DefuSnap-2.4.0-x86-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-2.4.0-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-x86.exe) | [DefuSnap-x86.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-x86.zip) |
 
 - **安装包**　运行 `-Setup.exe`，选择安装文件夹。只为当前 Windows 账户安装，并创建桌面和开始菜单快捷方式。默认位置为 `%LOCALAPPDATA%\Programs\DefuSnap`，32 位版的文件夹名为 `DefuSnap-x86`。
 - **单文件**　下载 EXE 后直接运行，沿用本机正式版的设置、历史和自定义贴画。原来就用单文件的用户，退出旧版后替换 EXE 即可。
-- **免安装 ZIP**　完整解压到可写的文件夹，再运行里面的 EXE。保留同级的 `DefuSnap.portable` 标志文件，设置和历史默认放在这个文件夹里。要换位置，先退出程序，再移动整个文件夹。升级旧的正式版 ZIP 时，先备份整个文件夹，再用新版中的同名文件替换程序和说明，保留 `Data` 和「历史截图」。
+- **便携版（免安装 ZIP）**　完整解压到可写的文件夹，再运行里面的 EXE。保留同级的 `DefuSnap.portable` 标志文件，设置和历史默认放在这个文件夹里。要换位置，先退出程序，再移动整个文件夹。升级旧的正式版 ZIP 时，先备份整个文件夹，再用新版程序替换同名 EXE，放入随附的两份新版说明，保留 `Data` 和「历史截图」。
 - **换安装位置后找不到旧图**　保留原文件夹，在「历史与存储 → 更改路径」选原来的历史目录。程序会迁移当前历史并合并内容，操作前请先备份两边的目录。
 - **早期正式版**　原「德芙截图工具」现名「一得截图工具」。从 1.3.0 升级也请先退出旧版，使用同位数安装包。仓库和下载文件名继续沿用 DefuSnap。
-- **用过试用版**　请先从托盘退出，避免占用快捷键。安装版和单文件 EXE 沿用本机原有的正式版数据。请保留试用版目录，正式版不会自动导入试用版的设置、截图和水印图片。
+- **切换版本**　请先从托盘退出正在运行的程序，避免占用快捷键。安装版和单文件 EXE 沿用本机原有的正式版数据。其他独立版本的设置、截图和水印图片不会自动导入，请保留原目录。
 - **运行环境**　需要 .NET Framework 4.8 或更高的 4.x 版本。若 OCR 提示运行库缺失，请安装与软件位数一致的 Microsoft Visual C++ v14 运行库。32 位版处理大图时可用内存较少。
 
-三种下载方式都含离线识别模型。可单独下载 [2.2.0 更新内容介绍 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-2.2.0-Changes.txt) 和 [使用说明书 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/DefuSnap-2.2.0-Guide.txt)。
+三种下载方式都含离线识别模型。可单独下载 [2.4.0 更新内容介绍 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-2.4.0-Changes.txt) 和 [使用说明书 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/DefuSnap-2.4.0-Guide.txt)。
 
 <details>
 <summary>核对 SHA-256、处理早期安装版与卸载</summary>
 
-程序未数字签名。从本次发布下载 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v2.2.0/SHA256SUMS.txt)，在下载文件夹打开 PowerShell，核对计算结果与同名文件的记录。以 64 位安装包为例。
+程序未数字签名。从本次发布下载 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v2.4.0/SHA256SUMS.txt)，在下载文件夹打开 PowerShell，核对计算结果与同名文件的记录。以 64 位安装包为例。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.4.0-x64-Setup.exe
 ```
 
 早期安装版若遇到卸载错误 2228，请先退出软件，运行同位数的 EXE 安装包。安装程序内含早期版本的兼容处理。免安装版不会替换系统中登记的安装版。
@@ -68,7 +70,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 
 打开主窗口，点「开始截图」或按全局截图键。移动鼠标查看高亮窗口或控件，`Tab` 和 `Shift + Tab` 前后切换。单击选中，或按住左键拖出一个矩形。只想自己拖选，可在「截图与识别」关闭「自动识别窗口和控件」。
 
-**设置自动保存**　修改画质、延时、快捷键等设置后即生效。拖动滑块可预览，松开后保存。下文部分图示来自 2.0.0，按钮和设置以 2.2.0 的文字说明为准。
+**设置自动保存**　修改画质、延时、快捷键等设置后即生效。拖动滑块可预览，松开后保存。下文部分图示来自 2.0.0，按钮和设置以 2.4.0 的文字说明为准。
 
 | 我想做什么 | 选好区域后 | 得到什么 |
 | --- | --- | --- |
@@ -82,13 +84,15 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 
 ![一得截图工具主窗口和通用设置](pictures/2-main.png)
 
-**按场景查找**　[精准框选](#精准框选) · [标注与打码](#标注与打码) · [时间与水印](#时间与水印) · [桌面钉图](#桌面钉图) · [悬浮球](#悬浮球) · [离线文字识别](#离线文字识别) · [长截图](#长截图) · [历史与批量保存](#历史与批量保存) · [导入与拼图](#导入与拼图)
+**按场景查找**　[精准框选](#精准框选) · [标注与打码](#标注与打码) · [时间与水印](#时间与水印) · [桌面钉图](#桌面钉图) · [悬浮球](#悬浮球) · [离线识码](#离线识码) · [离线文字识别](#离线文字识别) · [长截图](#长截图) · [历史与批量保存](#历史与批量保存) · [导入与拼图](#导入与拼图)
 
 ## 精准框选
 
 **对齐边缘**　启动截图时，鼠标所在处会立即显示十字辅助线。框好后隐藏，拖动选区或调整边角时重新出现。辅助线默认开启，成图里看不到。可在「截图与识别」里关闭。
 
 **少框了一行**　回到选择状态，在选区外点一下遗漏的位置，边框就会扩过去。拖边缘或角点微调。普通截图直接改选区，`Ctrl + A` 选整个画面。
+
+**连续截同一块板书**　完成一张截图，翻到下一页，再按截图快捷键，点「坐标截图」右边的「重复上次截图」。软件会在新画面中选中原来的位置、大小和轮廓。普通截图可继续调整，快速截图会直接复制。退出软件后清空选区记录。
 
 **需要固定尺寸**　在底部点「坐标截图」。下图中，左上角填 `240, 136`，右下角填 `1420, 866`，得到 1180 × 730 像素的选区。确认后可继续标注。右键点选区的任一角，只改这一角的坐标，对角保持不动。按 `Ctrl + Z` 撤回。
 
@@ -115,6 +119,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 
 ## 标注与打码
 
+**旋转与镜像**　框好范围，点工具栏的「旋转与镜像」。向左或向右旋转 90°，也可选择水平或垂直镜像。确认预览后点「完成并复制」，标注和水印会跟着图片一起变换。
+
 按 `R` 框住公式，按 `A` 从 9 种箭头中选一种绕开题干。`J` 可连续标序号，按 `G` 可在「引导线放大」和「原地放大」之间切换。软件会分别记住标注样式、放大镜形状和倍数、擦除方式及打码效果。新图的序号从 1 开始。
 
 **小字和放大图一起看**　按 `G` 选「引导线放大」，先圈出小字，再把放大图拖到旁边的空白处。两条引导线和渐变阴影会跟着移动。拖小圈可以换内容，拉角点或滚动滚轮调整大小。
@@ -136,7 +142,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 
 ![管理内置与自定义贴画](pictures/2-stickers.png)
 
-选区下方点「…」，拖动调整顺序，取消勾选隐藏工具。键盘可用空格切换勾选，`Ctrl + 方向键` 排序。调整后自动保存。隐藏按钮仍能通过快捷键调用，「…」始终保留。
+选区下方点「…」，拖动调整顺序，取消勾选隐藏工具。键盘可用空格切换勾选，`Ctrl + 方向键` 排序。调整后自动保存。有快捷键的工具隐藏后仍可通过按键调用，「…」始终保留。
 
 ![自定义截图工具栏的顺序和可见性](pictures/2-toolbar.png)
 
@@ -150,15 +156,18 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 - **加文字或图标**　在「其他水印」输入文字，或点「导入图片」选一张图。支持透明 PNG，可一次导入多张再从列表切换。两种水印都用山景图预览。
 - **均匀铺开**　设置「每行个数」和「行数」，各为 1 至 20，默认各 1。例如每行 3 个、共 2 行，会排出 6 个相同的水印。空间不够时自动缩小，时间只显示一次。
 - **整组调整**　拖动预览图中的任意一个文字或图片水印即可移动整组。滚轮缩放，按住 `Shift` 滚动可旋转。大小、角度和透明度对整组生效。
-- **只改当前截图**　框选后按住 `Alt` 拖动，`Alt + 滚轮` 缩放，`Alt + Shift + 滚轮` 旋转，`Alt + 右键` 居中。这些操作不改变默认设置。
+- **只改当前截图**　点下方工具栏的「水印截图」，修改时间格式、文字或图片，点「应用到本张」。下次截图仍用原设置。点工具栏右端的「…」可显示、隐藏或拖动排序。
+- **移动当前水印**　框选后按住 `Alt` 拖动，`Alt + 滚轮` 缩放，`Alt + Shift + 滚轮` 旋转，`Alt + 右键` 居中。这些操作不改变默认设置。
 
-复制、另存、保存历史或直接钉图时，水印会合并到成图。长图按拼接后的整张图排列。只识别文字、导入图片编辑、拼图、重编历史和剪切板钉图时不自动添加新水印。
+复制、另存、保存历史或直接钉图时，水印会合并到成图。长图按拼接后的整张图排列。识别文字、二维码或条形码时不加水印。导入图片编辑、拼图、重编历史和剪切板钉图时不自动添加新水印。
 
 ## 桌面钉图
 
 先在「钉图与悬浮球」确认已启用钉图。已有截图选区按 `I` 就能钉住。已经复制过的内容按 `F3`，也可以右键点托盘图标，选择「剪切板钉图」。
 
 **用 F3 钉资料**　支持剪贴板里的文字、图片，或在文件夹里复制的单张本地 PNG、JPG、JPEG、BMP 文件。图文都有时优先用图片。触发时保留剪贴板原内容，按「钉图去向」放到桌面或晾衣架，不写入历史截图。文字卡片可右键「复制原文」，添加标记或确认编辑后将清除卡片内的原文。
+
+**给钉图加边框**　在「钉图与悬浮球 → 钉图设置」开启「显示钉图边框」，选择颜色和粗细（1 至 6 像素）。软件会记住选择，边框可与阴影同时显示，复制原图或另存时不带边框。
 
 **控制钉图是否入镜或留在历史里**　在「钉图与悬浮球 → 钉图设置」打开「截图时隐藏钉图」，下次截图时已有钉图会暂时收起。关闭「钉图加入历史图组」后，直接钉图和确认钉图编辑仍会复制图片，历史里不增加新图。修改后自动保存。
 
@@ -178,6 +187,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 ![重叠钉图、贴图透明度和悬浮球设置](pictures/2-pins.png)
 
 在「钉图设置」启用晾衣架，选择样式、高度和挂图大小。开启后新图默认挂上去，也可把「钉图去向」改成「桌面原位」。鼠标移到主屏顶部中间或按 `Ctrl + Alt + F10` 展开挂图。单击编辑，右键复制，拖出可送到其他应用。
+
+**关掉晾衣架**　在「钉图设置」关闭「开启晾衣架」后，挂图会一起关闭，不会自动转成桌面钉图。已有桌面钉图和历史记录保留。要保留某张挂图，请先另存或移到桌面。
 
 ![设置钉图置顶、快捷钉图去向和晾衣架外观](pictures/2-pinsettings.png)
 
@@ -201,6 +212,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 悬浮球透明度与贴图透明度分开设置。鼠标移入时球体会恢复清晰，找不到时点「重置位置」。
 
 </details>
+
+## 离线识码
+
+框住一个完整的二维码或条形码，四周留一点空白。点工具栏「文」旁边的「码」，看清内容后点「一键复制」即可粘贴链接、快递单号等文字。若按钮已隐藏，在「…」里勾选「识别码」。
+
+支持二维码、Code 128、Code 39、EAN 等常用码，选区最多 1600 万像素。识别无需联网，不会自动打开链接，也不会把识别结果写入历史或日志。
 
 ## 离线文字识别
 
@@ -292,6 +309,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 
 ## 常用快捷键
 
+在「快捷键」页顶部关掉「快捷键总开关」，可暂停全局快捷键及自定义编辑、钉图快捷键，保留原有键位和各项开关。截图时仍可按 `Enter` 完成、`Esc` 取消。要恢复，右键点托盘图标，进入「设置 → 快捷键」重新开启。
+
 | 使用位置 | 默认按键 | 操作 |
 | --- | --- | --- |
 | 全局 | `Ctrl + Alt + F8` / `F3` | 开始截图 / 剪切板钉图 |
@@ -372,4 +391,6 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.2.0-x64-Setup.exe
 
 应用源码采用 [MIT 许可证](LICENSE)，可使用、修改和分发。分发软件副本或实质性部分时须保留版权声明和许可文本。
 
-本地识别使用 PaddleOCR 的 PP-OCRv5 mobile 模型、RapidOCR 的 ONNX 转换版本和 Microsoft ONNX Runtime CPU。来源见[离线识别组件清单](ocr/NOTICE.txt)，随附 [Apache 2.0 许可](ocr/license-paddle.txt)、[ONNX Runtime 许可](ocr/license-ort.txt) 和[第三方声明](ocr/ThirdPartyNotices.txt)。
+二维码和条形码识别使用 ZXing.Net 0.16.11，应用内嵌组件及其[来源说明](third_party/ZXing.Net/NOTICE.txt)和 [Apache 2.0 许可](third_party/ZXing.Net/LICENSE.txt)。
+
+本地文字识别使用 PaddleOCR 的 PP-OCRv5 mobile 模型、RapidOCR 的 ONNX 转换版本和 Microsoft ONNX Runtime CPU。来源见[离线识别组件清单](ocr/NOTICE.txt)，随附 [Apache 2.0 许可](ocr/license-paddle.txt)、[ONNX Runtime 许可](ocr/license-ort.txt) 和[第三方声明](ocr/ThirdPartyNotices.txt)。

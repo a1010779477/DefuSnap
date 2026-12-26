@@ -73,7 +73,9 @@ namespace DefuSnap
             int budget=MaxLayerPoints;
             foreach(var d in historyLayers){
                 if(d.Permanent)throw new InvalidDataException();
-                writer.Write((byte)(d.IsText?Mode.Text:d.Kind));writer.Write(d.X-crop.X);writer.Write(d.Y-crop.Y);
+                // Existing kind values stay unchanged. Bit 7 marks a locally reflected layer.
+                writer.Write((byte)((int)(d.IsText?Mode.Text:d.Kind)|(d.Mirrored?128:0)));
+                writer.Write(d.X-crop.X);writer.Write(d.Y-crop.Y);
                 writer.Write(d.Size);writer.Write(d.Angle);writer.Write(d.Extent.Width);writer.Write(d.Extent.Height);
                 if(d.IsText){
                     SaveText(writer,d.Caption);SaveText(writer,d.Look.Family);
@@ -118,7 +120,8 @@ namespace DefuSnap
             int budget=MaxLayerPoints;
             long lensBudget=96000000;
             for(int i=0;i<n;i++){
-                var d=new Decal{Kind=(Mode)reader.ReadByte(), X=ReadScalar(reader),Y=ReadScalar(reader),
+                int kind=reader.ReadByte();
+                var d=new Decal{Kind=(Mode)(kind&127),Mirrored=(kind&128)!=0,X=ReadScalar(reader),Y=ReadScalar(reader),
                     Size=ReadScalar(reader,.01f),Angle=ReadScalar(reader,-720,720),
                     Extent=new SizeF(ReadScalar(reader,.01f),ReadScalar(reader,.01f)) };
                 if(d.Kind==Mode.Text){
@@ -136,7 +139,7 @@ namespace DefuSnap
                         if(d.Style>=numberStyles.Length || d.Value<1 || d.Size>240 || d.Nodes.Length!=1)throw new InvalidDataException();
                     }else if(d.Kind!=Mode.Pen && d.Nodes.Length<2)throw new InvalidDataException();
                     if(d.Kind==Mode.Lens){
-                        if(d.Value>=lensLevels.Length || d.Shape>1 || d.Nodes.Length>3 || (d.Guided && d.Angle!=0))
+                        if(d.Mirrored || d.Value>=lensLevels.Length || d.Shape>1 || d.Nodes.Length>3 || (d.Guided && d.Angle!=0))
                             throw new InvalidDataException();
                         lensBudget-=(long)Math.Ceiling(d.Width/lensLevels[d.Value])* (long)Math.Ceiling(d.Height/lensLevels[d.Value]);
                         if(lensBudget<0 || !SampleMark(ref d,decals.Count))throw new InvalidDataException("放大镜内容超出上限。");

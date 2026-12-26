@@ -13,7 +13,7 @@ namespace DefuSnap
     internal static class AppLog
     {
         internal const string Footer="──── 本次记录结束 ────";
-        internal const string Product="一得截图工具 2.2.0 正式版";
+        internal const string Product="一得截图工具 2.4.0 正式版";
         static readonly object state=new object(), disk=new object();
         static readonly Queue<string> actions=new Queue<string>(), events=new Queue<string>(), issues=new Queue<string>();
         static readonly Stopwatch clock=Stopwatch.StartNew();

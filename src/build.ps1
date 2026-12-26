@@ -4,6 +4,7 @@ param(
     [ValidateSet('x64','x86')][string]$Platform = 'x64'
 )
 $ErrorActionPreference = 'Stop'
+$barcode = & "$PSScriptRoot\..\third_party\ZXing.Net\CompilerOptions.ps1"
 $Platform = $Platform.ToLowerInvariant()
 if (!$Destination) {
     $name = if ($Platform -eq 'x86') { 'DefuSnap-x86.exe' } else { 'DefuSnap.exe' }
@@ -66,7 +67,7 @@ try {
     }
     [IO.File]::WriteAllLines("$temp\models.txt",[string[]]$index,[Text.Encoding]::ASCII)
     $author = Join-Path $PSScriptRoot 'Author.jpg'
-    & $csc @uia /nologo /codepage:65001 "/resource:$author,Defu.Author.jpg" "/resource:$PSScriptRoot\Group.jpg,Defu.Group.jpg" "/resource:$PSScriptRoot\Guide.txt,Defu.Guide.txt" "/resource:$temp\models.txt,Defu.models" @bundle /optimize+ /unsafe+ /reference:System.Security.dll "/platform:$Platform" /target:winexe "/win32manifest:$manifest" "/win32icon:$icon" "/resource:$PSScriptRoot\Brand.png,Defu.Brand.png" "/out:$Destination" $sources
+    & $csc @uia /nologo /codepage:65001 "/resource:$author,Defu.Author.jpg" "/resource:$PSScriptRoot\Group.jpg,Defu.Group.jpg" "/resource:$PSScriptRoot\Guide.txt,Defu.Guide.txt" "/resource:$temp\models.txt,Defu.models" @bundle /optimize+ /unsafe+ /reference:System.Security.dll @barcode "/platform:$Platform" /target:winexe "/win32manifest:$manifest" "/win32icon:$icon" "/resource:$PSScriptRoot\Brand.png,Defu.Brand.png" "/out:$Destination" $sources
     if ($LASTEXITCODE) {throw "Build failed"}
 } finally {
     if ((Split-Path -Parent (Resolve-Path -LiteralPath $temp).Path) -eq $outDir -and [IO.Path]::GetFileName($temp) -match '^build-[0-9a-f]{32}$') {

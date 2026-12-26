@@ -50,6 +50,7 @@ namespace DefuSnap
                 if(conflict==null && (pinKey==access.ActiveHistory || pinKey==access.ActiveRack || pinKey==access.ActiveOcr))
                     conflict="剪切板钉图与其他全局快捷键重复。";
                 if(conflict!=null){Program.Error(conflict+"请先在「快捷键」中更改或关闭剪切板钉图快捷键。");return;}
+                if(!Shortcuts.Enabled)pinKey=Keys.None;
             }
             string temp=optionsFile+".tmp";
             try{
@@ -69,7 +70,7 @@ namespace DefuSnap
             pinsEnabled=true;
             pinTop=dialog.PinTopmost;pinToRack=dialog.PinToRack;
             pinStyle=dialog.StyleIndex;pinOffset=dialog.TopOffset;pinPercent=dialog.ScalePercent;
-            pins.ShowShadow=desktopPins.Shadow;
+            pins.ApplyAppearance(desktopPins);
             pins.ShowHints=dialog.ShowHints;
             pins.RackEnabled=dialog.RackEnabled;
             pins.SetDefaults(pinTop,pinToRack);
@@ -94,11 +95,12 @@ namespace DefuSnap
             };
             Modal(picker);
         }
-        void StartCountdown(){
+        void StartCountdown(){StartCountdown(false);}
+        void StartCountdown(bool fromHotkey){
             if(exiting || Busy || !PrepareWatermarks())return;
             menu.Close();
             captureSession=true;
-            countdown=new CountdownBadge(quick.Seconds,CountdownFinished);
+            countdown=new CountdownBadge(quick.Seconds,take=>CountdownFinished(take,fromHotkey));
             try{
                 SyncShelf();
                 AppLog.Write("延时截图 · "+quick.Seconds+" 秒");
@@ -109,7 +111,7 @@ namespace DefuSnap
                 AppLog.Fault("启动倒计时",ex);Program.Error("倒计时未能启动，请重试。");
             }
         }
-        void CountdownFinished(bool take){
+        void CountdownFinished(bool take,bool fromHotkey){
             countdown=null;
             if(exiting)return;
             if(!take){
@@ -117,7 +119,7 @@ namespace DefuSnap
             }
             menu.Close();
             try{ScrollBridge.DwmFlush();}catch{}
-            CaptureFrame();
+            CaptureFrame(fromHotkey);
         }
     }
 }

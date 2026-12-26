@@ -9,11 +9,11 @@ using System.Threading;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("一得截图工具")]
-[assembly:AssemblyInformationalVersion("2.2.0")]
-[assembly:AssemblyDescription("一得截图工具 2.2.0 正式版")]
+[assembly:AssemblyInformationalVersion("2.4.0")]
+[assembly:AssemblyDescription("一得截图工具 2.4.0 正式版")]
 [assembly:AssemblyProduct("一得截图工具")]
-[assembly:AssemblyVersion("2.2.0.0")]
-[assembly:AssemblyFileVersion("2.2.0.0")]
+[assembly:AssemblyVersion("2.4.0.0")]
+[assembly:AssemblyFileVersion("2.4.0.0")]
 
 namespace DefuSnap
 {
@@ -25,6 +25,7 @@ namespace DefuSnap
         [STAThread] static void Main(string[] args)
         {
             if(args.Length==1 && args[0]==OcrWorker.Switch){OcrWorker.Serve();return;}
+            LocalCodeReader.Register();
             bool quiet = Array.Exists(args, a=>a=="--tray");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
@@ -148,7 +149,7 @@ namespace DefuSnap
         readonly string optionsFile;
         HistoryStore store;
         readonly QuickBall ball;
-        bool autoText,ballEnabled,captureGuides=true,autoDetect=true;
+        bool autoText,ballEnabled,captureGuides=true,autoDetect=true,quickCapture;
         TimeWatermark watermark=new TimeWatermark();
         CustomWatermark otherWatermark=new CustomWatermark();
         Bitmap watermarkImage;
@@ -172,9 +173,9 @@ namespace DefuSnap
         string committedExtra="1|0|0|0|0|";
         void LoadExtra(string raw,Keys capture,bool enablePins){
             var extras=raw.Split('|');int alpha,mode;
-            if((extras.Length<6 || extras.Length>13) || !int.TryParse(extras[2],out alpha) || !int.TryParse(extras[3],out mode))return;
+            if((extras.Length<6 || extras.Length>16) || !int.TryParse(extras[2],out alpha) || !int.TryParse(extras[3],out mode))return;
             desktopPins=DesktopPinOptions.Parse(extras);
-            pins.ShowShadow=desktopPins.Shadow;
+            pins.ApplyAppearance(desktopPins);
             pins.PinTransparency=desktopPins.Transparency;
             pins.StackPins=extras.Length>6 && extras[6]=="1";
             if(!pins.StackPins)pins.Landing=PinPosition.Default;
@@ -237,6 +238,7 @@ namespace DefuSnap
                         if(pins.StackPins && data.Length>13)pins.Landing=PinPosition.Decode(data[13]);
                         autoDetect=ReadAutoDetect(data);
                         captureGuides=ReadCaptureGuides(data);
+                        quickCapture=ReadQuickCapture(data);
                         if(data.Length>18)watermark=TimeWatermark.Parse(data[18]);
                         if(data.Length>19)otherWatermark=CustomWatermark.Parse(data[19]);
                     }
@@ -268,7 +270,7 @@ namespace DefuSnap
                 if(actual==keys.Bindings.History){if(!Busy)History();return;}
                 if(actual==keys.Bindings.Rack){RevealRack();return;}
                 if(rolling!=null){rolling.Finish();return;}
-                if(quick.DelayHotkey)StartCountdown();
+                if(quick.DelayHotkey)StartCountdown(true);
                 else HotkeyCapture();
             };
             LightMenu.Style(menu,true);
@@ -302,6 +304,7 @@ namespace DefuSnap
             return (pin?"剪切板钉图 ":"截图 ")+SettingsForm.FormatHotkey(k)+" 已被占用或系统保留，请在"+(pin?"「快捷键」更改或关闭。":"「通用设置」更改。");
         }
         void RegisterHotkeys(){
+            if(!Shortcuts.Enabled){shortcutWarning=null;return;}
             // An existing capture shortcut always takes precedence over a new default.
             Keys failed;
             var bindings=keys.Bindings;
@@ -343,7 +346,7 @@ namespace DefuSnap
             wordMenu.Configure(registered && (keys.Bindings.Capture & Keys.Alt)!=0 && !quick.DelayHotkey);
             textOnly.ShortcutKeyDisplayString=keys.Bindings.Ocr==Keys.None?"":SettingsForm.FormatHotkey(keys.Bindings.Ocr);
             clipboardPin.ShortcutKeyDisplayString=keys.Bindings.Pin==Keys.None?"":SettingsForm.FormatHotkey(keys.Bindings.Pin);
-            string text=registered?SettingsForm.FormatHotkey(hotkey):"快捷键冲突";
+            string text=registered?SettingsForm.FormatHotkey(hotkey):Shortcuts.Enabled?"快捷键冲突":"快捷键已关闭";
             tray.Text=AppLog.Product+"  ·  "+text;
             bool timed=quick.DelayHotkey && registered;
             snap.ShortcutKeyDisplayString=registered && !timed?text:"";
@@ -365,13 +368,15 @@ namespace DefuSnap
             }
         }
         // Older settings end at the access keys. Only an explicit 0 disables detection.
+        internal static bool ReadQuickCapture(string[] data){return data.Length>20 && data[20]=="1";}
         internal static bool ReadCaptureGuides(string[] data){return data.Length<=16 || data[16]!="0";}
         internal static bool ReadAutoDetect(string[] data){return data.Length<=15 || data[15]!="0";}
-        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null){
+        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null){
             return new string[]{((int)key).ToString(),count.ToString(),quality.ToString(),enabled?"1":"0",
                 style.ToString(),offset.ToString(),percent.ToString(),hints?"1":"0",rack?"1":"0",copy?"1":"0",floating?"1":"0",
                 StoragePaths.Current.EncodeHistory(folder),extra,(location??pins.Landing).Encode(),(shortcuts??access).Encode(),(detect??autoDetect)?"1":"0",
-                (guides??captureGuides)?"1":"0",(night??AppTheme.Dark)?"1":"0",(stamp??watermark).Encode(),(other??otherWatermark).Encode()};
+                (guides??captureGuides)?"1":"0",(night??AppTheme.Dark)?"1":"0",(stamp??watermark).Encode(),(other??otherWatermark).Encode(),
+                (quickMode??quickCapture)?"1":"0"};
         }
         void CommitSettings(string temp){
             if(File.Exists(optionsFile))File.Replace(temp,optionsFile,null);
@@ -417,16 +422,15 @@ namespace DefuSnap
             var nextWatermark=settings.Watermark;
             var nextOther=settings.OtherWatermark;
             bool nextDetect=settings.AutoDetect,trim=move || count!=limit;
-            // Other software may already own an unchanged binding. Keep saving
-            // unrelated preferences while still validating every newly chosen key.
             var registered=keys.Bindings;
             var oldPin=pinsEnabled && desktopPins.Enabled?desktopPins.Key:Keys.None;
-            Func<Keys,Keys,Keys,Keys> bind=(wanted,previousKey,live)=>wanted==previousKey && live==Keys.None?Keys.None:wanted;
+            bool enableShortcuts=settings.ShortcutsEnabled;
+            Func<Keys,Keys,Keys,Keys> bind=(wanted,previousKey,live)=>Shortcuts.RequestedGlobal(enableShortcuts,wanted,previousKey,live);
             try{
                 if(!registered.Change(bind(key,hotkey,registered.Capture),bind(pinKey,oldPin,registered.Pin),
                     bind(nextAccess.ActiveHistory,access.ActiveHistory,registered.History),bind(nextAccess.ActiveRack,access.ActiveRack,registered.Rack),
                     bind(nextAccess.ActiveOcr,access.ActiveOcr,registered.Ocr),out failed,delegate{
-                    File.WriteAllLines(temp,Options(key,count,quality,enabled,style,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.AutoText,settings.BallEnabled,nextStore.Folder,settings.Extra,settings.StackPins?pins.Landing:PinPosition.Default,nextAccess,nextDetect,settings.Guides,settings.Night,nextWatermark,nextOther));
+                    File.WriteAllLines(temp,Options(key,count,quality,enabled,style,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.AutoText,settings.BallEnabled,nextStore.Folder,settings.Extra,settings.StackPins?pins.Landing:PinPosition.Default,nextAccess,nextDetect,settings.Guides,settings.Night,nextWatermark,nextOther,settings.QuickCapture));
                     previous=Startup;
                     if(previous!=startup){SetStartup(startup);changedStartup=true;}
                     if(move){
@@ -441,7 +445,8 @@ namespace DefuSnap
                 UpdateLabel();return (move?"历史迁移失败，仍使用原目录。":"设置保存失败：")+e.Message;
             }
             if(move)foreach(var page in pins.Pages)page.RemapHistory(migration.Moved);
-            access=nextAccess;autoDetect=nextDetect;captureGuides=settings.Guides;watermark=nextWatermark;
+            access=nextAccess;autoDetect=nextDetect;captureGuides=settings.Guides;quickCapture=settings.QuickCapture;
+            watermark=nextWatermark;
             if(!nextOther.Enabled || !nextOther.UseImage || nextOther.ImageKey!=otherWatermark.ImageKey)
                 ReleaseWatermarkImage();
             otherWatermark=nextOther;
@@ -455,7 +460,7 @@ namespace DefuSnap
             if(!enabled)pins.Clear();
             pins.Style=style;
             hotkey=key;limit=count;Exporter.Quality=quality;shortcutWarning=hint=null;
-            if(registered.Capture!=key || registered.Pin!=pinKey || registered.History!=access.ActiveHistory || registered.Rack!=access.ActiveRack || registered.Ocr!=access.ActiveOcr)RegisterHotkeys();
+            if(Shortcuts.Enabled && (registered.Capture!=key || registered.Pin!=pinKey || registered.History!=access.ActiveHistory || registered.Rack!=access.ActiveRack || registered.Ocr!=access.ActiveOcr))RegisterHotkeys();
             UpdateLabel();
             if(trim && limit>0)try{store.Trim(limit);}catch(Exception ex){Program.Error("设置已保存，部分历史未能清理："+ex.Message);}
             if(move&&migration.Warning!=null)Program.Error("历史迁移已完成。"+migration.Warning);
@@ -471,7 +476,7 @@ namespace DefuSnap
             settings=new SettingsForm(hotkey,Startup,limit,Exporter.Quality,shortcutWarning??hint,Apply,Capture,History,Help,pinsEnabled,pinStyle,pinOffset,pinPercent,pins.ShowHints);
             settings.ConfigureMore(store.Folder,autoText,ballEnabled,pins.RackEnabled,pinTop,pinToRack,ballFade,HdrCapture.Mode,pins.StackPins,desktopPins,autoDetect);
             settings.ConfigureAccess(access);
-            settings.ConfigureDisplay(captureGuides,AppTheme.Dark);
+            settings.ConfigureDisplay(captureGuides,AppTheme.Dark,quickCapture);
             settings.ConfigureWatermark(watermark);
             settings.ConfigureOtherWatermark(otherWatermark);
             settings.TrayRequested+=CustomizeTray;
@@ -626,17 +631,20 @@ namespace DefuSnap
             }
         }
         void Capture(){Capture(false);}
-        void Capture(bool instant){
+        void Capture(bool fromHotkey){
             // Settings dialogs keep pumping WM_HOTKEY. Freeze their visible contents
             // without closing them, and only block overlapping capture sessions.
             if(Busy||exiting || !PrepareWatermarks())return;
             captureSession=true;
             captureAt=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency*90/1000;
             menu.Close();delay.Start();SyncShelf();
-            if(instant){delay.Stop();CaptureFrame();}
+            if(fromHotkey){delay.Stop();CaptureFrame(true);}
         }
-        void CaptureFrame(){
-            string action=pendingCapture;pendingCapture=null;
+        internal static string CaptureAction(string pending,bool fromHotkey,bool quickMode){
+            return pending??(fromHotkey && quickMode?"quick":null);
+        }
+        void CaptureFrame(bool fromHotkey=false){
+            string action=CaptureAction(pendingCapture,fromHotkey,quickCapture);pendingCapture=null;
             try{
                 var area=SystemInformation.VirtualScreen;
                 var timing=System.Diagnostics.Stopwatch.StartNew();
@@ -655,7 +663,7 @@ namespace DefuSnap
                 Edit(frame,area,false,action:action,capturedAt:capturedAt);
             }catch(Exception ex){AppLog.Fault("截图启动",ex);SyncShelf();Program.Error("无法截取桌面。\n"+ex.Message);}
         }
-        void Edit(Bitmap image,Rectangle bounds,bool isLong,int? pin=null,string label=null,bool collage=false,EditorForm prepared=null,string action=null,bool longResult=false,DateTime? capturedAt=null)
+        void Edit(Bitmap image,Rectangle bounds,bool isLong,int? pin=null,string label=null,bool collage=false,EditorForm prepared=null,string action=null,Rectangle? longRegion=null,DateTime? capturedAt=null)
         {
             if(exiting){if(prepared!=null)prepared.Dispose();else image.Dispose();return;}
             try{editor=prepared??new EditorForm(image,bounds,isLong);if(!isLong){editor.CaptureGuides=captureGuides;editor.PrepareCapture(screenPopup,action,autoDetect);}}
@@ -670,8 +678,8 @@ namespace DefuSnap
             SyncShelf();
             Attach(editor,pin,label,collage);
             if(isLong)editor.MakeImageWindow();
-            if(longResult)editor.TopMost=true;
-            if(action=="ocr"||action=="pin")editor.DirectAction=action;
+            if(longRegion.HasValue){editor.TopMost=true;editor.LongCaptureRegion=longRegion;}
+            if(action=="ocr"||action=="pin"||action=="quick")editor.DirectAction=action;
             else if(!string.IsNullOrEmpty(action))editor.SetInitialShape(action);
             editor.LongRequested+=delegate(Rectangle selected,int axis){requested=selected;direction=axis;};
             editor.FormClosed+=delegate{
@@ -680,7 +688,7 @@ namespace DefuSnap
                 finally{SyncShelf();}
             };
             try{
-                editor.Show();if(editor!=null&&isLong){if(longResult)editor.BringToFront();editor.Activate();}
+                editor.Show();if(editor!=null&&isLong){if(longRegion.HasValue)editor.BringToFront();editor.Activate();}
                 AppLog.Runtime(isLong?"图片编辑窗口已打开":"截图选区已打开");
             }
             catch{if(editor!=null)editor.Dispose();editor=null;throw;}
@@ -747,7 +755,7 @@ namespace DefuSnap
             rolling.Finished+=delegate(Bitmap b){result=b;};
             rolling.FormClosed+=delegate{
                 rolling=null;
-                try{if(result!=null)Edit(result,Screen.FromRectangle(area).WorkingArea,true,longResult:true,capturedAt:startedAt);}
+                try{if(result!=null)Edit(result,Screen.FromRectangle(area).WorkingArea,true,longRegion:area,capturedAt:startedAt);}
                 finally{SyncShelf();}
             };
             try{rolling.Show();}catch{if(rolling!=null)rolling.Dispose();rolling=null;throw;}

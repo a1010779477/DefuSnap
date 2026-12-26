@@ -61,7 +61,7 @@ namespace DefuSnap
             base.OnPaint(e);
             var g=e.Graphics;
             u.Text(g,"运行日志",u.Title,SnapUi.Ink,u.R(22,11,264,35));
-            u.Text(g,"2.2.0   正式版",u.Mid,SnapUi.Muted,u.R(520,14,196,30),ContentAlignment.MiddleRight);
+            u.Text(g,"2.4.0   正式版",u.Mid,SnapUi.Muted,u.R(520,14,196,30),ContentAlignment.MiddleRight);
             u.Text(g,"只保留最近 10 条操作。清理会移除本机运行和异常日志，已导出的文件保留。",u.Mid,SnapUi.Muted,u.R(22,45,704,28));
             u.Text(g,AppLog.Failed?"部分日志可能无法写入或读取，请检查本机存储空间及写入权限。":
                 "记录设备与运行信息，不含截图、识别内容和路径，不会自动发送。",u.Small,

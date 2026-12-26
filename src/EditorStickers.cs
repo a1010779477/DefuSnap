@@ -11,6 +11,7 @@ namespace DefuSnap
         struct Decal
         {
             public Bitmap Image;
+            public bool Mirrored;
             public Mode Kind;
             public int Line,Shape,Style,Value;
             public Color Tint;
@@ -155,7 +156,9 @@ namespace DefuSnap
         {
             PointF c=DecalCenter(d);
             d.Angle=-d.Angle;
-            return d.Offset(p.X-c.X,p.Y-c.Y);
+            PointF local=d.Offset(p.X-c.X,p.Y-c.Y);
+            if(d.Mirrored)local.X=-local.X;
+            return local;
         }
         Drag DecalControl(Point p)
         {
@@ -268,6 +271,7 @@ namespace DefuSnap
             try{
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 g.TranslateTransform(d.X,d.Y); g.RotateTransform(d.Angle);
+                if(d.Mirrored)g.ScaleTransform(-1,1);
                 if(d.Cuts!=null)foreach(var cut in d.Cuts)
                     using(var path=cut.Restore(d))g.SetClip(path,CombineMode.Exclude);
                 if(d.IsText)DrawCaption(g,d);

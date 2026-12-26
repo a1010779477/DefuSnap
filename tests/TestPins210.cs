@@ -113,9 +113,10 @@ namespace DefuSnap
                     shelf.AddFiles(new[]{file});
                     Check(shelf.Floating(shelf.Pages[0]) && !shelf.Floating(original),"history follows desktop without moving older pins");
                     shelf.RackEnabled=false;
-                    Check(shelf.Floating(original) && windows[original.Id].ImageBounds==area,"disabling rack keeps original pin");
+                    Check(!shelf.Pages.Contains(original) && !shelf.Floating(original) && windows[desktop.Id].ImageBounds==area,"disabling rack closes hanging images only");
+                    Check(shelf.Pages.Count==2 && windows.Count==2 && File.Exists(file),"desktop pins and history source survive rack closure");
                     shelf.Capturing=true;
-                    Check(!shelf.RevealRack() && !windows[original.Id].Visible,"no unexpected reveal during capture");
+                    Check(!shelf.RevealRack() && !windows[desktop.Id].Visible,"no unexpected reveal during capture");
                 }
             }finally{if(File.Exists(file))File.Delete(file);}
         }
