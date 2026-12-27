@@ -21,11 +21,12 @@ namespace DefuSnap
                 form.ConfigureAccess(new AccessKeys());
                 form.ConfigureDisplay(true,false);
                 form.ConfigureWatermark(new TimeWatermark());
+                form.ConfigureOtherWatermark(new CustomWatermark{Enabled=true,Text="示例"});
                 form.OnShown(EventArgs.Empty);
                 form.ShowPage(5);
                 verify(!form.Watermark.Enabled && !form.Dirty && writes==0,"no writes on load");
-                form.watermarkToggle.Checked=true;
-                verify(writes==1 && form.Watermark.Enabled && !form.Dirty,"switch saved");
+                form.ShowWatermarkTab(false);
+                verify(writes==1 && form.Watermark.Enabled && !form.OtherWatermark.Enabled && !form.Dirty,"time preset saved");
                 form.watermarkStyle.SelectedIndex=1;
                 form.watermarkDetail.SelectedIndex=4;
                 verify(writes==3 && form.Watermark.Style==1 && form.Watermark.Detail==4,"format and precision independent");
@@ -45,9 +46,9 @@ namespace DefuSnap
                 form.watermarkPixels.Value=12;
                 verify(form.Watermark.Encode()==saved.Encode() && form.watermarkPixels.Value==68 && !form.Dirty,"failed save restores settings");
                 fail=false;
-                form.watermarkToggle.Checked=false;
+                form.ShowWatermarkTab(true);
                 saved.Enabled=false;
-                verify(form.Watermark.Encode()==saved.Encode(),"disabling preserves choices");
+                verify(form.Watermark.Encode()==saved.Encode() && form.OtherWatermark.Enabled,"switching presets preserves time style");
                 int previous=writes;
                 form.ConfigureWatermark(TimeWatermark.Parse(saved.Encode()));
                 verify(writes==previous && !form.Dirty && form.Watermark.Encode()==saved.Encode(),"load persisted form without incidental save");

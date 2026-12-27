@@ -234,7 +234,7 @@ namespace DefuSnap
                             "coordinate button fits beside shape menu "+scale,ref count);
                         var repeat=form.RepeatButton(panel);
                         RequireEditor(repeat.Left>coordinates.Right && panel.Contains(repeat) &&
-                            form.primary.Exists(b=>b.Key=="Transform") && form.primary.Exists(b=>b.Key=="scan"),"repeat and new tools "+scale,ref count);
+                            form.primary.Exists(b=>b.Key=="Transform") && !form.primary.Exists(b=>b.Key=="scan"),"repeat and new tools "+scale,ref count);
                     }
                     form.Choose(Mode.Eraser);
                     var hideEraser=new ToolbarLayout(Toolbar);
@@ -261,7 +261,7 @@ namespace DefuSnap
                     form.Configure(false,"",false);
                     RequireEditor(!form.primary.Exists(b=>b.Key=="pin" || b.Key=="Long" || b.Key=="ratio") && form.primary.Exists(b=>b.Key=="Crop"),"image editor tool availability",ref count);
                 }
-                File.WriteAllLines(file,new[]{"-Line","Line","obsolete"});
+                File.WriteAllLines(file,new[]{"-Line","Line","scan","obsolete"});
                 var migrated=ToolbarLayout.Load(file);
                 RequireEditor(migrated.Count==27 && migrated.KeyAt(0)=="Line" && !migrated.IsVisible(0),"unknown and duplicate tools",ref count);
             }finally{Toolbar=saved;if(File.Exists(file))File.Delete(file);}
@@ -303,7 +303,7 @@ namespace DefuSnap
                 var clear=form.secondary.Find(b=>b.Key=="uiClearAll");
                 RequireEditor(clear!=null && !clear.Off && clear.Label=="清" && clear.Width==form.MainTool("clearAll").Width,
                     "eraser clear button matches the toolbar",ref count);
-                RequireEditor(clear.Help=="清除所有可编辑标注、马赛克和贴画  Ctrl+Delete","eraser clear tooltip",ref count);
+                RequireEditor(clear.Help=="清除所有可编辑标注、马赛克、改字和贴画  Ctrl+Delete","eraser clear tooltip",ref count);
                 int before=form.undo.Count;
                 form.InvokeTool("uiClearAll");
                 RequireEditor(form.decals.Count==0 && form.undo.Count==before+1,"clear marks in one step",ref count);

@@ -103,13 +103,25 @@ namespace DefuSnap {
         }
         void StartCaptureKeys(){
             if(!protecting)return;
-            relay=new PopupMouseRelay(this,popupSnapshot,OnMouseDown,delegate(MouseEventArgs e){
+            relay=new PopupMouseRelay(this,popupSnapshot,delegate(MouseEventArgs e){
+                if(!RelayGesture(e))OnMouseDown(e);
+            },delegate(MouseEventArgs e){
                 if(e.Location!=mouse)OnMouseMove(e);
             },OnMouseUp,OnMouseWheel,true);
             // Only the tool shortcuts are bound, and only until selection ends.
             captureKeys=ScopedCaptureKeys(defaultCaptureKeys);
+            if(GestureWindow!=null)GestureWindow.WatchEditor(this);
+            // As with existing editor letters, reserve an assigned tap key
+            // until focus transfers, so it cannot type into the window below.
+            if(GestureWindow!=null)foreach(var binding in Shortcuts.All)if(!binding.Pin){
+                var value=Shortcuts.Actual(binding.Original);
+                var key=value&Keys.KeyCode;
+                if(HotGesture.Double(value) && !Shortcuts.IsModifier(key) &&
+                    GestureWindow.Delays(this,key) && !captureKeys.Contains(key))captureKeys.Add(key);
+            }
             for(int i=0;i<captureKeys.Count;i++){
                 Keys k=captureKeys[i];
+                if(HotGesture.Special(k))continue;
                 bool bound=ScrollBridge.RegisterHotKey(Handle,FirstShortcut+i,KeyWindow.Modifiers(k),(uint)(k&Keys.KeyCode));
                 if(!bound && k==Keys.Escape)AppLog.Write("截图 Esc 热键已被占用，启用备用检测");
             }
@@ -123,6 +135,7 @@ namespace DefuSnap {
         void StopCaptureKeys(){
             if(!protecting)return;
             protecting=false;
+            if(GestureWindow!=null)GestureWindow.StopWatching(this);
             if(escapeWatch!=null){escapeWatch.Dispose();escapeWatch=null;}
             if(relay!=null){relay.Dispose();relay=null;}
             if(IsHandleCreated)for(int i=0;i<captureKeys.Count;i++)ScrollBridge.UnregisterHotKey(Handle,FirstShortcut+i);
@@ -142,6 +155,7 @@ namespace DefuSnap {
                 int i=m.WParam.ToInt32()-FirstShortcut;
                 if(i>=0&&i<captureKeys.Count&&CaptureAcceptsKeys){
                     var key=captureKeys[i];
+                    if(GestureWindow!=null && GestureWindow.Delays(this,key))return;
                     if(key==Keys.Escape && !EscapePressed(true,true))return;
                     if((key&Keys.KeyCode)!=Keys.Tab && key!=Keys.Escape && key!=Keys.Enter &&
                         !(AutoText && key==Shortcuts.Actual(Keys.O)) && key!=(Keys.Control|Keys.A) && key!=(Keys.Control|Keys.C) && !selection.IsEmpty)EnableEditing();

@@ -118,8 +118,10 @@ namespace DefuSnap
                             if(i==5){
                                 settings.ShowWatermarkTab(true);
                                 InspectForm(settings,"watermark-text");
-                                settings.ConfigureOtherWatermark(new CustomWatermark{UseImage=true});
+                                settings.ConfigureOtherWatermark(new CustomWatermark{Enabled=true,UseImage=true});
                                 InspectForm(settings,"watermark-image");
+                                settings.ConfigureWatermark(new TimeWatermark{Enabled=true});
+                                InspectForm(settings,"watermark-combined");
                             }
                             if(i!=1)continue;
                             var detect=(CheckBox)Read(settings,"detectToggle");
@@ -140,13 +142,8 @@ namespace DefuSnap
                     using(var dialog=new CodeResultDialog("https://example.org/path?a=12&b=34",delegate{}))InspectForm(dialog,"barcode");
                     using(var bitmap=new Bitmap(file))
                     using(var dialog=new TransformDialog(bitmap,true,true))InspectForm(dialog,"transform");
-                    using(var stamp=new SettingsForm(new TimeWatermark{Enabled=true},new CustomWatermark{Text="仅供本次使用"},new DateTime(2026,12,25,16,30,10))){
-                        InspectForm(stamp,"capture-time");
-                        stamp.ShowWatermarkTab(true);
-                        InspectForm(stamp,"capture-stamp");
-                        stamp.ConfigureOtherWatermark(new CustomWatermark{UseImage=true});
-                        InspectForm(stamp,"capture-picture");
-                    }
+                    using(var bitmap=new Bitmap(file))
+                    using(var dialog=new EditorForm.RepairDialog(bitmap))InspectForm(dialog,"repair");
                     foreach(int corner in new[]{0,6}){
                         var desktop=new Rectangle(-1920,-500,4480,1940);
                         using(var dialog=new CoordinateDialog(desktop,new Rectangle(-30,40,800,600),corner))

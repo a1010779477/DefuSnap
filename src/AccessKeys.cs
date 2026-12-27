@@ -59,11 +59,11 @@ namespace DefuSnap
             ocrBox.Stop(keys.Ocr);ocrToggle.Checked=keys.UseOcr;
         }
         KeyBox GlobalRow(Panel host,string label,int y,Keys value,out Toggle toggle){
-            Caption(host,label,9,y,213,34,u.Strong,SnapUi.Ink);
-            var box=new KeyBox(u,value){Bounds=u.R(246,y,226,36),AccessibleName=label+"全局快捷键"};
+            var title=Caption(host,label,9,y,213,34,u.Strong,SnapUi.Ink);
+            var box=new KeyBox(u,value,title){Bounds=u.R(246,y,226,36),AccessibleName=label+"全局快捷键"};
             box.Changed+=Changed;host.Controls.Add(box);
             var enable=new Toggle(u){AccessibleName="启用"+label+"快捷键",Bounds=u.R(500,y+5,46,25),Checked=true};
-            enable.CheckedChanged+=delegate{box.Enabled=enable.Checked;Changed();};
+            enable.CheckedChanged+=delegate{RefreshShortcutState();Changed();};
             host.Controls.Add(enable);toggle=enable;
             return box;
         }

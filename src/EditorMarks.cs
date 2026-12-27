@@ -21,6 +21,7 @@ namespace DefuSnap
         static void Clear(List<Change> steps) { steps.Clear(); }
         void Remember(Change c)
         {
+            ResetCodes();
             c.Next=numberNext;
             Clear(redo); undo.Add(c);
             if (undo.Count>100) undo.RemoveAt(0);
@@ -52,6 +53,7 @@ namespace DefuSnap
         {
             List<Change> from=forward?redo:undo;
             if (from.Count==0) return;
+            ResetCodes();
             AppLog.Write(forward?"重做":"撤销");
             Change c=from[from.Count-1];
             if(mode==Mode.Sticker || TextSelected) mode=Mode.Select;
@@ -82,7 +84,7 @@ namespace DefuSnap
             }
             var previous=Snapshot();
             decals.Add(d);Remember(new Change{Overlay=previous});
-            if(mode==Mode.Lens) active=decals.Count-1;
+            if(mode==Mode.Lens || mode==Mode.Arrow) active=decals.Count-1;
             AppLog.Write("添加标记 "+mode);
         }
         Decal NewVector(Point[] coords)
@@ -152,13 +154,13 @@ namespace DefuSnap
             PointF a=d.Nodes[0],b=d.Nodes[d.Nodes.Length-1];
             return new RectangleF(Math.Min(a.X,b.X),Math.Min(a.Y,b.Y),Math.Abs(a.X-b.X),Math.Abs(a.Y-b.Y));
         }
-        static PointF[] ArrowHead(PointF a, PointF b,float width,out PointF shaft)
+        static PointF[] ArrowHead(PointF a, PointF b,Decal d,out PointF shaft)
         {
             float x=b.X-a.X,y=b.Y-a.Y,len=(float)Math.Sqrt(x*x+y*y);
             if(len<.001f){shaft=b;return null;}
             x/=len;y/=len;
             // Solid triangular arrowhead, square base and narrow round-ended stem.
-            float length=Math.Min(len*.72f,Math.Min(12*width,5*width+len*.036f));
+            float length=ArrowHeadReach(d,len);
             float wing=length*.32f;
             shaft=new PointF(b.X-x*length,b.Y-y*length);
             return new[]{b,new PointF(shaft.X-y*wing,shaft.Y+x*wing),new PointF(shaft.X+y*wing,shaft.Y-x*wing)};
@@ -177,6 +179,8 @@ namespace DefuSnap
             if(!d.IsMark || d.Kind==Mode.Number){
                 RectangleF rect=new RectangleF(-d.Width/2,-d.Height/2,d.Width,d.Height);
                 if(d.Kind==Mode.Number && d.Style<2)path.AddEllipse(rect);else path.AddRectangle(rect);
+                if(d.Kind==Mode.Number && !String.IsNullOrEmpty(d.NumberNote))
+                    using(var note=NumberNoteArea(d))if(note.PointCount>0)path.AddPath(note,false);
                 return path;
             }
             RectangleF r=NodeBox(d);
@@ -200,7 +204,7 @@ namespace DefuSnap
         }
         static void DrawVector(Graphics g,Decal d)
         {
-            if(d.Kind==Mode.Number){PaintNumber(g,d);return;}
+            if(d.Kind==Mode.Number){PaintNumber(g,d);DrawNumberNote(g,d);return;}
             g.ScaleTransform(d.VectorScale,d.VectorScale);
             if(d.Kind==Mode.Mask || d.Kind==Mode.Lens){
                 if(d.Kind==Mode.Lens && d.Nodes[0]==d.Nodes[d.Nodes.Length-1])return;

@@ -13,7 +13,11 @@ namespace DefuSnap
             get {
                 if(panoramic)return null;
                 var r=selection;r.Offset(area.Location);
-                if(outputTransform.SwapsAxes){
+                if(!straightenedSize.IsEmpty){
+                    r.Offset((r.Width-straightenedSize.Width)/2,(r.Height-straightenedSize.Height)/2);
+                    r.Size=straightenedSize;
+                    if(!area.Contains(r))return null;
+                }else if(outputTransform.SwapsAxes){
                     r.Size=new Size(r.Height,r.Width);
                     if(!area.Contains(r))return null; // Fit tall rotated pins using the normal placement rule.
                 }
@@ -25,7 +29,9 @@ namespace DefuSnap
         // the session. Never persist the desktop, undo chain or original mask source.
         internal void SaveProject(string file,byte[] flat)
         {
-            if(decals.Count==0)return;
+            // A straightened image has a smaller, oblique crop. Never save the
+            // discarded margins or untrimmed annotations in an edit archive.
+            if(decals.Count==0 || !straightenedSize.IsEmpty)return;
             using(var background=IsShaped?new Bitmap(selection.Width,selection.Height,PixelFormat.Format32bppArgb):source.Clone(selection,PixelFormat.Format32bppArgb)){
                 if(IsShaped)using(var g=Graphics.FromImage(background)){
                     g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;

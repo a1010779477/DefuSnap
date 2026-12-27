@@ -76,6 +76,11 @@ function New-DefuSetup {
             $suffix='Preview230'
             $label=" $version 试用版"
         }
+        if($current.UpgradeCode -in '{E184AB08-7231-4B53-9540-52B3FEC72B59}','{B625CAA1-812B-4FF3-B181-4DA3EFED6657}'){
+            $trial=$true
+            $suffix='Preview250'
+            $label=" $version 测试版"
+        }
         $metadata='[assembly:System.Reflection.AssemblyVersion("'+$version+'.0")]'
         $metadata+='[assembly:System.Reflection.AssemblyFileVersion("'+$version+'.0")]'
         $displayVersion=if($trial){$version+'-preview'}else{$version}

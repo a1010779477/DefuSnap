@@ -14,7 +14,8 @@ $app=Get-Item -LiteralPath $AppPath
 $info=$app.VersionInfo
 $version='{0}.{1}.{2}' -f $info.FileMajorPart,$info.FileMinorPart,$info.FileBuildPart
 if($info.ProductName -ne '一得截图工具' -or [version]$version -lt [version]'2.1.0'){throw '请选择支持移动历史路径的程序。'}
-$channel=if($info.ProductVersion -eq "$version-preview"){'试用版'}
+$channel=if($info.ProductVersion -eq '2.5.0-preview'){'测试版'}
+    elseif($info.ProductVersion -eq "$version-preview"){'试用版'}
     elseif($info.ProductVersion -eq $version -and !$info.IsPreRelease){'正式版'}
     else{throw '程序版本信息不一致。'}
 $pe=[IO.BinaryReader]::new($app.OpenRead())

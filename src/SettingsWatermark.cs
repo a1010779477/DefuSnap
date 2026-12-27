@@ -10,7 +10,7 @@ namespace DefuSnap
         readonly TimeWatermark watermark=new TimeWatermark();
         string savedWatermark;
         bool loadingWatermark;
-        Toggle watermarkToggle,watermarkPlate;
+        Toggle watermarkPlate;
         ComboBox watermarkDetail,watermarkStyle;
         TrackBar watermarkPixels,watermarkTransparency;
         WatermarkColor watermarkInk,watermarkBackground;
@@ -25,6 +25,7 @@ namespace DefuSnap
         {
             savedWatermark=value.Encode();
             SetWatermark(value);
+            DisplayWatermarkPreset();
             UpdateState();
         }
 
@@ -32,7 +33,7 @@ namespace DefuSnap
         {
             loadingWatermark=true;
             try{
-                watermarkToggle.Checked=value.Enabled;
+                watermark.Enabled=value.Enabled;
                 watermarkDetail.SelectedIndex=value.Detail;
                 watermarkStyle.SelectedIndex=value.Style;
                 watermarkPixels.Value=value.Pixels;
@@ -53,7 +54,6 @@ namespace DefuSnap
 
         void RefreshWatermark()
         {
-            watermark.Enabled=watermarkToggle.Checked;
             watermark.Detail=watermarkDetail.SelectedIndex;
             watermark.Style=watermarkStyle.SelectedIndex;
             watermark.Pixels=watermarkPixels.Value;
@@ -62,7 +62,7 @@ namespace DefuSnap
             watermark.TextColor=watermarkInk.Choice;
             watermark.PlateColor=watermarkBackground.Choice;
 
-            watermarkStatus.Text=watermark.Enabled?"已开启，右下角显示截取时的本机时间":"仅预览，开启后在右下角显示时间";
+            watermarkStatus.Text="点「印」在右下角添加截图时间";
             watermarkSizeLabel.Text=watermark.Pixels+" 像素";
             watermarkAlphaLabel.Text=watermark.Transparency+"%";
             watermarkBackground.Enabled=watermarkTransparency.Enabled=watermark.Backplate;
@@ -72,40 +72,56 @@ namespace DefuSnap
         }
 
         SettingsPanel timeBody,otherBody;
-        SnapButton timeTab,otherTab;
+        SnapButton timeTab,otherTab,bothTab;
 
         void CreateWatermarkPage(Panel host)
         {
             timeTab=u.Button(host,"时间水印","timer","normal",u.R(0,2,109,37),delegate{ShowWatermarkTab(false);});
             otherTab=u.Button(host,"其他水印","sticker","normal",u.R(115,2,109,37),delegate{ShowWatermarkTab(true);});
-            timeTab.Font=otherTab.Font=u.Strong;
+            bothTab=u.Button(host,"时间＋其他","","normal",u.R(230,2,112,37),delegate{SelectWatermarkPreset(true,true);});
+            timeTab.Font=otherTab.Font=bothTab.Font=u.Strong;
             watermarkStatus=WatermarkStatus(host);
-            watermarkToggle=WatermarkSwitch(host,"启用时间水印",528,8);
             otherStatus=WatermarkStatus(host);
-            otherToggle=WatermarkSwitch(host,"启用其他水印",528,8,OtherChanged);
             timeBody=new SettingsPanel{Bounds=u.R(0,46,584,380)};
             otherBody=new SettingsPanel{Bounds=timeBody.Bounds};
             host.Controls.Add(timeBody);
             host.Controls.Add(otherBody);
             CreateTimeBody(timeBody);
             CreateOtherBody(otherBody);
-            ShowWatermarkTab(false);
+            DisplayWatermarkPreset();
         }
 
         Label WatermarkStatus(Panel host)
         {
-            var status=Caption(host,"",228,5,289,31,u.Mid,SnapUi.Muted);
+            var status=Caption(host,"",346,5,232,31,u.Mid,SnapUi.Muted);
             status.TextAlign=ContentAlignment.MiddleRight;
             return status;
         }
 
         internal void ShowWatermarkTab(bool custom)
         {
-            FlushWatermark();
+            SelectWatermarkPreset(!custom,custom);
+        }
+
+        void SelectWatermarkPreset(bool time,bool custom)
+        {
+            watermark.Enabled=time;
+            other.Enabled=custom;
+            DisplayWatermarkPreset();
+            QueueSave(0);
+        }
+
+        void DisplayWatermarkPreset()
+        {
+            if(otherPreview==null)return;
+            // Reading legacy settings must not write them back just by opening this page.
+            bool custom=other.Enabled;
             timeTab.Highlight(!custom);
-            otherTab.Highlight(custom);
-            watermarkStatus.Visible=watermarkToggle.Visible=timeBody.Visible=!custom;
-            otherStatus.Visible=otherToggle.Visible=otherBody.Visible=custom;
+            otherTab.Highlight(custom && !watermark.Enabled);
+            bothTab.Highlight(custom && watermark.Enabled);
+            watermarkStatus.Visible=timeBody.Visible=!custom;
+            otherStatus.Visible=otherBody.Visible=custom;
+            RefreshOther();
         }
 
         void CreateTimeBody(Panel host)
@@ -113,19 +129,17 @@ namespace DefuSnap
             watermarkPreview=new SettingsPanel{Bounds=u.R(0,0,584,150),AccessibleName="时间水印实时预览"};
             host.Controls.Add(watermarkPreview);
             watermarkPreview.Paint+=DrawWatermarkPreview;
-            if(!singleCapture){
-                var clock=new Timer{Interval=1000};
-                clock.Tick+=delegate{
-                    var now=DateTime.Now;
-                    if(watermark.Format(previewTime)!=watermark.Format(now)){
-                        watermarkPreview.Invalidate();
-                        watermarkStyle.Invalidate();
-                    }
-                    previewTime=now;
-                };
-                watermarkPreview.VisibleChanged+=delegate{previewTime=DateTime.Now;clock.Enabled=watermarkPreview.Visible;};
-                watermarkPreview.Disposed+=delegate{clock.Dispose();};
-            }
+            var clock=new Timer{Interval=1000};
+            clock.Tick+=delegate{
+                var now=DateTime.Now;
+                if(watermark.Format(previewTime)!=watermark.Format(now)){
+                    watermarkPreview.Invalidate();
+                    watermarkStyle.Invalidate();
+                }
+                previewTime=now;
+            };
+            watermarkPreview.VisibleChanged+=delegate{previewTime=DateTime.Now;clock.Enabled=watermarkPreview.Visible;};
+            watermarkPreview.Disposed+=delegate{clock.Dispose();};
 
             Card(host,161,373,214,267,320);
             Caption(host,"显示内容",14,170,66,35,u.Strong,SnapUi.Ink);
@@ -154,17 +168,17 @@ namespace DefuSnap
             ConfigureWatermark(watermark);
         }
 
-        Toggle WatermarkSwitch(Panel host,string name,int x,int y,Action<int> change=null)
+        Toggle WatermarkSwitch(Panel host,string name,int x,int y)
         {
             var toggle=new Toggle(u){AccessibleName=name,Bounds=u.R(x,y,46,25)};
-            toggle.CheckedChanged+=delegate{(change??WatermarkChanged)(0);};
+            toggle.CheckedChanged+=delegate{WatermarkChanged(0);};
             host.Controls.Add(toggle);
             return toggle;
         }
 
         ComboBox WatermarkSelect(Panel host,string name,int x,int width,string[] values)
         {
-            var box=new WatermarkChoice(u){AccessibleName=name,Width=u.P(width)};
+            var box=new SnapChoice(u){AccessibleName=name,Width=u.P(width)};
             box.Items.AddRange(values);
             if(values==TimeWatermark.Styles)box.Example=delegate(int index){
                 var example=watermark.Copy();
@@ -175,54 +189,6 @@ namespace DefuSnap
             box.Location=new Point(u.P(x),u.P(188)-box.Height/2);
             box.SelectedIndexChanged+=delegate{WatermarkChanged(0);};
             return box;
-        }
-
-        // Native keyboard selection and popup, with the same face as the other settings.
-        sealed class WatermarkChoice : ComboBox
-        {
-            readonly SnapUi ui;
-            readonly SnapHover hover;
-            internal Func<int,string> Example;
-            internal string EmptyText;
-            internal WatermarkChoice(SnapUi u)
-            {
-                ui=u;hover=new SnapHover(this);
-                Font=u.Mid;ForeColor=SnapUi.Ink;BackColor=SnapUi.Surface;
-                Cursor=Cursors.Hand;DropDownStyle=ComboBoxStyle.DropDownList;
-                DrawMode=DrawMode.OwnerDrawFixed;ItemHeight=u.P(30);
-                SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
-            }
-            protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
-            protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
-            protected override void OnSelectedIndexChanged(EventArgs e){base.OnSelectedIndexChanged(e);Invalidate();}
-            void DrawLabel(Graphics g,int index,Rectangle r,bool hot)
-            {
-                if(index<0 || index>=Items.Count){
-                    if(!String.IsNullOrEmpty(EmptyText))ui.Text(g,EmptyText,Font,SnapUi.Muted,r);
-                    return;
-                }
-                string text=(string)Items[index];
-                if(Example!=null)text+="   "+Example(index);
-                Font font=TextRenderer.MeasureText(text,Font).Width>r.Width?ui.Small:Font;
-                ui.Text(g,text,font,hot?SnapUi.Dark:SnapUi.Ink,r);
-            }
-            protected override void OnDrawItem(DrawItemEventArgs e)
-            {
-                bool hot=(e.State&DrawItemState.Selected)!=0;
-                using(var brush=new SolidBrush(hot?SnapUi.Mint:SnapUi.Surface))e.Graphics.FillRectangle(brush,e.Bounds);
-                DrawLabel(e.Graphics,e.Index,Rectangle.Inflate(e.Bounds,-ui.P(8),0),hot);
-            }
-            protected override void OnPaint(PaintEventArgs e)
-            {
-                var g=e.Graphics;
-                g.SmoothingMode=SmoothingMode.AntiAlias;
-                g.Clear(SnapUi.Surface);
-                ui.Box(g,ClientRectangle,8,SnapUi.Surface,Focused?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hover.Value));
-                DrawLabel(g,SelectedIndex,new Rectangle(ui.P(10),0,Width-ui.P(36),Height),false);
-                int x=Width-ui.P(16),y=Height/2;
-                using(var pen=new Pen(SnapUi.Muted,Math.Max(1,ui.Scale*1.5f)))
-                    g.DrawLines(pen,new[]{new Point(x-ui.P(5),y-ui.P(2)),new Point(x,y+ui.P(3)),new Point(x+ui.P(5),y-ui.P(2))});
-            }
         }
 
         TrackBar WatermarkTrack(Panel host,string name,int y,int minimum,int maximum,bool reversed,Action<int> change=null)
@@ -301,7 +267,7 @@ namespace DefuSnap
                 }
             }finally{g.Restore(state);}
             u.Box(g,u.R(12,12,78,25),6,Color.FromArgb(137,9,38,63),Color.Empty);
-            u.Text(g,singleCapture?"效果预览":"实时预览",u.Small,Color.White,u.R(12,12,78,25),ContentAlignment.MiddleCenter);
+            u.Text(g,"实时预览",u.Small,Color.White,u.R(12,12,78,25),ContentAlignment.MiddleCenter);
         }
 
         void DrawWatermarkPreview(object sender,PaintEventArgs e)

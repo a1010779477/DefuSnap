@@ -17,46 +17,57 @@ namespace DefuSnap
         PointF markOffset;
         Rectangle markSpace;
 
-        internal void SetCaptureWatermark(TimeWatermark value,DateTime time)
+        // The saved flags identify a preset, never whether this shot is marked.
+        // Older profiles with neither flag set use the time preset on first click.
+        internal void SetWatermarkPreset(TimeWatermark clock,CustomWatermark other,DateTime time)
         {
-            timeStyle=value.Copy();
-            captureWatermark=timeStyle.Enabled?timeStyle:null;
+            timeStyle=clock.Copy();
+            customStyle=other.Copy();
+            if(!customStyle.Enabled)timeStyle.Enabled=true;
             captureTime=time;
         }
-        internal void SetOtherWatermark(CustomWatermark value,Bitmap image,bool takeOwnership=false)
+
+        internal void SetCaptureWatermark(TimeWatermark value,DateTime time)
+        {
+            captureWatermark=value.Enabled?value.Copy():null;
+            captureTime=time;
+        }
+        internal void SetOtherWatermark(CustomWatermark value,Bitmap image)
         {
             watermarkTile.Dispose();
-            if(ownedMarkImage!=null && ownedMarkImage!=image)ownedMarkImage.Dispose();
-            // The default image belongs to SnapContext. A picture chosen in the
-            // one-shot editor belongs to this window and never replaces that default.
-            ownedMarkImage=takeOwnership?image:null;
-            customStyle=value.Copy();
             bool usable=value.UseImage?image!=null:!String.IsNullOrWhiteSpace(value.Text);
-            customMark=value.Enabled && usable && value.Transparency<100?customStyle:null;
+            customMark=value.Enabled && usable && value.Transparency<100?value.Copy():null;
             customImage=customMark!=null && value.UseImage?image:null;
         }
         bool HasWatermark {get{return (captureWatermark!=null || customMark!=null) && DirectAction!="ocr";}}
-
         bool CanEditWatermark {get{return (!panoramic || timeStyle!=null) && DirectAction==null;}}
-        void EditWatermark()
+
+        void ToggleWatermark()
         {
-            if(!CanEditWatermark || selection.IsEmpty || consumed || fastBusy)return;
-            tip=hovered=null;tipTimer.Stop();Invalidate();
-            using(var dialog=new SettingsForm(timeStyle,customStyle,captureTime)){
-                dialog.TopMost=TopMost;
-                ShowEditorDialog(dialog,mouse);
-                if(!IsDisposed)ApplyCaptureWatermark(dialog);
+            if(!CanEditWatermark || timeStyle==null || selection.IsEmpty || consumed || fastBusy)return;
+            if(HasWatermark){
+                captureWatermark=null;
+                customMark=null;
+                customImage=null;
+                watermarkTile.Dispose();
+            }else{
+                string warning=null;
+                if(customStyle.Enabled){
+                    if(customStyle.Transparency==100)warning="水印完全透明，请在「时间与水印」调低透明度";
+                    else if(!customStyle.UseImage && String.IsNullOrWhiteSpace(customStyle.Text))
+                        warning="请先在「时间与水印 → 其他水印」输入文字";
+                    else if(customStyle.UseImage && ownedMarkImage==null){
+                        // Read the local copy only on demand. Missing assets must
+                        // never prevent ordinary screenshots or start a dialog.
+                        try{ownedMarkImage=WatermarkImages.Load(customStyle.ImageKey);}
+                        catch(Exception){warning="请在「时间与水印 → 其他水印」重新选择图片";}
+                    }
+                }
+                SetCaptureWatermark(timeStyle,captureTime);
+                SetOtherWatermark(customStyle,ownedMarkImage);
+                if(warning!=null)BadgeNote(warning);
             }
-            if(!IsDisposed){Activate();RefreshHover();Invalidate();}
-        }
-        void ApplyCaptureWatermark(SettingsForm dialog)
-        {
-            if(dialog.DialogResult!=DialogResult.OK)return;
-            var other=dialog.OtherWatermark;
-            var image=other.Enabled && other.UseImage?dialog.TakeWatermarkPicture():null;
-            SetCaptureWatermark(dialog.Watermark,captureTime);
-            SetOtherWatermark(other,image,true);
-            LayoutTools();
+            LayoutTools();RefreshHover();Invalidate();
         }
 
         bool SeparateClock {get{return captureWatermark!=null && customMark!=null && customMark.Repeated && !IsShaped;}}

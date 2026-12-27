@@ -23,7 +23,7 @@ namespace DefuSnap {
         bool savedBall,savedRack,savedText,savedDetect=true,editDouble;
         int hdr;
         string savedFolder,savedExtra;
-        SnapButton textManual,textAuto,closePin,editPin;
+        SnapButton textManual,textAuto,closePin,editPin,resetShortcuts;
         readonly SnapButton[] hdrChoices=new SnapButton[3];
         Toggle ballToggle,stackToggle,clipboardToggle,detectToggle,shortcutsToggle;
         internal bool ShortcutsEnabled {get{return shortcutsToggle==null || shortcutsToggle.Checked;}}
@@ -158,8 +158,17 @@ namespace DefuSnap {
                 ui.DrawSlider(e.Graphics,Width,y,x,pad,hover.Value,Focused&&ShowFocusCues);
             }
         }
-        void RefreshShortcutLabels(){
-            keyCaption.Text=ShortcutsEnabled?"单击右侧录入新的全局快捷键":"总开关已关闭，可在「快捷键」中开启";
+        void RefreshShortcutState(){
+            // Change editability only. Keep all individual switches and key values intact.
+            bool enabled=ShortcutsEnabled;
+            key.Enabled=resetShortcuts.Enabled=enabled;
+            foreach(var box in boxes.Values)box.Enabled=enabled;
+            clipboardToggle.Enabled=historyToggle.Enabled=rackToggle.Enabled=ocrToggle.Enabled=enabled;
+            clipboardBox.Enabled=enabled && clipboardToggle.Checked;
+            historyBox.Enabled=enabled && historyToggle.Checked;
+            rackBox.Enabled=enabled && rackToggle.Checked;
+            ocrBox.Enabled=enabled && ocrToggle.Checked;
+            keyCaption.Text=enabled?"点右侧后可单按、双按或按住 Ctrl 点鼠标":"总开关已关闭，可在「快捷键」中开启";
             ReflectDelay(seconds,useDelay);
         }
         void CreateKeys(){
@@ -167,20 +176,18 @@ namespace DefuSnap {
             Caption(host,"快捷键",2,3,145,36,u.Title,SnapUi.Ink);
             Caption(host,"快捷键总开关",187,3,119,36,u.Strong,SnapUi.Ink);
             shortcutsToggle=new Toggle(u){AccessibleName="快捷键总开关",Bounds=u.R(311,8,46,25),Checked=Shortcuts.Enabled};
-            shortcutsToggle.CheckedChanged+=delegate{RefreshShortcutLabels();Changed();};
+            shortcutsToggle.CheckedChanged+=delegate{RefreshShortcutState();Changed();};
             host.Controls.Add(shortcutsToggle);
-            RefreshShortcutLabels();
             Card(host,71,335,118,163,208,283);
-            u.Button(host,"恢复默认","","normal",u.R(417,3,130,34),delegate{
+            resetShortcuts=u.Button(host,"恢复默认","","normal",u.R(417,3,130,34),delegate{
                 applying=true;
                 try{
-                    shortcutsToggle.Checked=true;
                     foreach(var b in Shortcuts.All)boxes[b.Id].Stop(b.Original);
                     key.Stop(Keys.Control|Keys.Alt|Keys.F8);clipboardBox.Stop(Keys.F3);clipboardToggle.Checked=true;SetAccess(new AccessKeys());DoubleAction(false);
                 }finally{applying=false;}
                 Changed();
             });
-            Caption(host,"截图键在「通用设置」。关闭总开关会暂停全局、编辑和钉图快捷键，保留键位。",9,43,540,27,u.Small,SnapUi.Muted);
+            Caption(host,"截图键在「通用设置」。总开关关闭时，快捷键暂停使用、变灰且不可修改。",9,43,540,27,u.Small,SnapUi.Muted);
             var defaults=new AccessKeys();
             clipboardBox=GlobalRow(host,"剪切板钉图",76,Keys.F3,out clipboardToggle);
             historyBox=GlobalRow(host,"历史截图",123,defaults.History,out historyToggle);
@@ -198,13 +205,14 @@ namespace DefuSnap {
                 y+=41;
                 int start=y;
                 foreach(var item in Shortcuts.All)if(item.Pin==pin){
-                    Caption(host,item.Label,9,y,285,33,u.Normal,SnapUi.Ink);
-                    var box=new KeyBox(u,now[item.Id]){Bounds=u.R(320,y,227,33),AccessibleName=item.Label+" 快捷键"};
+                    var label=Caption(host,item.Label,9,y,285,33,u.Normal,SnapUi.Ink);
+                    var box=new KeyBox(u,now[item.Id],label){Bounds=u.R(320,y,227,33),AccessibleName=item.Label+" 快捷键"};
                     box.Changed+=Changed;host.Controls.Add(box);boxes.Add(item.Id,box);y+=43;
                 }
                 Card(host,start-5,y-5);
             }
             host.AutoScrollMinSize=new Size(0,u.P(y+10));
+            RefreshShortcutState();
         }
         void ChooseFolder(string folder){
             Folder=Path.GetFullPath(folder);path.Text=Folder;path.Select(path.TextLength,0);path.ScrollToCaret();Changed();

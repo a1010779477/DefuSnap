@@ -27,7 +27,7 @@ namespace DefuSnap
 
         // The preview has its own click-through HWND. Existing thumbnails are
         // shared by reference, preserving originals and the user's scroll position.
-        public void PreviewLayout(int style, int top, int percent, bool showHints = true)
+        public void PreviewLayout(int style, int top, int percent, bool showHints, bool linkDrag)
         {
             if (disposed || PreviewOnly) return;
             style = Math.Max(0, Math.Min(Styles.Length-1,style));
@@ -39,9 +39,10 @@ namespace DefuSnap
                 var demo = new PinShelf(true);
                 try {
                     demo.style = style;
+                    demo.LinkDrag=linkDrag;
                     demo.showHints = showHints;
                     demo.SetLayout(top,percent);
-                    if (Pages.Count > 0) {
+                    if (Pages.Exists(page=>!page.DesktopOnly)) {
                         demo.borrowed = true;
                         demo.Pages.AddRange(Pages);
                         demo.strip.First = strip.First;
@@ -63,8 +64,9 @@ namespace DefuSnap
             var view = previewShelf;
             // Keep one render pending during rapid slider changes. For a height
             // adjustment only, move the existing surface without decoding pixels.
-            if (style != view.style || percent != view.Percent || showHints != view.showHints) view.previewPending = true;
-            view.style = style; view.Percent = percent; view.showHints=showHints;
+            if (style != view.style || percent != view.Percent || showHints != view.showHints || linkDrag!=view.LinkDrag)
+                view.previewPending = true;
+            view.style = style; view.Percent = percent; view.showHints=showHints; view.LinkDrag=linkDrag;
             if (top != view.TopOffset) {
                 view.TopOffset = top;
                 if (!view.previewPending) view.strip.Reposition();

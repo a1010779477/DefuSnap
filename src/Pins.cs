@@ -10,6 +10,8 @@ namespace DefuSnap
         public static readonly string[] Styles = {"木夹晾绳","雾蓝磁贴","星夜灯串","樱花信笺","胶片暗房"};
         public event Action<int,Bitmap> EditRequested;
         public event Action HideHintsRequested;
+        internal event Action DragLinkRequested;
+        internal bool LinkDrag=true;
         internal readonly List<PinnedPage> Pages = new List<PinnedPage>();
         readonly Dictionary<int,PinWindow> windows = new Dictionary<int,PinWindow>();
         readonly Timer clock = new Timer { Interval = 16 };
@@ -88,6 +90,14 @@ namespace DefuSnap
             var handler = HideHintsRequested;
             if (handler!=null) handler(); else ShowHints=false;
         }
+        internal void RequestDragLink()
+        {
+            if(!Active || !RackEnabled || capturing || PreviewOnly)return;
+            var handler=DragLinkRequested;
+            if(handler!=null)handler(); else LinkDrag=!LinkDrag;
+            AppLog.Write(LinkDrag?"晾衣架 · 拖动联动开":"晾衣架 · 拖动联动关");
+            if(strip.Visible)strip.UpdateHints();
+        }
         public bool Capturing {
             get { return capturing; }
             set {
@@ -103,6 +113,7 @@ namespace DefuSnap
                     // Keep the current layered surfaces intact. Do not raise a
                     // window or change thumbnails while selecting the capture.
                     clock.Stop();
+                    strip.CancelDrag();
                     foreach(var window in windows.Values) window.FreezeInput();
                     return;
                 }
@@ -207,6 +218,7 @@ namespace DefuSnap
                 if (disposed || image == null) return;
                 var item=Source(++nextId,image,historyPath,lossless,plainText);
                 item.OnTop=topmost;
+                item.DesktopOnly=!ToRack;
                 try {
                     if (ToRack) {
                         item.LastBounds=origin;
@@ -217,7 +229,7 @@ namespace DefuSnap
                 catch {item.Dispose();throw;}
                 Pages.Insert(0,item);
             }
-            if (strip.Visible) {strip.CancelPreview();strip.First=0;strip.Draw();}
+            if (ToRack && strip.Visible) {strip.CancelPreview();strip.First=0;strip.Draw();}
             RefreshVisibility();
         }
         public void AddFiles(string[] files)
@@ -226,15 +238,12 @@ namespace DefuSnap
             AppLog.Write(ToRack?"历史钉图 · 挂入晾衣架":"历史钉图 · 桌面");
             int failed = 0, added = 0;
             foreach (var path in files) {
-                try { Pages.Insert(added, new PinnedPage(++nextId,path){OnTop=topmost}); ++added; }
+                try { Pages.Insert(added, new PinnedPage(++nextId,path){OnTop=topmost,DesktopOnly=!ToRack}); ++added; }
                 catch (Exception ex) { ++failed; AppLog.Fault("历史钉图",ex); }
             }
             if (added > 0) {
                 if(ToRack){strip.WarmFirst();reveal = true;}
-                else {
-                    for(int i=0;i<added;i++)Float(Pages[i],null,i,added);
-                    if(strip.Visible){strip.CancelPreview();strip.First=0;strip.Draw();}
-                }
+                else for(int i=0;i<added;i++)Float(Pages[i],null,i,added);
                 RefreshVisibility();
             }
             if (failed > 0) Program.Error("有 " + failed + " 张历史图片已移除或无法读取。");
@@ -248,6 +257,7 @@ namespace DefuSnap
                 var item = Source(id,image,historyPath,lossless);
                 var old = Pages[at];
                 item.OnTop=old.OnTop;
+                item.DesktopOnly=old.DesktopOnly;
                 Pages[at] = item;
                 if(item.Size==old.Size)item.LastBounds=old.LastBounds;
                 strip.Forget(old);
@@ -259,6 +269,67 @@ namespace DefuSnap
             }
         }
         internal bool Floating(PinnedPage page) { return windows.ContainsKey(page.Id); }
+        bool CanDragCards { get { return Active && RackEnabled && !capturing && !PreviewOnly; } }
+        internal void TrackRackDrop(Point? at)
+        {
+            if (CanDragCards && LinkDrag) strip.TrackDrop(at);
+        }
+        internal bool DropOnRack(PinnedPage page, Point at, Rectangle previous)
+        {
+            if (!CanDragCards || !LinkDrag || !Floating(page) || !Pages.Contains(page) || !strip.AcceptsDrop(at)) return false;
+            Hang(page,previous);
+            return true;
+        }
+        internal void DropOnDesktop(PinnedPage page,Point at)
+        {
+            if (!CanDragCards || page.DesktopOnly || !Pages.Contains(page) || strip.AcceptsDrop(at)) return;
+            try {
+                Detach(page,at);
+                strip.Forget(page);
+                strip.Delay(1000);
+                if(strip.Visible){strip.Draw();strip.BringToFront();}
+                AppLog.Write(LinkDrag?"晾衣架 · 拖出钉图":"晾衣架 · 拖出副本");
+            } catch(Exception ex) {
+                AppLog.Fault("拖出钉图",ex);
+                Program.Error("未能把图片钉到桌面。"+ex.Message);
+            }
+        }
+        void Detach(PinnedPage page,Point at)
+        {
+            var target=LinkDrag ? page : new PinnedPage(++nextId,page);
+            PinWindow window;
+            bool create=!windows.TryGetValue(target.Id,out window);
+            try {
+                if(create)window=new PinWindow(this,target,target.LastBounds,0,1);
+                window.PlaceDrop(at);
+                // Commit only after a successful render. A bad history file
+                // must not make its original card disappear from the rack.
+                window.ShowIfNeeded();
+                window.RaiseWithoutFocus();
+                if(create)windows.Add(target.Id,window);
+                if(target!=page)Pages.Add(target);
+                target.DesktopOnly=true;
+            }catch{
+                if(create && window!=null){windows.Remove(target.Id);window.Dispose();}
+                if(target!=page)target.Dispose();
+                throw;
+            }
+        }
+        void Hang(PinnedPage page, Rectangle previous)
+        {
+            AppLog.Write("钉图 · 挂到晾衣架");
+            var window=windows[page.Id];
+            page.DesktopOnly=false;
+            page.LastBounds=previous;
+            windows.Remove(page.Id);
+            window.Dispose();
+            strip.CancelPreview();
+            strip.RevealPage(page);
+            if(!Active || capturing)return;
+            if(!strip.Visible)strip.Open(false);
+            strip.BringToFront();
+            strip.Delay(2600);
+        }
         internal void StampChanged(PinnedPage page)
         {
             if (!RackEnabled || disposed || !Pages.Contains(page)) return;
@@ -268,18 +339,11 @@ namespace DefuSnap
         internal void Toggle(PinnedPage page)
         {
             if (!Active || !RackEnabled || capturing || !Pages.Contains(page)) return;
-            strip.CancelPreview();
             PinWindow window;
             if (windows.TryGetValue(page.Id,out window)) {
-                AppLog.Write("钉图 · 挂到晾衣架");
-                page.LastBounds=window.ImageBounds;
-                windows.Remove(page.Id);
-                window.Dispose();
-                strip.RevealPage(page);
-                strip.Open(false);
-                strip.BringToFront();
-                strip.Delay(2600);
+                Hang(page,window.ImageBounds);
             } else {
+                strip.CancelPreview();
                 AppLog.Write("钉图 · 移到桌面");
                 Float(page,page.LastBounds,0,1);
                 RefreshVisibility();
@@ -329,6 +393,9 @@ namespace DefuSnap
                 menu.Items.Add(Floating(page) ? "挂上晾衣架" : "钉到桌面",null,delegate { Toggle(page); });
             if (sender == strip) {
                 menu.Items.Add(new ToolStripSeparator());
+                var link=(ToolStripMenuItem)menu.Items.Add("拖动联动",null,delegate{RequestDragLink();});
+                link.Checked=LinkDrag;
+                menu.Items.Add("按住 Ctrl 拖到其他应用").Enabled=false;
                 if (strip.CanPrev || strip.CanNext) {
                     menu.Items.Add("上一页",null,delegate { strip.Turn(-1); }).Enabled=strip.CanPrev;
                     menu.Items.Add("下一页",null,delegate { strip.Turn(1); }).Enabled=strip.CanNext;

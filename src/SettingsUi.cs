@@ -337,6 +337,54 @@ namespace DefuSnap
         }
     }
 
+    // Native keyboard selection and popup, with the same face as the other settings.
+    internal sealed class SnapChoice : ComboBox
+    {
+        readonly SnapUi ui;
+        readonly SnapHover hover;
+        internal Func<int,string> Example;
+        internal string EmptyText;
+        internal SnapChoice(SnapUi u)
+        {
+            ui=u;hover=new SnapHover(this);
+            Font=u.Mid;ForeColor=SnapUi.Ink;BackColor=SnapUi.Surface;
+            Cursor=Cursors.Hand;DropDownStyle=ComboBoxStyle.DropDownList;
+            DrawMode=DrawMode.OwnerDrawFixed;ItemHeight=u.P(30);
+            SetStyle(ControlStyles.UserPaint|ControlStyles.AllPaintingInWmPaint|ControlStyles.OptimizedDoubleBuffer,true);
+        }
+        protected override void OnLostFocus(EventArgs e){base.OnLostFocus(e);Invalidate();}
+        protected override void OnGotFocus(EventArgs e){base.OnGotFocus(e);Invalidate();}
+        protected override void OnSelectedIndexChanged(EventArgs e){base.OnSelectedIndexChanged(e);Invalidate();}
+        void DrawLabel(Graphics g,int index,Rectangle r,bool hot)
+        {
+            if(index<0 || index>=Items.Count){
+                if(!String.IsNullOrEmpty(EmptyText))ui.Text(g,EmptyText,Font,SnapUi.Muted,r);
+                return;
+            }
+            string text=(string)Items[index];
+            if(Example!=null)text+="   "+Example(index);
+            Font font=TextRenderer.MeasureText(text,Font).Width>r.Width?ui.Small:Font;
+            ui.Text(g,text,font,!Enabled?SnapUi.Muted:hot?SnapUi.Dark:SnapUi.Ink,r);
+        }
+        protected override void OnDrawItem(DrawItemEventArgs e)
+        {
+            bool hot=(e.State&DrawItemState.Selected)!=0;
+            using(var brush=new SolidBrush(hot?SnapUi.Mint:SnapUi.Surface))e.Graphics.FillRectangle(brush,e.Bounds);
+            DrawLabel(e.Graphics,e.Index,Rectangle.Inflate(e.Bounds,-ui.P(8),0),hot);
+        }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g=e.Graphics;
+            g.SmoothingMode=SmoothingMode.AntiAlias;
+            g.Clear(SnapUi.Surface);
+            ui.Box(g,ClientRectangle,8,SnapUi.Surface,Focused?SnapUi.Accent:SnapUi.Mix(SnapUi.Line,SnapUi.Accent,hover.Value));
+            DrawLabel(g,SelectedIndex,new Rectangle(ui.P(10),0,Width-ui.P(36),Height),false);
+            int x=Width-ui.P(16),y=Height/2;
+            using(var pen=new Pen(SnapUi.Muted,Math.Max(1,ui.Scale*1.5f)))
+                g.DrawLines(pen,new[]{new Point(x-ui.P(5),y-ui.P(2)),new Point(x,y+ui.P(3)),new Point(x+ui.P(5),y-ui.P(2))});
+        }
+    }
+
     internal class SnapButton : Button
     {
         protected readonly SnapUi U;

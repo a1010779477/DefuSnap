@@ -19,102 +19,106 @@ namespace DefuSnap
                 pixels.Save(source,System.Drawing.Imaging.ImageFormat.Png);
             }
             string key=WatermarkImages.Import(source);
-            try{return SettingsForm.TestMarkDialog(source,key);}
+            try{return SettingsForm.TestWatermarkPresets(key);}
             finally{WatermarkImages.Remove(key);}
         }
     }
 
     internal sealed partial class SettingsForm
     {
-        static void HostMarkDialog(Panel host,SettingsForm ui)
+        internal static int TestWatermarkPresets(string key)
         {
-            ui.TopLevel=false;
-            ui.FormBorderStyle=FormBorderStyle.None;
-            host.Controls.Add(ui);
-            ui.Visible=true;
-            ui.CreateControl();
-            ui.OnShown(EventArgs.Empty);
-        }
-
-        internal static int TestMarkDialog(string source,string key)
-        {
-            int checks=0;
+            int checks=0,writes=0;
+            bool fail=false;
             Action<bool,string> check=delegate(bool ok,string name){
-                if(!ok)throw new InvalidOperationException("Watermark dialog: "+name);
+                if(!ok)throw new InvalidOperationException("Watermark presets: "+name);
                 checks++;
             };
-            var date=new DateTime(2022,3,4,5,6,7);
             var clock=new TimeWatermark{Detail=4,Pixels=28};
             var custom=new CustomWatermark{Text="原稿",Enabled=true};
-            var a=clock.Encode();
-            var b=custom.Encode();
+            string a=clock.Encode(),b=custom.Encode();
             using(var host=new Panel{Size=new Size(960,800)})
-            using(var ui=new SettingsForm(clock,custom,date)){
-                HostMarkDialog(host,ui);
-                check(ui.Text=="水印截图" && ui.StartPosition==FormStartPosition.Manual &&
-                      !ui.autoSave && ui.apply==null && Array.TrueForAll(ui.pages,p=>p==null),"standalone form");
-                check(ui.otherBody.Visible && !ui.timeBody.Visible && !ui.AllowDrop && !ui.otherPreview.AllowDrop &&
-                      ui.otherRemove==null && ui.otherImageRow.Controls.Count==1,"custom tab first, read-only image library");
+            using(var ui=new SettingsForm(Keys.Control|Keys.Alt|Keys.F8,false,10,0,null,
+                delegate{writes++;return fail?"模拟写入失败":null;},delegate{},delegate{},delegate{},true,0)){
+                ui.ConfigureMore(AppDomain.CurrentDomain.BaseDirectory,false,false,false);
+                ui.ConfigureAccess(new AccessKeys());
+                ui.ConfigureDisplay(true,false);
+                ui.ConfigureWatermark(clock);
+                ui.ConfigureOtherWatermark(custom);
+                ui.TopLevel=false;
+                ui.FormBorderStyle=FormBorderStyle.None;
+                host.Controls.Add(ui);
+                ui.Visible=true;
+                ui.CreateControl();
+                ui.OnShown(EventArgs.Empty);
+                ui.ShowPage(5);
+
+                check(ui.otherBody.Visible && !ui.timeBody.Visible && ui.autoSave && !ui.Dirty && writes==0,
+                    "existing text preset opens on its page without saving");
+                foreach(Control control in ui.pages[5].Controls)
+                    if(control is Toggle)throw new InvalidOperationException("Unexpected watermark enable switch");
+                check(ui.timeTab.Visible && ui.otherTab.Visible && ui.bothTab.Visible,"preset choices visible");
                 ui.otherText.Text="  ";
-                ui.ShowWatermarkTab(false);
-                ui.AcceptButton.PerformClick();
-                check(ui.DialogResult==DialogResult.None && ui.otherBody.Visible && ui.otherStatus.Text.Contains("输入文字"),"reject empty text");
-                ui.otherText.Text="本张";
+                check(ui.otherStatus.Text.Contains("文字"),"guide users with missing text");
+                ui.otherText.Text="样稿";
                 ui.otherInk.Choice=Color.DarkCyan;
                 ui.otherAngle.Value=32;
                 ui.otherScale.Value=39;
                 ui.otherTransparency.Value=16;
                 ui.otherRows.SelectedIndex=2;
                 ui.otherColumns.SelectedIndex=1;
-                ui.ShowWatermarkTab(false);
-                ui.watermarkToggle.Checked=true;
+                ui.timeTab.PerformClick();
+                check(ui.timeBody.Visible && !ui.otherBody.Visible && ui.Watermark.Enabled &&
+                      !ui.OtherWatermark.Enabled && !ui.Dirty,"select time without confirmation");
                 ui.watermarkInk.Choice=Color.Lime;
                 ui.watermarkStyle.SelectedIndex=2;
                 ui.watermarkPixels.Value=52;
-                check(ui.previewTime==date && ui.watermark.Format(ui.previewTime)=="2022-03-04 05:06:07","fixed capture timestamp");
+                ui.bothTab.PerformClick();
                 ui.FlushWatermark();
-                ui.AcceptButton.PerformClick();
                 var stamp=ui.Watermark;
                 var mark=ui.OtherWatermark;
-                check(ui.DialogResult==DialogResult.OK && !ui.pending.Enabled && stamp.Enabled &&
-                      stamp.Pixels==52 && stamp.TextColor==Color.Lime && mark.Enabled && mark.Text=="本张" &&
-                      mark.Scale==39 && mark.Angle==32 && mark.Transparency==16 && mark.Ink==Color.DarkCyan &&
-                      mark.Rows==3 && mark.Columns==2 && ui.TakeWatermarkPicture()==null,"apply both copies without writing");
+                check(ui.otherBody.Visible && !ui.timeBody.Visible && !ui.pending.Enabled && !ui.Dirty &&
+                      stamp.Enabled && stamp.Pixels==52 && stamp.TextColor==Color.Lime && mark.Enabled &&
+                      mark.Text=="样稿" && mark.Scale==39 && mark.Angle==32 && mark.Transparency==16 &&
+                      mark.Ink==Color.DarkCyan && mark.Rows==3 && mark.Columns==2,"combined preset retains styles");
+                check(stamp.Format(new DateTime(2022,3,4,5,6,7))=="2022-03-04 05:06:07","time format retained");
                 stamp.Enabled=mark.Enabled=false;
-                check(ui.Watermark.Enabled && ui.OtherWatermark.Enabled && clock.Encode()==a && custom.Encode()==b,"independent inputs and outputs");
+                check(ui.Watermark.Enabled && ui.OtherWatermark.Enabled && clock.Encode()==a && custom.Encode()==b,
+                    "independent inputs and outputs");
+
+                var savedTime=ui.Watermark.Encode();
+                var savedCustom=ui.OtherWatermark.Encode();
+                fail=true;
+                ui.timeTab.PerformClick();
+                check(ui.Watermark.Encode()==savedTime && ui.OtherWatermark.Encode()==savedCustom &&
+                    !ui.Dirty && ui.otherBody.Visible,"failed choice restores previous preset");
+                fail=false;
+                ui.otherTab.PerformClick();
+                check(!ui.Watermark.Enabled && ui.OtherWatermark.Enabled && !ui.Dirty,"leave combined preset for text");
+                var count=writes;
+                ui.ConfigureWatermark(new TimeWatermark());
+                ui.ConfigureOtherWatermark(new CustomWatermark());
+                check(ui.timeBody.Visible && !ui.otherBody.Visible && !ui.Watermark.Enabled && !ui.OtherWatermark.Enabled &&
+                      !ui.Dirty && writes==count,"legacy defaults use time page without rewriting preferences");
+                ui.ConfigureWatermark(TimeWatermark.Parse(savedTime));
+                ui.ConfigureOtherWatermark(CustomWatermark.Parse(savedCustom));
+                check(ui.otherBody.Visible && ui.Watermark.Enabled && ui.OtherWatermark.Enabled && !ui.Dirty &&
+                    writes==count,"restore existing combined preset without saving");
+
+                string library=String.Join("|",WatermarkImages.List());
+                ui.otherPictureMode.PerformClick();
+                check(ui.otherStatus.Text.Contains("图片") && ui.otherPicture==null,"missing picture hint");
+                ui.otherImageList.SelectedIndex=Array.IndexOf(ui.otherKeys,key);
+                ui.FlushWatermark();
+                check(ui.OtherWatermark.ImageKey==key && ui.OtherWatermark.UseImage && ui.OtherWatermark.Enabled &&
+                    ui.Watermark.Enabled && !ui.Dirty && ui.otherPicture!=null &&
+                    ui.otherPicture.GetPixel(9,11).ToArgb()==Color.Red.ToArgb(),"substitute image in combined preset");
+                ui.timeTab.PerformClick();
+                ui.otherTab.PerformClick();
+                check(!ui.Watermark.Enabled && ui.OtherWatermark.Enabled && ui.OtherWatermark.ImageKey==key &&
+                      ui.otherImageRow.Visible && !ui.otherTextRow.Visible && library==String.Join("|",WatermarkImages.List()),
+                    "switch back to the saved picture without changing the image library");
             }
-            using(var host=new Panel{Size=new Size(960,800)})
-            using(var ui=new SettingsForm(null,null,date)){
-                HostMarkDialog(host,ui);
-                check(ui.timeBody.Visible && !ui.otherBody.Visible,"time tab by default");
-                ui.watermarkToggle.Checked=true;
-                ui.ProcessDialogKey(Keys.Escape);
-                check(ui.DialogResult==DialogResult.Cancel,"escape cancels");
-                ui.DialogResult=DialogResult.None;
-                ui.watermarkToggle.Checked=false;
-                ui.AcceptButton.PerformClick();
-                check(ui.DialogResult==DialogResult.OK && !ui.Watermark.Enabled && !ui.OtherWatermark.Enabled,"remove both marks");
-            }
-            var library=String.Join("|",WatermarkImages.List());
-            Bitmap transferred=null;
-            try{
-                using(var host=new Panel{Size=new Size(960,800)})
-                using(var ui=new SettingsForm(null,new CustomWatermark{Enabled=true,UseImage=true},date)){
-                    HostMarkDialog(host,ui);
-                    ui.AcceptButton.PerformClick();
-                    check(ui.DialogResult==DialogResult.None && ui.otherStatus.Text.Contains("请选择"),"missing picture");
-                    ui.otherImageList.SelectedIndex=Array.IndexOf(ui.otherKeys,key);
-                    ui.ImportWatermarks(new[]{source});
-                    ui.RemoveWatermark();
-                    check(library==String.Join("|",WatermarkImages.List()) && ui.OtherWatermark.ImageKey==key &&
-                          ui.TakeWatermarkPicture()==null,"read-only selection before applying");
-                    var original=ui.otherPicture;
-                    ui.AcceptButton.PerformClick();
-                    transferred=ui.TakeWatermarkPicture();
-                    check(transferred!=null && original==transferred && ui.TakeWatermarkPicture()==null,"transfer exactly once");
-                }
-                check(transferred.GetPixel(9,11).ToArgb()==Color.Red.ToArgb(),"image survives dialog disposal");
-            }finally{if(transferred!=null)transferred.Dispose();}
             return checks;
         }
     }

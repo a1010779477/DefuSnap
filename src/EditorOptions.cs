@@ -90,7 +90,7 @@ namespace DefuSnap
                 for(int i=0;i<labels.Length;i++)secondary.Add(Tool("uiErase"+i,65,labels[i],help[i],eraseType==i));
                 if(eraseType<2){secondary.Add(Divider());secondary.Add(Tool("uiSlider",213,"","拖动调整橡皮擦直径"));}
                 secondary.Add(Divider());
-                secondary.Add(Tool("uiClearAll",34,"清","清除所有可编辑标注、马赛克和贴画  Ctrl+Delete",false,decals.Count==0));
+                secondary.Add(Tool("uiClearAll",34,"清","清除所有可编辑标注、马赛克、改字和贴画  Ctrl+Delete",false,decals.Count==0));
                 return;
             }
             if(mode==Mode.Number){
@@ -99,10 +99,16 @@ namespace DefuSnap
                 secondary.Add(Tool("uiIndex",53,SequenceText(n,numberFormat),"当前序号",true));
                 secondary.Add(Tool("uiNext",33,"+","增加序号"));
                 secondary.Add(Tool("uiStyle",79,numberStyles[numberFormat]+" ▾","选择实心圆、空心圆、括号、数字或字母"));
+                if(MarkSelected)secondary.Add(Tool("uiNumberNote",76,String.IsNullOrEmpty(decals[active].NumberNote)?"加说明":"改说明","也可以点序号右下角的 A 或双击序号"));
                 secondary.Add(Divider());
                 secondary.Add(Tool("uiSlider",184,"","拖动调整序号大小"));
             } else {
-                if(mode==Mode.Arrow){secondary.Add(Tool("uiArrow",110,arrowNames[arrowStyle]+" ▾","选择箭头样式"));secondary.Add(Divider());}
+                if(mode==Mode.Arrow){
+                    secondary.Add(Tool("uiArrow",110,arrowNames[arrowStyle]+" ▾","选样式，拖动箭身可弯曲，按住 Ctrl 拖动整支箭头"));
+                    if(MarkSelected)secondary.Add(Tool("uiArrowLabel",66,String.IsNullOrEmpty(decals[active].ArrowLabel)?"加文字":"改文字",
+                        "双击箭头也能编辑，Enter 换行，拖文字可移动箭头"));
+                    secondary.Add(Divider());
+                }
                 if(mode==Mode.Lens){
                     secondary.Add(Tool("uiDirect",78,"原地放大","在框选位置直接放大",!guidedLens));
                     secondary.Add(Tool("uiGuided",84,"引导线放大","圈选原图，再拖动放大图到想放的位置",guidedLens));
@@ -119,7 +125,7 @@ namespace DefuSnap
                 secondary.Add(Tool("uiSlider",200,"","拖动调整粗细，自动记住上次设置"));
             }
             AddPalette();LayerOptions();
-            if(mode==Mode.Lens){
+            if(mode==Mode.Lens || (mode==Mode.Arrow && MarkSelected)){
                 int overflow=BarWidth(secondary)+2*U(9)-monitor.Width;
                 if(overflow>0){
                     var slider=secondary.Find(b=>b.Key=="uiSlider");
@@ -172,6 +178,8 @@ namespace DefuSnap
             if(key=="uiClearAll"){ClearAllMarks();return;}
             if(key=="uiSlider"){BeginSlider();return;}
             if(key=="uiArrow"){ShowArrows();return;}
+            if(key=="uiArrowLabel"){EditArrowLabel(active);return;}
+            if(key=="uiNumberNote"){EditNumberNote();return;}
             if(key=="uiPick"){BeginSample("ink");return;}
             if(key=="uiPrev" || key=="uiNext"){StepNumber(key=="uiPrev"?-1:1);return;}
             if(key=="uiStyle" || key=="uiZoom"){OptionPopup(key);return;}

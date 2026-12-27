@@ -26,7 +26,9 @@ $sources = (Get-ChildItem -LiteralPath $src -Filter '*.cs' -File).FullName
 $test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs','TestV140.cs','TestPinStack.cs','TestClipboardPin.cs','TestGlobalHotkeys.cs','TestLayout.cs',
     'TestEditor210.cs','TestLong210.cs','TestAutoPan.cs','TestWordPan.cs','TestFastPan.cs','TestPins210.cs','TestHistory210.cs','TestLens220.cs','TestLong220.cs','TestTheme220.cs','TestPreferences220.cs','TestTimeWatermark.cs','TestWatermarkCapture.cs','TestCustomWatermark.cs','TestWatermarkImages.cs','TestOtherWatermark.cs',
     'TestCapture230.cs','TestHotkeys230.cs','TestPins230.cs','TestTransforms230.cs','TestMarkDialog230.cs',
-    'TestQuickSetting240.cs','TestQuickCapture240.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    'TestQuickSetting240.cs','TestQuickCapture240.cs','TestHotkeyUi250.cs','TestRack250.cs','TestRepair250.cs','TestTextRepair250.cs',
+    'TestArrow250.cs','TestArrowHistory250.cs','TestNumber250.cs','TestNumberHistory250.cs',
+    'TestCodeDots250.cs','TestDistanceArrow250.cs','TestFineRotate250.cs','TestHotGestures250.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
 if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
 

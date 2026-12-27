@@ -75,6 +75,16 @@ namespace DefuSnap
             return new Rectangle(area.Left+(area.Width-used*cellWidth)/2+column*cellWidth+(cellWidth-size.Width)/2,
                 area.Top+row*cellHeight+(cellHeight-size.Height)/2,size.Width,size.Height);
         }
+        internal void PlaceDrop(Point at)
+        {
+            var area=Screen.FromPoint(at).WorkingArea;
+            var size=Place(image.Size,area,0,1,pad).Size;
+            if(size!=image.Size)dirty=true;
+            image=new Rectangle(Math.Max(area.Left,Math.Min(area.Right-size.Width,at.X-size.Width/2)),
+                                Math.Max(area.Top,Math.Min(area.Bottom-size.Height,at.Y-size.Height/2)),size.Width,size.Height);
+            HideTools();
+            if(Visible)Location=new Point(image.X-pad,image.Y-pad);
+        }
         public void UpdatePage(PinnedPage updated)
         {
             ReleaseOpacitySurface();
@@ -244,6 +254,13 @@ namespace DefuSnap
             if(samplingColor){
                 FinishSample(e.Button==MouseButtons.Left?(Point?)PointToScreen(e.Location):null);return;
             }
+            if(Shortcuts.HasGestures && !pressed && !picking && shortcutClick.LocalPress(true,ModifierKeys,e,Environment.TickCount)){
+                Capture=true;return;
+            }
+            BeginPointer(e);
+        }
+        void BeginPointer(MouseEventArgs e)
+        {
             if(e.Button==MouseButtons.Right){EndInline();HideTools();Shelf.Menu(page,this,e.Location);return;}
             if(e.Button!=MouseButtons.Left)return;
             HideTools();
@@ -266,6 +283,7 @@ namespace DefuSnap
         {
             if (Shelf.Capturing) return;
             base.OnMouseMove(e);
+            if(shortcutClick.Active && shortcutClick.LocalMove(e.Location,BeginPointer))return;
             if(samplingColor){Cursor=Cursors.Cross;return;}
             if(picking){SelectTo(e.Location);return;}
             if(mode!=PinMode.Move && !HasSelection){
@@ -291,7 +309,9 @@ namespace DefuSnap
             if(gx==0 && gy==0){
                 Rectangle rect=origin;rect.Offset(dx,dy);
                 image=Reachable(rect,Screen.FromPoint(current).Bounds,P(26));
-                Location=new Point(image.X-pad,image.Y-pad);return;
+                Location=new Point(image.X-pad,image.Y-pad);
+                Shelf.TrackRackDrop(current);
+                return;
             }
             var resized=DragSize(dx,dy);
             if(image!=resized){image=resized;Draw();}
@@ -308,6 +328,8 @@ namespace DefuSnap
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             if (!Capture) {
+                shortcutClick.Reset();
+                if(pressed && moving && gx==0 && gy==0)Shelf.TrackRackDrop(null);
                 pressed=false;
                 if(samplingColor)FinishSample(null);
                 if(picking)EndInline();
@@ -317,6 +339,9 @@ namespace DefuSnap
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
+            if(shortcutClick.Active && e.Button==MouseButtons.Left){
+                shortcutClick.LocalRelease(this,e.Location,ApplyGesture);return;
+            }
             if(picking && e.Button==MouseButtons.Left){
                 SelectTo(e.Location);picking=false;Capture=false;
                 if(selected.Width<2 || selected.Height<2)EndInline();
@@ -324,8 +349,12 @@ namespace DefuSnap
             }
             if (Shelf.Capturing || e.Button!=MouseButtons.Left || !pressed)return;
             pressed=false;Capture=false;
-            if(moving && gx==0 && gy==0 && image.Location!=origin.Location)
-                Shelf.RememberDrop(image,false);
+            if(moving && gx==0 && gy==0){
+                var point=PointToScreen(e.Location);
+                Shelf.TrackRackDrop(null);
+                if(Shelf.DropOnRack(page,point,origin))return;
+                if(image.Location!=origin.Location)Shelf.RememberDrop(image,false);
+            }
             if(moving)AppLog.Write(gx==0 && gy==0?"钉图 · 移动":"钉图 · 拖动缩放");
             ShowTools();
         }

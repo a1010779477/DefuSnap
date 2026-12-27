@@ -60,7 +60,7 @@ namespace DefuSnap
                     f.selection=Rectangle.Empty;
                     f.DirectAction="quick";
                     using(var g=Graphics.FromImage(f.source))g.Clear(Color.DarkBlue);
-                    f.SetCaptureWatermark(new TimeWatermark{Enabled=true,Pixels=18,Detail=0,Transparency=0},new DateTime(2026,12,26));
+                    f.SetWatermarkPreset(new TimeWatermark{Enabled=true,Pixels=18,Detail=0,Transparency=0},new CustomWatermark(),new DateTime(2026,12,26));
                     bool fresh=false,stamped=false;
                     f.Confirmed+=delegate(Bitmap result){
                         using(result){
@@ -71,7 +71,7 @@ namespace DefuSnap
                     };
                     f.RepeatCapture();
                     RequireEditor(fresh && f.consumed,"quick repeat copies new pixels",ref count);
-                    RequireEditor(stamped,"preserve the configured time watermark",ref count);
+                    RequireEditor(!stamped,"quick capture never activates a preset by itself",ref count);
                 }
                 foreach(var shape in new[]{Outline.Free,Outline.Polygon}){
                     using(var f=new EditorForm(new Bitmap(850,600))){

@@ -12,8 +12,8 @@ namespace DefuSnap
         public event Action<Rectangle, int> LongRequested;
         public event Action HistoryRequested;
 
-        enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker, Polyline, Number, Lens, Eraser }
-        enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale, Slider, Radius, Trace, Vertex, Watermark }
+        enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker, Polyline, Number, Lens, Eraser, Repair }
+        enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale, Slider, Radius, Trace, Vertex, Watermark, ArrowBend }
         readonly Bitmap source;
         readonly PreviewTrace firstFrame;
         Rectangle area;
@@ -95,6 +95,7 @@ namespace DefuSnap
             if(imageWindow)RefreshImageCanvas();
             else SetWindowPos(Handle, new IntPtr(-1), area.X, area.Y, area.Width, area.Height, protecting ? 0x50u : 0x40u);
             if(protecting)StartCaptureKeys();else {Activate();Focus();}
+            ScheduleCodes();
             RefreshHover();
         }
         protected override void Dispose(bool managed)
@@ -103,6 +104,7 @@ namespace DefuSnap
             {
                 disposing = true;
                 StopCaptureKeys();statusTimer.Dispose();
+                ResetCodes();if(codeDelay!=null)codeDelay.Dispose();
                 if(fastToken!=null)fastToken.Cancel();
                 tipTimer.Dispose();
                 watermarkTile.Dispose();
@@ -179,6 +181,7 @@ namespace DefuSnap
             mouse=e.Location;
             if (WatermarkWheel(e,ModifierKeys) || ChangeDetail(e.Delta) || WheelLayer(e)) return;
             if (!panoramic || drag != Drag.None || input != null) return;
+            CloseCodeCards();
             if ((ModifierKeys & Keys.Control) != 0) Zoom(scale * (float)Math.Pow(1.25,e.Delta/120.0),e.Location);
             else
             {
@@ -250,12 +253,20 @@ namespace DefuSnap
             UpdateHandle(h);
             int corner=drag==Drag.None && (h&3)!=0 && (h&12)!=0 && !OverTool(mouse) && !ratios && !PickingColor ? h : 0;
             if(corner!=hoveredCorner){hoveredCorner=corner;Invalidate();}
+            Drag control=drag==Drag.ArrowBend ? drag : DecalControl(mouse);
+            int target;
             if (drag==Drag.Panel || drag==Drag.Pan || drag==Drag.Move || drag==Drag.Sticker) c = Cursors.SizeAll;
             else if (b != null) c = b.Off ? Cursors.Default : b.Key=="grip" ? Cursors.SizeAll : Cursors.Hand;
             else if (OverTool(mouse)) c = Cursors.Default;
-            else if (drag==Drag.Scale || DecalControl(mouse)==Drag.Scale) c=Cursors.SizeNWSE;
-            else if (drag==Drag.Rotate || DecalControl(mouse)==Drag.Rotate) c=Cursors.Hand;
-            else if (CanSelectObject && DecalHit(mouse)>=0) c=Cursors.SizeAll;
+            else if (CodeAt(mouse)!=null) c=Cursors.Hand;
+            else if (EditingNumberNote) c=OverNumberText(mouse)?Cursors.IBeam:Cursors.Cross;
+            else if (mode==Mode.Number && MarkSelected && drag==Drag.None && NumberButtonAt(decals[active],mouse)>=0)
+                c=control==Drag.Scale ? Cursors.SizeNESW : Cursors.Hand;
+            else if (drag==Drag.Scale || control==Drag.Scale) c=Cursors.SizeNWSE;
+            else if (drag==Drag.Rotate || control==Drag.Rotate || control==Drag.ArrowBend) c=Cursors.Hand;
+            else if (control==Drag.Sticker) c=Cursors.SizeAll;
+            else if (CanSelectObject && (target=DecalHit(mouse))>=0)
+                c=decals[target].Kind==Mode.Arrow && !MoveWholeArrow(decals[target],mouse,ModifierKeys) ? Cursors.Hand : Cursors.SizeAll;
             else if (h==1 || h==2) c = Cursors.SizeWE;
             else if (h==4 || h==8) c = Cursors.SizeNS;
             else if (h==5 || h==10) c = Cursors.SizeNWSE;
@@ -269,10 +280,13 @@ namespace DefuSnap
             if(drag==Drag.Radius||HitRadius())c=Cursors.SizeWE;
             if(drag==Drag.Vertex || (drag==Drag.None && !OverTool(mouse) && VertexAt(mouse)>=0))c=Cursors.Hand;
             if(drag==Drag.Watermark || CanAdjustWatermark(mouse,ModifierKeys))c=Cursors.SizeAll;
+            if(mode==Mode.Number && c==Cursors.Cross && !IsShaped && scale*numberSize>=12 &&
+                Preference("Number.Style",0,numberStyles.Length-1)==0 && CanPreviewNumber())c=NumberPreviewCursor();
             Cursor = PickingColor ? Cursors.Cross : c;
         }
         protected override void OnMouseMove(MouseEventArgs e)
         {
+            if(shortcutClick.Active && shortcutClick.LocalMove(e.Location,BeginPointer))return;
             bool moved=mouse!=e.Location;
             mouse = e.Location;
             if (drag != Drag.None) UpdateDrag();
@@ -286,8 +300,18 @@ namespace DefuSnap
         }
         protected override void OnMouseDown(MouseEventArgs e)
         {
+            if(Shortcuts.HasGestures && CanGesture && shortcutClick.LocalPress(false,ModifierKeys,e,Environment.TickCount)){
+                if(IsHandleCreated && (relay==null || !relay.Routing))Capture=true;
+                return;
+            }
+            BeginPointer(e);
+        }
+        void BeginPointer(MouseEventArgs e)
+        {
             mouse = e.Location;
             if(fastBusy){if(e.Button==MouseButtons.Right)CancelFast();return;}
+            if(CodePointer(e))return;
+            if(EditingNumberNote && e.Button==MouseButtons.Left && NumberInputClick())return;
             if(WatermarkPointer(e,ModifierKeys) || RatioPointer(e) || TracePress(e))return;
             if (ExtraPointerDown(e)) return;
             if (e.Button==MouseButtons.Right) { Back(); return; }
@@ -309,6 +333,12 @@ namespace DefuSnap
             else if (HitRadius()) { previousRounding=rounding;drag=Drag.Radius; }
             else if (BeginVertex()) { /* takes priority over the bounding box */ }
             else if (CanSelectObject && GrabDecal()) {
+                if (e.Clicks>1 && drag==Drag.Sticker && mode==Mode.Number) {
+                    drag=Drag.None; EditNumberNote(); return;
+                }
+                if (e.Clicks>1 && ArrowDrag) {
+                    drag=Drag.None; EditArrowLabel(active); return;
+                }
                 if (e.Clicks>1 && drag==Drag.Sticker && TextSelected) {
                     drag=Drag.None; EditCaption(); return;
                 }
@@ -372,6 +402,9 @@ namespace DefuSnap
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
+            if(shortcutClick.Active && e.Button==MouseButtons.Left){
+                shortcutClick.LocalRelease(this,e.Location,ApplyGesture);return;
+            }
             if (drag==Drag.None) return;
             mouse=e.Location; UpdateDrag();
             if (drag==Drag.Trace) { FinishTrace(); return; }
@@ -383,6 +416,7 @@ namespace DefuSnap
                 var c=SelectionState();c.Rounding=previousRounding;Remember(c);
                 SavePreference("Capture.Radius",rounding);
             }
+            else if (old==Drag.Mark && mode==Mode.Repair) OpenRepair(Rect(start,end));
             else if (old==Drag.Mark) ApplyMark();
             else if (old==Drag.Slider) FinishSlider(true);
             else if (old==Drag.Crop)
@@ -411,6 +445,7 @@ namespace DefuSnap
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
+            if(!Capture)shortcutClick.Reset();
             if (!Capture && drag!=Drag.None && !disposing) CancelDrag();
         }
         void CancelDrag()
@@ -429,6 +464,12 @@ namespace DefuSnap
         }
         protected override void OnMouseDoubleClick(MouseEventArgs e)
         {
+            if (e.Button==MouseButtons.Left && drag==Drag.Sticker && mode==Mode.Number) {
+                CancelDrag(); EditNumberNote(); return;
+            }
+            if (e.Button==MouseButtons.Left && ArrowDrag) {
+                CancelDrag(); EditArrowLabel(active); return;
+            }
             if (e.Button==MouseButtons.Left && drag==Drag.Sticker && TextSelected) {
                 CancelDrag(); EditCaption(); return;
             }
@@ -445,6 +486,7 @@ namespace DefuSnap
         protected override bool ProcessCmdKey(ref Message msg, Keys keyData)
         {
             if(fastBusy){if(keyData==Keys.Escape)CancelFast();return true;}
+            if(codeCards.Count>0 && keyData==Keys.Escape){CloseCodeCards();return true;}
             if((ratios || profileMenu) && keyData==Keys.Escape){ratios=profileMenu=false;Invalidate();return true;}
             if(TraceKey(keyData))return true;
             if(input==null && drag==Drag.None && !selection.IsEmpty && RemapEditorKey(ref keyData))return true;
@@ -454,6 +496,8 @@ namespace DefuSnap
             if (keyData==Keys.Escape) { Back(); return true; }
             if (input!=null)
             {
+                if(EditingNumberNote && keyData==(Keys.Control|Keys.A)){input.SelectAll();LayoutNumberInput();return true;}
+                if(EditingNumberNote && keyData==(Keys.Shift|Keys.Enter)){EndNumberNote(true);return true;}
                 if (keyData==Keys.Enter || keyData==(Keys.Control|Keys.Enter)) { EndText(true); return true; }
                 if (keyData==(Keys.Shift|Keys.Enter)) { input.SelectedText=Environment.NewLine; return true; }
                 return base.ProcessCmdKey(ref msg,keyData);

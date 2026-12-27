@@ -23,14 +23,15 @@ namespace DefuSnap
                 ui.ConfigureWatermark(new TimeWatermark{Enabled=true,Style=3});
                 ui.ConfigureOtherWatermark(new CustomWatermark());
                 ui.OnShown(EventArgs.Empty);
-                ui.ShowPage(5);ui.ShowWatermarkTab(true);
+                ui.ShowPage(5);
                 verify(writes==0 && !ui.Dirty && !ui.OtherWatermark.Enabled && ui.Watermark.Enabled,"independent defaults");
+                ui.ShowWatermarkTab(true);
+                verify(writes==1 && !ui.Dirty && ui.OtherWatermark.Enabled && !ui.Watermark.Enabled,"select text preset");
                 verify(ui.otherColumns.SelectedIndex==0 && ui.otherRows.SelectedIndex==0 &&
                     ui.otherColumns.Items.Count==20 && ui.otherRows.Items.Count==20 && ui.otherTotal.Text.Contains("1"),"single watermark by default");
                 ui.otherText.Text="示例  仅供学习 | 2026";
                 ui.FlushWatermark();
-                verify(writes==1 && ui.OtherWatermark.Text==ui.otherText.Text && !ui.OtherWatermark.Enabled,"text entry and flush");
-                ui.otherToggle.Checked=true;
+                verify(writes==2 && ui.OtherWatermark.Text==ui.otherText.Text && ui.OtherWatermark.Enabled,"text entry and flush");
                 ui.otherAngle.Value=34;
                 ui.otherScale.Value=60;
                 ui.otherTransparency.Value=28;
@@ -38,7 +39,7 @@ namespace DefuSnap
                 ui.OtherChanged(0);
                 var edit=ui.OtherWatermark;
                 verify(edit.Enabled && edit.Scale==60 && edit.Angle==34 && edit.Transparency==28 &&
-                    edit.Ink.ToArgb()==Color.Navy.ToArgb() && ui.Watermark.Style==3 && !ui.Dirty,"style and simultaneous time");
+                    edit.Ink.ToArgb()==Color.Navy.ToArgb() && ui.Watermark.Style==3 && !ui.Watermark.Enabled && !ui.Dirty,"preserve inactive time style");
                 edit.X=308;edit.Y=697;
                 ui.ConfigureOtherWatermark(edit);
                 ui.otherColumns.SelectedIndex=2;
@@ -91,9 +92,9 @@ namespace DefuSnap
                 verify(ui.OtherWatermark.Text==centered.Text && ui.otherPicture==null,"text retained when switching back");
                 ui.SetOtherMode(true);
                 verify(ui.OtherWatermark.Encode()==final.Encode() && ui.otherPicture!=null,"image retained after mode change");
-                ui.otherToggle.Checked=false;
                 ui.ShowWatermarkTab(false);
-                verify(ui.Watermark.Enabled && !ui.OtherWatermark.Enabled && !ui.Dirty,"disable just other watermark");
+                verify(ui.Watermark.Enabled && !ui.OtherWatermark.Enabled && !ui.Dirty && ui.OtherWatermark.ImageKey==final.ImageKey,
+                    "time preset keeps picture selection");
                 WatermarkImages.Remove(key);
                 WatermarkImages.Remove(final.ImageKey);
             }

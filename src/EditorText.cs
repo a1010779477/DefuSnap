@@ -17,7 +17,7 @@ namespace DefuSnap
             public FontStyle Style;
             public Color Color,Fill,Outline;
         }
-        sealed class CaptionBox : TextBox
+        class CaptionBox : TextBox
         {
             public bool Composing { get; private set; }
             protected override void WndProc(ref Message m)
@@ -32,7 +32,7 @@ namespace DefuSnap
         PointF inputAnchor;
         int editing=-1,inputSize;
         bool TextSelected { get { return active>=0 && decals[active].IsText; } }
-        bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Sticker || mode==Mode.Text || mode==Mode.Number || (active>=0 && decals[active].IsMark); } }
+        bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Arrow || mode==Mode.Sticker || mode==Mode.Text || mode==Mode.Number || (active>=0 && decals[active].IsMark); } }
 
         static Font CaptionFont(TextLook look,float px)
         {
@@ -146,6 +146,7 @@ namespace DefuSnap
         void SizeInput()
         {
             if (input==null) return;
+            if(EditingNumberNote){LayoutNumberInput();return;}
             Size s=TextRenderer.MeasureText(input.Text+"　",input.Font,Size.Empty,TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix);
             int x=(int)Math.Round(origin.X+inputAnchor.X*scale);
             int y=(int)Math.Round(origin.Y+inputAnchor.Y*scale);
@@ -157,6 +158,7 @@ namespace DefuSnap
         }
         void EndText(bool apply)
         {
+            if(EditingNumberNote){EndNumberNote(apply);return;}
             CaptionBox done=input; input=null;
             string value=done.Text;
             int index=editing; editing=-1;

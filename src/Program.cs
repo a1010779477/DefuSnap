@@ -9,11 +9,11 @@ using System.Threading;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("一得截图工具")]
-[assembly:AssemblyInformationalVersion("2.4.0")]
-[assembly:AssemblyDescription("一得截图工具 2.4.0 正式版")]
+[assembly:AssemblyInformationalVersion("2.5.0")]
+[assembly:AssemblyDescription("一得截图工具 2.5.0 正式版")]
 [assembly:AssemblyProduct("一得截图工具")]
-[assembly:AssemblyVersion("2.4.0.0")]
-[assembly:AssemblyFileVersion("2.4.0.0")]
+[assembly:AssemblyVersion("2.5.0.0")]
+[assembly:AssemblyFileVersion("2.5.0.0")]
 
 namespace DefuSnap
 {
@@ -152,7 +152,6 @@ namespace DefuSnap
         bool autoText,ballEnabled,captureGuides=true,autoDetect=true,quickCapture;
         TimeWatermark watermark=new TimeWatermark();
         CustomWatermark otherWatermark=new CustomWatermark();
-        Bitmap watermarkImage;
         internal static bool ReadNightMode(string file){
             try{
                 if(!File.Exists(file))return false;
@@ -239,6 +238,7 @@ namespace DefuSnap
                         autoDetect=ReadAutoDetect(data);
                         captureGuides=ReadCaptureGuides(data);
                         quickCapture=ReadQuickCapture(data);
+                        pins.LinkDrag=ReadRackLink(data);
                         if(data.Length>18)watermark=TimeWatermark.Parse(data[18]);
                         if(data.Length>19)otherWatermark=CustomWatermark.Parse(data[19]);
                     }
@@ -253,17 +253,19 @@ namespace DefuSnap
             ball=new QuickBall(BallCommand,SaveButtons,quick.Slots){Transparency=ballFade};
             pins.SetDefaults(pinTop,pinToRack);
             pins.Style=pinStyle;pins.SetLayout(pinOffset,pinPercent);
-            pins.HideHintsRequested+=HideHints;
+            pins.HideHintsRequested+=delegate{SaveRackControls(true);};
+            pins.DragLinkRequested+=delegate{SaveRackControls(false);};
             pins.PlacementRequested+=SavePlacement;
             pins.EditRequested+=delegate(int id,Bitmap bitmap){
                 if(Busy || showingDialog || exiting){bitmap.Dispose();return;}
                 OpenPicture(bitmap,id,false,pins.HistoryPath(id));
             };
+            keys.Recording=delegate{return settings!=null && settings.RecordingHotkey;};
             RegisterHotkeys();
             if(hint==null && AppLog.Interrupted)hint="上次运行异常结束。可在「运行日志」查看并导出记录。";
             if(hint==null && AppLog.Failed)hint="诊断日志写入受限，请检查存储空间或目录权限。";
             keys.Pressed+=delegate(Keys actual){
-                if(settings!=null && settings.RecordingHotkey){settings.RecordCurrentHotkey(actual);return;}
+                if(settings!=null && settings.RecordingHotkey){settings.RegisteredKey(actual,KeyWindow.GetMessageTime());return;}
                 if(actual==keys.Bindings.Pin){PinClipboard();return;}
                 if(committingSettings)return;
                 if(actual==keys.Bindings.Ocr){BallCommand("ocr");return;}
@@ -343,7 +345,7 @@ namespace DefuSnap
         }
         void UpdateLabel(){
             bool registered=keys.Bindings.Capture!=Keys.None;
-            wordMenu.Configure(registered && (keys.Bindings.Capture & Keys.Alt)!=0 && !quick.DelayHotkey);
+            wordMenu.Configure(registered && !HotGesture.Special(keys.Bindings.Capture) && (keys.Bindings.Capture & Keys.Alt)!=0 && !quick.DelayHotkey);
             textOnly.ShortcutKeyDisplayString=keys.Bindings.Ocr==Keys.None?"":SettingsForm.FormatHotkey(keys.Bindings.Ocr);
             clipboardPin.ShortcutKeyDisplayString=keys.Bindings.Pin==Keys.None?"":SettingsForm.FormatHotkey(keys.Bindings.Pin);
             string text=registered?SettingsForm.FormatHotkey(hotkey):Shortcuts.Enabled?"快捷键冲突":"快捷键已关闭";
@@ -369,31 +371,35 @@ namespace DefuSnap
         }
         // Older settings end at the access keys. Only an explicit 0 disables detection.
         internal static bool ReadQuickCapture(string[] data){return data.Length>20 && data[20]=="1";}
+        internal static bool ReadRackLink(string[] data){return data.Length<=21 || data[21]!="0";}
         internal static bool ReadCaptureGuides(string[] data){return data.Length<=16 || data[16]!="0";}
         internal static bool ReadAutoDetect(string[] data){return data.Length<=15 || data[15]!="0";}
-        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null){
+        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null,bool? linkDrag=null){
             return new string[]{((int)key).ToString(),count.ToString(),quality.ToString(),enabled?"1":"0",
                 style.ToString(),offset.ToString(),percent.ToString(),hints?"1":"0",rack?"1":"0",copy?"1":"0",floating?"1":"0",
                 StoragePaths.Current.EncodeHistory(folder),extra,(location??pins.Landing).Encode(),(shortcuts??access).Encode(),(detect??autoDetect)?"1":"0",
                 (guides??captureGuides)?"1":"0",(night??AppTheme.Dark)?"1":"0",(stamp??watermark).Encode(),(other??otherWatermark).Encode(),
-                (quickMode??quickCapture)?"1":"0"};
+                (quickMode??quickCapture)?"1":"0",(linkDrag??pins.LinkDrag)?"1":"0"};
         }
         void CommitSettings(string temp){
             if(File.Exists(optionsFile))File.Replace(temp,optionsFile,null);
             else File.Move(temp,optionsFile);
         }
-        void HideHints(){
-            if(!pins.ShowHints || showingDialog || Busy || exiting)return;
+        void SaveRackControls(bool hideHints){
+            if((hideHints && !pins.ShowHints) || showingDialog || Busy || committingSettings || exiting)return;
+            bool link=hideHints ? pins.LinkDrag : !pins.LinkDrag;
             string temp=optionsFile+".tmp";
             try{
                 // Write only the committed settings. Never persist unfinished form edits.
-                File.WriteAllLines(temp,Options(hotkey,limit,Exporter.Quality,pinsEnabled,pinStyle,pinOffset,pinPercent,false,pins.RackEnabled,autoText,ballEnabled,store.Folder,committedExtra));
+                File.WriteAllLines(temp,Options(hotkey,limit,Exporter.Quality,pinsEnabled,pinStyle,pinOffset,pinPercent,!hideHints && pins.ShowHints,pins.RackEnabled,autoText,ballEnabled,store.Folder,committedExtra,linkDrag:link));
                 CommitSettings(temp);
-                pins.ShowHints=false;
-                if(settings!=null)settings.ReflectHiddenHints();
+                if(hideHints){
+                    pins.ShowHints=false;
+                    if(settings!=null)settings.ReflectHiddenHints();
+                }else pins.LinkDrag=link;
             }catch(Exception ex){
                 try{File.Delete(temp);}catch{}
-                Program.Error("未能保存功能提示区设置。"+ex.Message);
+                Program.Error("未能保存晾衣架设置。"+ex.Message);
             }
         }
         string Apply(Keys key,bool startup,int count,int quality,bool enabled,int style)
@@ -438,7 +444,7 @@ namespace DefuSnap
                         try{SyncShelf();HistoryTransfer.Run(settings,migration,delegate{CommitSettings(temp);});}
                         finally{showingDialog=false;SyncShelf();}
                     }else CommitSettings(temp);
-                }))return failed==key || failed==pinKey ? Conflict(failed,failed==pinKey) : AccessWarning(failed,nextAccess);
+                },resuming:enableShortcuts && !Shortcuts.Enabled))return failed==key || failed==pinKey ? Conflict(failed,failed==pinKey) : AccessWarning(failed,nextAccess);
             }catch(Exception e){
                 try{if(changedStartup)SetStartup(previous);File.Delete(temp);}catch{}
                 if(move)AppLog.Fault("迁移历史截图",e);
@@ -447,8 +453,6 @@ namespace DefuSnap
             if(move)foreach(var page in pins.Pages)page.RemapHistory(migration.Moved);
             access=nextAccess;autoDetect=nextDetect;captureGuides=settings.Guides;quickCapture=settings.QuickCapture;
             watermark=nextWatermark;
-            if(!nextOther.Enabled || !nextOther.UseImage || nextOther.ImageKey!=otherWatermark.ImageKey)
-                ReleaseWatermarkImage();
             otherWatermark=nextOther;
             if(settings.Night!=AppTheme.Dark)AppTheme.SetDark(settings.Night);
             store=nextStore;store.MakeCurrent();ballEnabled=settings.BallEnabled;autoText=settings.AutoText;
@@ -461,6 +465,7 @@ namespace DefuSnap
             pins.Style=style;
             hotkey=key;limit=count;Exporter.Quality=quality;shortcutWarning=hint=null;
             if(Shortcuts.Enabled && (registered.Capture!=key || registered.Pin!=pinKey || registered.History!=access.ActiveHistory || registered.Rack!=access.ActiveRack || registered.Ocr!=access.ActiveOcr))RegisterHotkeys();
+            settings.ShortcutWarning=shortcutWarning;
             UpdateLabel();
             if(trim && limit>0)try{store.Trim(limit);}catch(Exception ex){Program.Error("设置已保存，部分历史未能清理："+ex.Message);}
             if(move&&migration.Warning!=null)Program.Error("历史迁移已完成。"+migration.Warning);
@@ -614,27 +619,12 @@ namespace DefuSnap
             }
         }
         void Help(){if(!showingDialog && !Busy)Modal(new GuideForm());}
-        void ReleaseWatermarkImage(){
-            if(watermarkImage!=null){watermarkImage.Dispose();watermarkImage=null;}
-        }
-        // The selected asset is read once. No decoding in mouse move, paint or
-        // scrolling callbacks, and imported originals can be moved or removed.
-        bool PrepareWatermarks(){
-            if(settings!=null)settings.FlushWatermark();
-            if(pendingCapture=="ocr" || !otherWatermark.Enabled || !otherWatermark.UseImage ||
-                String.IsNullOrEmpty(otherWatermark.ImageKey) || watermarkImage!=null)return true;
-            try{watermarkImage=WatermarkImages.Load(otherWatermark.ImageKey);return true;}
-            catch(Exception ex){
-                pendingCapture=null;
-                Program.Error("图片水印读取失败。请到「时间与水印 → 其他水印」重新选择图片或关闭水印。\n"+ex.Message);
-                return false;
-            }
-        }
         void Capture(){Capture(false);}
         void Capture(bool fromHotkey){
             // Settings dialogs keep pumping WM_HOTKEY. Freeze their visible contents
             // without closing them, and only block overlapping capture sessions.
-            if(Busy||exiting || !PrepareWatermarks())return;
+            if(Busy||exiting)return;
+            if(settings!=null)settings.FlushWatermark();
             captureSession=true;
             captureAt=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency*90/1000;
             menu.Close();delay.Start();SyncShelf();
@@ -670,8 +660,7 @@ namespace DefuSnap
             catch{if(editor!=null)editor.Dispose();else if(image!=null)image.Dispose();editor=null;throw;}
             // Imports, collages and reopened pictures have no fresh capture time.
             if(capturedAt.HasValue && action!="ocr"){
-                editor.SetCaptureWatermark(watermark,capturedAt.Value);
-                editor.SetOtherWatermark(otherWatermark,watermarkImage);
+                editor.SetWatermarkPreset(watermark,otherWatermark,capturedAt.Value);
             }
             editor.Icon=mark;
             Rectangle requested=Rectangle.Empty;int direction=0;
@@ -695,6 +684,7 @@ namespace DefuSnap
         }
         void Attach(EditorForm form,int? pin,string label,bool collage)
         {
+            form.GestureWindow=keys;
             form.SaveHistory=limit>0;form.Configure(pinsEnabled,label,collage);form.AutoText=autoText;
             form.HistoryRequested+=History;
             form.Confirmed+=delegate(Bitmap result){Publish(result,pin,false,collage || form.Lossless || form.IsShaped,form);};
@@ -774,7 +764,6 @@ namespace DefuSnap
             if(disposing){
                 exiting=true;
                 if(countdown!=null){countdown.Dispose();countdown=null;}
-                ReleaseWatermarkImage();
                 wordMenu.Dispose();settle.Dispose();activate.Dispose();delay.Dispose();keys.Dispose();pins.Dispose();ball.Dispose();
                 tray.Visible=false;tray.Dispose();menu.Dispose();mark.Dispose();
             }

@@ -7,7 +7,7 @@ namespace DefuSnap
 {
     internal sealed class PinStrip : PinGlass
     {
-        enum Act { Picture, Clip, Close, Prev, Next, Collapse, Hold, HideHints }
+        enum Act { Picture, Clip, Close, Prev, Next, Collapse, Hold, HideHints, Link }
         sealed class Hit
         {
             public RectangleF Rect;
@@ -16,7 +16,10 @@ namespace DefuSnap
             public bool Same(Hit other) { return other != null && Page == other.Page && Action == other.Action; }
         }
         readonly List<Hit> hits = new List<Hit>();
+        readonly List<PinnedPage> cards = new List<PinnedPage>();
         Hit hover, press;
+        bool tracking, accepting, exporting;
+        DragBadge badge;
         Point anchor;
         int start, count, columns;
         float width, previewX, spacing, factor;
@@ -31,14 +34,15 @@ namespace DefuSnap
         bool waiting, keepOpen, leaveEdge;
         internal bool Held { get { return keepOpen; } }
         internal bool CanPrev { get { return start > 0; } }
-        internal bool CanNext { get { return start + count < Shelf.Pages.Count; } }
+        internal bool CanNext { get { return start + count < cards.Count; } }
         internal void Turn(int direction) { AppLog.Write("晾衣架 · 翻页"); Shift(direction*count); }
         internal void ToggleHold() { keepOpen=!keepOpen; AppLog.Write(keepOpen?"晾衣架 · 常驻":"晾衣架 · 取消常驻"); Draw(); }
         internal void Dismiss() { keepOpen=false; Collapse(); }
         internal void UpdateHints()
         {
             sideControls=false;
-            hover=press=null;
+            CancelDrag();
+            hover=null;
             Cursor=Cursors.Default;
             CancelPreview();
             Delay(1700);
@@ -57,8 +61,11 @@ namespace DefuSnap
         {
             float pitch = 105 * Shelf.Percent/100f + 27;
             int capacity = Math.Max(1, (int)(((Screen.PrimaryScreen.WorkingArea.Width-1)/S-48)/pitch));
-            for (int i=0; i<Math.Min(capacity,Shelf.Pages.Count); ++i)
-                Shelf.Pages[i].RequestThumbnail();
+            foreach (var page in Shelf.Pages) {
+                if(page.DesktopOnly)continue;
+                page.RequestThumbnail();
+                if(--capacity==0)break;
+            }
         }
         public void Delay(int ms) { hideAt = Now + ms; }
         public void Copied()
@@ -77,7 +84,7 @@ namespace DefuSnap
             if (page == large) CancelPreview();
             if (hover != null && hover.Page == page) hover = null;
             if (focus == page) focus = null;
-            if (press != null && press.Page == page) press = null;
+            if (press != null && press.Page == page) CancelDrag();
         }
         public void RevealPage(PinnedPage page)
         {
@@ -97,14 +104,47 @@ namespace DefuSnap
         public void Collapse()
         {
             if (Shelf.Pages.Count==0) { keepOpen=false; focus=null; }
-            hits.Clear(); ready.Clear();
+            hits.Clear(); ready.Clear(); cards.Clear();
             sideControls = false;
-            press = hover = null;
-            if (Capture) Capture = false;
+            hover = null;
+            CancelDrag();
             CancelPreview();
             leaveEdge = true;
             copiedUntil = 0;
             Hide();
+        }
+        bool HotEdge(Point at)
+        {
+            Rectangle monitor=Screen.PrimaryScreen.Bounds;
+            return at.Y>=monitor.Top && at.Y<monitor.Top+Math.Max(3,P(3))
+                && at.X>monitor.Left+monitor.Width/6 && at.X<monitor.Right-monitor.Width/6;
+        }
+        internal bool AcceptsDrop(Point at)
+        {
+            // Ignore the temporary enlarged preview below the command strip.
+            return HotEdge(at) || (Visible && at.X>=Left && at.X<Right && at.Y>=Top && at.Y<Top+P(baseHeight));
+        }
+        internal void TrackDrop(Point? at)
+        {
+            // Keep a visible rack open while the user moves a pin toward it,
+            // even if the cursor pauses outside the target along the way.
+            tracking=at.HasValue;
+            bool next=at.HasValue && AcceptsDrop(at.Value);
+            if(next==accepting)return;
+            accepting=next;
+            hover=null;
+            CancelPreview();
+            if(!Visible && accepting)Open(false);
+            else if(Visible)Draw();
+            if(accepting)BringToFront();
+            Delay(1000);
+        }
+        internal void CancelDrag()
+        {
+            tracking=accepting=false;
+            press=null;
+            if(badge!=null){badge.Dispose();badge=null;}
+            if(Capture)Capture=false;
         }
         public void Poll()
         {
@@ -114,18 +154,17 @@ namespace DefuSnap
             if (!Visible) {
                 // No dwell. Suppress an intentional collapse or a drag until
                 // the pointer exits the hot edge and enters it again.
-                bool edge = at.Y >= monitor.Top && at.Y < monitor.Top + Math.Max(3,P(3))
-                    && at.X > monitor.Left + monitor.Width/6 && at.X < monitor.Right - monitor.Width/6;
+                bool edge = HotEdge(at);
                 if (!edge) leaveEdge = false;
                 else if (MouseButtons != MouseButtons.None) leaveEdge = true;
                 else if (!leaveEdge) Open(false);
                 return;
             }
-            if (press != null) return;
+            if (press != null || tracking) return;
             bool dirty = false;
             if (waiting) {
-                for (int i=start; i<start+count && i<Shelf.Pages.Count; i++) {
-                    var page = Shelf.Pages[i];
+                for (int i=start; i<start+count && i<cards.Count; i++) {
+                    var page = cards[i];
                     if (page.Ready && !ready.Contains(page)) { dirty = true; break; }
                 }
             }
@@ -181,7 +220,9 @@ namespace DefuSnap
         {
             if (!Shelf.Active || !Shelf.RackEnabled || Shelf.Capturing) return;
             Rectangle screen = Screen.PrimaryScreen.WorkingArea;
-            int total = Shelf.Pages.Count;
+            cards.Clear();
+            foreach(var page in Shelf.Pages)if(!page.DesktopOnly)cards.Add(page);
+            int total = cards.Count;
             factor = Shelf.Percent / 100f;
             spacing = 105 * factor + 27;
             cardsHeight = 127 + (int)Math.Ceiling(78*(factor-1));
@@ -190,7 +231,7 @@ namespace DefuSnap
             baseHeight = cardsHeight + (Shelf.ShowHints ? hintHeight : 0);
             columns = Math.Max(1,(int)(((screen.Width-1)/S - 48)/spacing));
             if (focus != null) {
-                int i = Shelf.Pages.IndexOf(focus); if (i >= 0) start = i / columns * columns;
+                int i = cards.IndexOf(focus); if (i >= 0) start = i / columns * columns;
                 focus = null;
             }
             start = Math.Max(0,Math.Min(start,total - columns));
@@ -242,9 +283,15 @@ namespace DefuSnap
                 Dot(g,wire,end,13,4.8f); Dot(g,Color.White,end-1,12,1.5f);
             }
             for (int i=0; i<count; i++) {
-                var page = Shelf.Pages[start+i];
+                var page = cards[start+i];
                 float x = width/2 + (i-(count-1)*.5f)*spacing;
                 PaintCard(g, page, x, Sag(x));
+            }
+            if(accepting || count==0) {
+                string text=accepting?"松开挂上晾衣架":Shelf.LinkDrag?"把桌面钉图拖到这里":"晾衣架为空 · 可从桌面钉图工具栏挂图";
+                var note=Rect(width/2-121,cardsHeight/2-4,242,30);
+                Pill(g,note,15,accepting?SnapUi.Primary:Paper,Accent);
+                TextAt(g,note,text,LabelFont,accepting?Color.White:Ink);
             }
             if (Shelf.ShowHints) PaintBar(g);
             else if (sideControls && !Shelf.PreviewOnly) PaintSideControls(g);
@@ -312,10 +359,10 @@ namespace DefuSnap
             var panel=Rect(x,y,456,33);
             Shadow(g,panel,16); Pill(g,panel,16,Paper,Color.FromArgb(60,120,129,151));
             Button(g,Act.Prev,Rect(x+5,y+4,25,25),"",start>0);
-            Button(g,Act.Next,Rect(x+116,y+4,25,25),"",start+count<Shelf.Pages.Count);
-            var text=(start+1)+(count>1?"–"+(start+count):"")+" / "+Shelf.Pages.Count;
+            Button(g,Act.Next,Rect(x+116,y+4,25,25),"",CanNext);
+            var text=(count>0?start+1:0)+(count>1?"–"+(start+count):"")+" / "+cards.Count;
             TextAt(g,Rect(x+29,y+2,88,29),text,NumberFont,Ink);
-            string hint="点击编辑 · 拖出图片 · 右键复制";
+            string hint=Shelf.LinkDrag?"拖出钉图，拖回挂图":"拖出复制，架上保留";
             if (hover != null) {
                 if (hover.Action == Act.Clip) hint=Shelf.Floating(hover.Page) ? "收回晾衣架" : "钉到桌面";
                 if (hover.Action == Act.Close) hint="移除这一张钉图";
@@ -326,7 +373,17 @@ namespace DefuSnap
             TextAt(g,Rect(x+142,y+1,190,30),hint,LabelFont,Ink);
             Button(g,Act.Hold,Rect(x+333,y+4,61,25),keepOpen ? "已常驻" : "常驻",true);
             Button(g,Act.Collapse,Rect(x+397,y+4,53,25),"收起",true);
-            var hide=Rect(width/2-65,y+37,130,25);
+            var link=Rect(width/2-131,y+37,124,25);
+            bool over=hover!=null && hover.Action==Act.Link;
+            Shadow(g,link,12);
+            Pill(g,link,12,Paper,over?Accent:Color.FromArgb(66,120,129,151));
+            TextAt(g,Rect(link.Left+5,link.Top,65,25),"拖动联动",LabelFont,Ink);
+            var toggle=Rect(link.Left+73,link.Top+4,39,17);
+            Pill(g,toggle,9,Shelf.LinkDrag?SnapUi.Primary:C(0x848e9e),Color.Empty);
+            Dot(g,Color.White,Shelf.LinkDrag?toggle.Right-9:toggle.Left+9,toggle.Top+8.5f,6.3f);
+            TextAt(g,Rect(toggle.Left+(Shelf.LinkDrag?2:18),toggle.Top,19,17),Shelf.LinkDrag?"开":"关",LabelFont,Color.White);
+            AddTarget(Act.Link,link);
+            var hide=Rect(width/2+1,y+37,130,25);
             bool hot=hover!=null && hover.Action==Act.HideHints;
             Shadow(g,hide,12);
             Pill(g,hide,12,hot?SnapUi.Primary:Paper,Color.FromArgb(66,120,129,151));
@@ -354,13 +411,13 @@ namespace DefuSnap
         }
         void Shift(int direction)
         {
-            int target=Math.Min(Shelf.Pages.Count-count,Math.Max(0,start+direction));
+            int target=Math.Min(cards.Count-count,Math.Max(0,start+direction));
             if (target==start) return;
             start=target; CancelPreview(); hover=null; Draw(); Delay(1400);
         }
         protected override void OnMouseWheel(MouseEventArgs e)
         {
-            if (Shelf.PreviewOnly || Shelf.Capturing) return;
+            if (Shelf.PreviewOnly || Shelf.Capturing || press!=null || accepting) return;
             if(e.Delta!=0) Shift(e.Delta>0 ? -1 : 1);
             base.OnMouseWheel(e);
         }
@@ -368,8 +425,20 @@ namespace DefuSnap
         {
             if (Shelf.PreviewOnly || Shelf.Capturing) return;
             base.OnMouseMove(e);
-            if (press != null && press.Action==Act.Picture && Moved(anchor,e.Location)) {
-                var page=press.Page; press=null; Capture=false; Shelf.Drag(page,this); return;
+            if (press != null && press.Action==Act.Picture) {
+                if(badge==null && !Moved(anchor,e.Location))return;
+                var page=press.Page;
+                if(exporting) {
+                    CancelDrag();
+                    Shelf.Drag(page,this);
+                    return;
+                }
+                if(badge==null) {
+                    if(preview!=null){CancelPreview();Draw();}
+                    badge=new DragBadge(Shelf,page);
+                }
+                badge.Follow(PointToScreen(e.Location));
+                return;
             }
             var next = Test(Local(e.Location));
             if (hover==next || (hover!=null && hover.Same(next))) return;
@@ -383,23 +452,33 @@ namespace DefuSnap
         {
             if (Shelf.PreviewOnly || Shelf.Capturing) return;
             base.OnMouseDown(e);
+            if(press!=null){CancelDrag();return;}
             var hit=Test(Local(e.Location));
             if (e.Button==MouseButtons.Right && hit!=null && hit.Page!=null) {
                 Shelf.Menu(hit.Page,this,e.Location); return;
             }
             if (e.Button!=MouseButtons.Left || hit==null) return;
+            exporting=(ModifierKeys&Keys.Control)!=0;
             press=hit; anchor=e.Location; Capture=true;
         }
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
-            if (!Capture && MouseButtons != MouseButtons.None) press=null;
+            if (!Capture && press!=null) CancelDrag();
             base.OnMouseCaptureChanged(e);
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
             if (Shelf.PreviewOnly || Shelf.Capturing) return;
             base.OnMouseUp(e);
-            var result=press; press=null; Capture=false;
+            var result=press;
+            bool dragging=badge!=null;
+            var point=PointToScreen(e.Location);
+            CancelDrag();
+            if (dragging) {
+                if(e.Button==MouseButtons.Left && result!=null && Moved(anchor,e.Location))
+                    Shelf.DropOnDesktop(result.Page,point);
+                return;
+            }
             if (e.Button!=MouseButtons.Left || result==null || !result.Same(Test(Local(e.Location)))) return;
             switch (result.Action) {
                 case Act.Picture: Shelf.Edit(result.Page); break;
@@ -409,13 +488,42 @@ namespace DefuSnap
                 case Act.Next: Turn(1); break;
                 case Act.Hold: ToggleHold(); break;
                 case Act.Collapse: Dismiss(); break;
+                case Act.Link: Shelf.RequestDragLink(); break;
                 case Act.HideHints: AppLog.Write("晾衣架 · 隐藏功能提示"); Shelf.RequestHideHints(); break;
             }
         }
         protected override void Dispose(bool disposing)
         {
-            if (disposing) CancelPreview();
+            if (disposing) {CancelDrag();CancelPreview();}
             base.Dispose(disposing);
+        }
+
+        // Leave mouse capture on the strip until release. The badge follows
+        // without taking focus or creating a file on the Windows desktop.
+        sealed class DragBadge : PinGlass
+        {
+            internal DragBadge(PinShelf shelf,PinnedPage page):base(shelf)
+            {
+                using(var bitmap=Canvas(130,88)){
+                    using(var g=BeginPaint(bitmap)){
+                        var card=Rect(3,3,124,81);
+                        Pill(g,card,9,Paper,Accent);
+                        if(page.Thumbnail!=null){
+                            Size size=PinnedPage.Fit(page.Size,new Size(108,49));
+                            Picture(g,page.Thumbnail,Rect(65-size.Width/2f,33-size.Height/2f,size.Width,size.Height));
+                        }
+                        TextAt(g,Rect(5,58,120,23),Shelf.LinkDrag?"移到桌面":"复制到桌面",LabelFont,Ink);
+                    }
+                    Display(bitmap,Offset(Cursor.Position,bitmap.Size),225);
+                }
+            }
+            Point Offset(Point at,Size size)
+            {
+                var area=Screen.FromPoint(at).Bounds;
+                return new Point(at.X+(at.X+size.Width+P(14)>area.Right ? -size.Width-P(12):P(12)),
+                    at.Y+(at.Y+size.Height+P(14)>area.Bottom ? -size.Height-P(12):P(12)));
+            }
+            internal void Follow(Point at){Location=Offset(at,Size);}
         }
     }
 }

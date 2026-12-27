@@ -95,12 +95,13 @@ namespace DefuSnap
                 return;
             }
             if(IsClearButton(b.Key)){Label(g,b.Label,r,c,15,true);return;}
-            if(b.Key.StartsWith("ui") || b.Key=="ratio" || b.Key=="watermark"){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
+            if(b.Key.StartsWith("ui") || b.Key=="ratio"){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
             if(b.Key=="Number"){
                 using(var border=new Pen(c,Math.Max(1f,dpi*1.5f)))g.DrawEllipse(border,cx-U(10),cy-U(10),2*U(10),2*U(10));
                 Label(g,"序",r,c,12,true);return;
             }
-            if (b.Key=="ocr" || b.Key=="scan") {
+            if (b.Key=="repairHint"){Label(g,b.Label,r,dark,13);return;}
+            if (b.Key=="ocr" || b.Key=="Repair" || b.Key=="watermark") {
                 using(var line=new Pen(c,Math.Max(1,dpi*1.4f))){
                     float radius=U(10),arm=U(4);
                     for(int a=-1;a<=1;a+=2)for(int d=-1;d<=1;d+=2) {
@@ -108,7 +109,7 @@ namespace DefuSnap
                         g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*radius,cy+d*(radius-arm));
                     }
                 }
-                Label(g,b.Key=="ocr"?"文":"码",r,c,14,true);return;
+                Label(g,b.Key=="ocr"?"文":b.Key=="watermark"?b.Label:"修",r,c,14,true);return;
             }
             if (b.Key.StartsWith("txt")) { PaintTextTool(g,b,c); return; }
             if (b.Key=="%") { Label(g, (scale*100).ToString(scale<.1f?"0.0":"0")+"%",r,dark,13,true); return; }
@@ -156,14 +157,14 @@ namespace DefuSnap
         {
             var state=g.Save();
             g.TranslateTransform(cx,cy);g.ScaleTransform(factor,factor);
-            if(key=="Number" || key=="ocr" || key=="scan" || IsClearButton(key)){
+            if(key=="Number" || key=="ocr" || key=="Repair" || IsClearButton(key)){
                 using(var pen=new Pen(color,1.4f))
                 using(var font=new Font("Microsoft YaHei UI",12,FontStyle.Bold,GraphicsUnit.Pixel))
                 using(var ink=new SolidBrush(color))
                 using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
                     if(key=="Number")g.DrawEllipse(pen,-10,-10,20,20);
-                    else if(key=="ocr" || key=="scan")g.DrawRectangle(pen,-9,-9,18,18);
-                    g.DrawString(key=="Number"?"序":key=="ocr"?"文":key=="scan"?"码":"清",font,ink,PointF.Empty,fmt);
+                    else if(key=="ocr" || key=="Repair")g.DrawRectangle(pen,-9,-9,18,18);
+                    g.DrawString(key=="Number"?"序":key=="ocr"?"文":key=="Repair"?"修":"清",font,ink,PointF.Empty,fmt);
                 }
             }else if(key=="ratio"){
                 using(var pen=new Pen(color,1.5f)){
@@ -356,9 +357,11 @@ namespace DefuSnap
                         using(var path=ErasePath())if(path.PointCount>0)g.SetClip(path,CombineMode.Exclude);
                         RenderDecals(g);
                         g.Restore(previewState);
-                    }else RenderDecals(g);
+                    }else RenderDecals(g,EditingNumberNote);
                 }
-                if (drag==Drag.Mark) DrawMark(g);
+                if(mode==Mode.Number)PaintNumberPreview(g);
+                if (drag==Drag.Mark && mode==Mode.Repair) DrawRepairBox(g);
+                else if (drag==Drag.Mark) DrawMark(g);
                 if (bends.Count>0) PaintBends(g);
                 if(HasWatermark && drag!=Drag.New && drag!=Drag.Resize && drag!=Drag.Vertex && drag!=Drag.Radius)
                     PaintWatermarks(g,drag==Drag.Crop?Rect(start,end):selection);
@@ -423,10 +426,11 @@ namespace DefuSnap
                 if(!panoramic && mode==Mode.Select && drag!=Drag.New && outline==Outline.Triangle)
                     DrawVertices(g,actual);
             }
+            PaintCodeDots(g);
             if (panoramic) PaintTop(g);
             if(!string.IsNullOrEmpty(DirectAction) && !selection.IsEmpty && drag==Drag.None){PaintEditorExtras(g);return;}
             if(ShowingDetail)PaintDetail(g);
-            if ((drag==Drag.None || drag==Drag.Panel || drag==Drag.Pan || drag==Drag.Slider) && input==null && !PickingColor) {
+            if ((drag==Drag.None || drag==Drag.Panel || drag==Drag.Pan || drag==Drag.Slider) && (input==null || EditingNumberNote) && !PickingColor) {
                 if(mode==Mode.Polyline && bends.Count>0)Badge(g,"继续点选折点 · 双击或回车结束 · Esc 取消",new Point(monitor.Left+U(20),panoramic?canvas.Top+U(10):monitor.Top+U(10)));
                 if (mode==Mode.Crop) Badge(g,"拖动框选保留范围，松开应用裁剪    Esc 取消",
                     new Point(monitor.Left+(monitor.Width-U(287))/2,panoramic?canvas.Top+U(8):monitor.Top+U(8)));

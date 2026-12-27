@@ -45,6 +45,7 @@ namespace DefuSnap
         readonly TextBox number;
         readonly Label summary;
         string warning;
+        internal string ShortcutWarning;
         int savedLimit, savedQuality, quality;
         readonly SnapButton[] choices = new SnapButton[3];
         Keys savedKey;
@@ -78,7 +79,7 @@ namespace DefuSnap
             savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "一得截图工具 · 2.4.0 正式版";
+            Text = "一得截图工具 · 2.5.0 正式版";
             AutoScaleMode=AutoScaleMode.None;Font=u.Normal;BackColor=SnapUi.Surface;
             StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;ClientSize=u.R(0,0,810,600).Size;DoubleBuffered=true;
@@ -88,7 +89,7 @@ namespace DefuSnap
                 e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 e.Graphics.DrawImage(logo,u.R(14,20,44,44));
                 u.Text(e.Graphics,"一得截图工具",u.Strong,SnapUi.Ink,u.R(65,18,107,25));
-                u.Text(e.Graphics,"2.4.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
+                u.Text(e.Graphics,"2.5.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
                 using(var line=new Pen(SnapUi.Line,Math.Max(1,u.Scale))){
                     e.Graphics.DrawLine(line,rail.Width-1,0,rail.Width-1,rail.Height);
                     e.Graphics.DrawLine(line,u.P(19),u.P(382),u.P(157),u.P(382));
@@ -130,9 +131,9 @@ namespace DefuSnap
             Card(general,46,419,120,194,268,344);
             Row(general,56,"开机自启动","登录 Windows 后在系统托盘中运行");
             auto=Switch(general,66,"开机自启动",startup);
-            Row(general,130,"截图快捷键","",355);
+            var keyTitle=Row(general,130,"截图快捷键","",355);
             keyCaption=Caption(general,"",14,159,327,23,u.Small,SnapUi.Muted);
-            key=new KeyBox(u,hotkey){Bounds=u.R(355,139,221,38),AccessibleName="全局截图快捷键"};
+            key=new KeyBox(u,hotkey,keyTitle){Bounds=u.R(355,139,221,38),AccessibleName="全局截图快捷键"};
             key.Changed+=Changed;general.Controls.Add(key);
             Row(general,204,"延时截图","");delayCaption=Caption(general,"",14,234,330,21,u.Small,SnapUi.Muted);
             delaySettings=u.Button(general,"延时设置","timer","normal",u.R(397,213,179,38),delegate{if(DelaySettingsRequested!=null)DelaySettingsRequested();});
@@ -222,17 +223,17 @@ namespace DefuSnap
             var t=new Toggle(u){AccessibleName=name,Bounds=u.R(528,y,46,25),Checked=initial};
             t.CheckedChanged+=delegate{Changed();};host.Controls.Add(t);return t;
         }
-        void Row(Control host,int y,string name,string note,int controlStart=413){
+        Label Row(Control host,int y,string name,string note,int controlStart=413){
             // WinForms labels paint their entire rectangles, including blank space.
             // Keep both label bounds inside their column, even at fractional DPI.
             int available=controlStart-14-14;
-            Caption(host,name,14,y+2,Math.Min(240,available),26,u.Strong,SnapUi.Ink);
+            var title=Caption(host,name,14,y+2,Math.Min(240,available),26,u.Strong,SnapUi.Ink);
             if(note.Length>0)Caption(host,note,14,y+29,available,23,u.Small,SnapUi.Muted);
+            return title;
         }
         internal void ReflectLimit(int n){savedLimit=n;number.Text=n.ToString();UpdateState();}
         protected override void OnPaint(PaintEventArgs e){
             base.OnPaint(e);
-            if(singleCapture)return;
             u.Glyph(e.Graphics,"mouse",SnapUi.Muted,u.P(211),u.P(560),17);
             using(var pen=new Pen(SnapUi.Line)){
                 e.Graphics.DrawLine(pen,u.P(176),u.P(85),Width,u.P(85));
@@ -252,7 +253,7 @@ namespace DefuSnap
             quickToggle.Checked=savedQuickCapture=quickCapture;
             UpdateState();
         }
-        protected override void OnShown(EventArgs e){base.OnShown(e);autoSave=!singleCapture;}
+        protected override void OnShown(EventArgs e){base.OnShown(e);autoSave=true;}
         void QueueSave(int ms){
             if(!autoSave || applying)return;
             pending.Stop();notice="";UpdateState();
@@ -292,7 +293,7 @@ namespace DefuSnap
         void UpdateState()
         {
             if (summary == null) return;
-            if (RecordingHotkey) { summary.ForeColor = SnapUi.Dark; summary.Text = "按单键或组合键，按 Esc 取消录入。"; }
+            if (RecordingHotkey) { summary.ForeColor = SnapUi.Dark; summary.Text = "按单键、组合键，或快速按两次 Ctrl、A 等键。也可按住 Ctrl 点鼠标左键或右键。Esc 取消。"; }
             else if (Dirty) { summary.ForeColor = SnapUi.Dark; summary.Text = "正在应用设置…"; }
             else if (!String.IsNullOrEmpty(warning) && !Dirty) { summary.ForeColor = SnapUi.Danger; summary.Text = warning; }
             else if (!String.IsNullOrEmpty(notice)) { summary.ForeColor = SnapUi.Dark; summary.Text = notice; }
@@ -329,7 +330,7 @@ namespace DefuSnap
             savedWatermark=watermark.Encode();savedOther=other.Encode();
             savedPins=pinToggle.Checked; savedStyle=pinStyle;savedOffset=PinOffset;savedPercent=PinPercent;savedHints=PinHints;
             savedLimit = n; savedAuto = auto.Checked; savedKey = key.Value; savedQuality = quality;
-            number.Text = n.ToString(); warning = ""; notice = n==0?"设置已保存。已暂停新增历史截图，已有记录保留。":"已自动保存并生效。"; UpdateState(); return true;
+            number.Text = n.ToString(); warning = ShortcutWarning; notice = n==0?"设置已保存。已暂停新增历史截图，已有记录保留。":"已自动保存并生效。"; UpdateState(); return true;
         }
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
@@ -341,17 +342,9 @@ namespace DefuSnap
         public void RecordCurrentHotkey(Keys actual) { if (RecordingHotkey) RecordingBox.Stop(actual); }
         protected override bool ProcessCmdKey(ref Message msg, Keys data)
         {
-            if(singleCapture)return base.ProcessCmdKey(ref msg,data);
             if (RecordingHotkey)
             {
-                var k = data & Keys.KeyCode;
-                if (k == Keys.Escape || (k == Keys.Tab && (data & Keys.Modifiers) == Keys.None)) { RecordingBox.Stop(RecordingBox.Value); return true; }
-                if(Shortcuts.IsModifier(k))return true;
-                if(!Shortcuts.Valid(data)){
-                    summary.ForeColor=SnapUi.Danger;
-                    summary.Text="请使用单键或最多两个修饰键的组合，避开系统保留键。";return true;
-                }
-                RecordingBox.Stop(data);
+                RecordingBox.KeyEvent(data,true,Environment.TickCount);
                 return true;
             }
             if(data==Keys.Enter && (number.Focused || otherText.Focused)){ApplyPending();return true;}
@@ -362,11 +355,18 @@ namespace DefuSnap
         public static string FormatHotkey(Keys data)
         {
             if (data == Keys.None) return "未设置";
+            if (HotGesture.Double(data))return "双击 "+FormatHotkey(data&Keys.KeyCode);
             string mods = ((data & Keys.Control) != 0 ? "Ctrl + " : "") + ((data & Keys.Alt) != 0 ? "Alt + " : "") + ((data & Keys.Shift) != 0 ? "Shift + " : "");
             var k = data & Keys.KeyCode; string name = k.ToString();
             if (k >= Keys.D0 && k <= Keys.D9) name = ((int)k - (int)Keys.D0).ToString();
             switch(k)
             {
+                case Keys.ControlKey: name = "Ctrl"; break;
+                case Keys.ShiftKey: name = "Shift"; break;
+                case Keys.Menu: name = "Alt"; break;
+                case Keys.LButton: name = "鼠标左键"; break;
+                case Keys.RButton: name = "鼠标右键"; break;
+                case Keys.MButton: name = "鼠标中键"; break;
                 case Keys.PrintScreen: name = "PrtSc"; break;
                 case Keys.Return: name = "Enter"; break;
                 case Keys.OemMinus: name = "-"; break;
@@ -389,12 +389,19 @@ namespace DefuSnap
 
         protected override void Dispose(bool disposing) { if(disposing){autoSave=false;pending.Dispose();} base.Dispose(disposing); if (disposing) { if(logo!=null)logo.Dispose(); u.Dispose(); } }
 
-        sealed class KeyBox : SnapButton
+        sealed partial class KeyBox : SnapButton
         {
             public bool Recording;
             public Keys Value;
             public event Action Changed;
-            public KeyBox(SnapUi u, Keys value) : base(u, FormatHotkey(value), "", "key") { Value = value; }
+            readonly Label title;
+            public KeyBox(SnapUi u, Keys value, Label title) : base(u, FormatHotkey(value), "", "key") { Value = value; this.title=title; }
+            protected override void OnEnabledChanged(EventArgs e)
+            {
+                if(title!=null)title.ForeColor=Enabled?SnapUi.Ink:SnapUi.Muted;
+                if(!Enabled && Recording)ShowValue();
+                base.OnEnabledChanged(e);
+            }
             protected override void DrawContent(Graphics g,Color ink,bool rail,bool selected)
             {
                 if (Recording || Value == Keys.None || !Enabled) { base.DrawContent(g,ink,rail,selected); return; }
@@ -418,15 +425,19 @@ namespace DefuSnap
             }
             protected override void OnClick(EventArgs e)
             {
+                if(!Enabled)return;
                 Focus();
+                BeginRecording();
                 Recording = true; Text = "请按下快捷键…"; StyleName = "record";
                 Changed(); Invalidate(); base.OnClick(e);
             }
-            public void Stop(Keys value)
+            void ShowValue()
             {
-                Value = value; Recording = false; Text = FormatHotkey(value); StyleName = "key";
-                Changed(); Invalidate();
+                EndRecording();
+                Recording = false; Text = FormatHotkey(Value); StyleName = "key";
+                Invalidate();
             }
+            public void Stop(Keys value) { Value=value; ShowValue(); Changed(); }
             protected override void OnLostFocus(EventArgs e) { if (Recording) Stop(Value); base.OnLostFocus(e); }
         }
         internal sealed class Toggle : CheckBox

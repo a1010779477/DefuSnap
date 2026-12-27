@@ -21,7 +21,7 @@ namespace DefuSnap
         readonly Dictionary<string,int> toolDefaults=new Dictionary<string,int>();
         string sampleTool;
         bool PickingColor { get{return sampleTool!=null;} }
-        bool ExtraHover { get{return PickingColor || mode==Mode.Eraser || (mode==Mode.Number && MarkSelected) || bends.Count>0;} }
+        bool ExtraHover { get{return PickingColor || mode==Mode.Eraser || mode==Mode.Number || bends.Count>0;} }
         bool MarkSelected { get{return active>=0 && decals[active].IsMark;} }
 
         static string DrawingFile(){
@@ -238,9 +238,10 @@ namespace DefuSnap
             }
             if(e.Button==MouseButtons.Right && bends.Count>0){CommitPolyline();LayoutTools();Invalidate();return true;}
             if(e.Button==MouseButtons.Left && mode==Mode.Number && MarkSelected && canvas.Contains(mouse) && !OverTool(mouse)){
-                for(int i=0;i<2;i++)if(StepBox(decals[active],i).Contains(mouse)){
-                    StepNumber(i==0?1:-1);return true;
-                }
+                int button=NumberButtonAt(decals[active],mouse);
+                if(button==0 || button==1){StepNumber(button==0?1:-1);return true;}
+                if(button==3){RemoveNumber();return true;}
+                if(button==4){EditNumberNote();return true;}
             }
             return false;
         }
@@ -254,7 +255,7 @@ namespace DefuSnap
                 var prev=Snapshot();decals.Add(d);active=decals.Count-1;
                 Remember(new Change{Overlay=prev});
                 numberNext=Bound(numberNext+1,1,9999);
-                AppLog.Write("添加序号");LayoutTools();Invalidate();return true;
+                AppLog.Write("添加序号");LayoutTools();RefreshHover();Invalidate();return true;
             }
             if(mode==Mode.Polyline){
                 active=-1;
@@ -329,21 +330,6 @@ namespace DefuSnap
             using(var fmt=new StringFormat(StringFormat.GenericTypographic){Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
                 g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAlias;
                 g.DrawString(value,font,b,new PointF(0,-d.Size*.025f),fmt);
-            }
-        }
-        Rectangle StepBox(Decal d,int i)
-        {
-            var c=DecalCenter(d);
-            int side=U(22), x=(int)Math.Round(c.X-d.Width*scale*.5f)-U(34);
-            if(x<0)x=(int)(c.X+d.Width*scale*.5f)+U(11);
-            return new Rectangle(x,(int)c.Y+(i==0?-side-U(2):U(2)),side,side);
-        }
-        void PaintNumberSteps(Graphics g,Decal d)
-        {
-            for(int i=0;i<2;i++){
-                var bounds=StepBox(d,i);
-                FillRound(g,bounds,U(6),bounds.Contains(mouse)?SnapUi.PrimaryHot:SnapUi.Primary);
-                Label(g,i==0?"+":"−",bounds,Color.White,16,true);
             }
         }
         void StepNumber(int delta)

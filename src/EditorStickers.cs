@@ -25,6 +25,9 @@ namespace DefuSnap
             public bool Permanent {get{return !IsText && (!IsMark || Kind==Mode.Mask);}}
             public float VectorScale { get {return Size/Math.Max(1f,Math.Max(Extent.Width,Extent.Height));} }
             public string Caption;
+            public string ArrowLabel;
+            public string NumberNote;
+            public bool NumberNoteLeft;
             public TextLook Look;
             public SizeF Extent;
             public bool IsText { get { return Caption!=null; } }
@@ -42,7 +45,7 @@ namespace DefuSnap
         readonly List<Bitmap> assets=new List<Bitmap>();
         Decal decalStart;
         bool dragLensSource;
-        bool IsDecalDrag { get { return drag==Drag.Sticker || drag==Drag.Rotate || drag==Drag.Scale; } }
+        bool IsDecalDrag { get { return drag==Drag.Sticker || drag==Drag.Rotate || drag==Drag.Scale || drag==Drag.ArrowBend; } }
 
         void PruneAssets()
         {
@@ -83,6 +86,7 @@ namespace DefuSnap
             if(e.Delta==0 || drag!=Drag.None || modifiers!=Keys.None || selection.IsEmpty || PickingColor || fastBusy)return false;
             int steps=Math.Sign(e.Delta)*Math.Max(1,Math.Abs(e.Delta)/120);
             if(input!=null){
+                if(EditingNumberNote)return true;
                 if(input.Composing)return false;
                 textLook.Pixels=Bound(textLook.Pixels+steps*2,MinTextPx,MaxTextPx);
                 int px=Bound((int)Math.Round(textLook.Pixels*scale),Math.Max(13,U(13)),Math.Max(48,U(54)));
@@ -160,12 +164,21 @@ namespace DefuSnap
             if(d.Mirrored)local.X=-local.X;
             return local;
         }
+        SizeF FrameReach(Decal d)
+        {
+            if(d.Kind==Mode.Arrow)return ArrowFrameReach(d);
+            return new SizeF(d.Width*scale*.5f+U(3),d.Height*scale*.5f+U(3));
+        }
         Drag DecalControl(Point p)
         {
             if (active<0) return Drag.None;
             Decal d=decals[active];
+            if(d.Kind==Mode.Number)return NumberControl(d,p);
             PointF rel=RelativeToDecal(d,p);
-            float w=d.Width*scale*.5f+U(3),h=d.Height*scale*.5f+U(3);
+            if(d.Kind==Mode.Arrow && ArrowHandleAt(d,rel)>=0)
+                return MoveWholeArrow(d,p,ModifierKeys) ? Drag.Sticker : Drag.ArrowBend;
+            var reach=FrameReach(d);
+            float w=reach.Width,h=reach.Height;
             if (!d.Guided && Math.Abs(rel.X)<U(10) && Math.Abs(rel.Y+h+U(23))<U(10)) return Drag.Rotate;
             if (Math.Abs(Math.Abs(rel.X)-w)<U(8) && Math.Abs(Math.Abs(rel.Y)-h)<U(8)) return Drag.Scale;
             return Drag.None;
@@ -176,12 +189,17 @@ namespace DefuSnap
             for (int i=decals.Count-1;i>=0;i--)
             {
                 Decal d=decals[i];
+                if(d.Kind==Mode.Repair)continue; // Repairs stay aligned with the underlying pixels.
+                if(mode==Mode.Arrow && d.Kind!=Mode.Arrow)continue;
                 if(mode!=Mode.Select && d.IsMark && mode!=d.Kind)continue;
                 if(mode==Mode.Number && d.Kind!=Mode.Number)continue;
                 PointF rel=RelativeToDecal(d,p);
                 rel.X/=scale;rel.Y/=scale;
+                if(d.Kind==Mode.Number && !String.IsNullOrEmpty(d.NumberNote) &&
+                    (Math.Abs(rel.Y)>d.Size*.65f+2 || (d.NumberNoteLeft?-rel.X:rel.X)<-d.Size*.5f))continue;
                 float pad=(d.Kind==Mode.Arrow?d.Line*5:d.Line)*d.VectorScale+U(4)/scale;
-                if(!d.Guided && d.Kind!=Mode.Arrow && (Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad))continue;
+                if(!d.Guided && d.Kind!=Mode.Arrow && String.IsNullOrEmpty(d.NumberNote) &&
+                    (Math.Abs(rel.X)>d.Width*.5f+pad || Math.Abs(rel.Y)>d.Height*.5f+pad))continue;
                 if(d.Cuts!=null && IsCut(d,rel))continue;
                 if(!d.IsMark)return i;
                 float factor=d.Kind==Mode.Number?1:d.VectorScale;
@@ -203,12 +221,14 @@ namespace DefuSnap
                 if (decals[i].IsText) textLook=decals[i].Look;
             }
             decalStart=decals[active];
+            if(ArrowDrag)BeginArrowDrag(ModifierKeys);
             dragLensSource=decalStart.Guided && drag==Drag.Sticker && OnLensSource(decalStart,mouse);
             return true;
         }
         void AdjustDecal()
         {
             Decal d=decalStart;
+            if(drag==Drag.ArrowBend){decals[active]=BendArrow(d);return;}
             PointF c=DecalCenter(d);
             double x=mouse.X-c.X,y=mouse.Y-c.Y,x0=down.X-c.X,y0=down.Y-c.Y;
             if (drag==Drag.Sticker && d.Guided) {
@@ -242,7 +262,7 @@ namespace DefuSnap
             List<Decal> prev=Snapshot(); prev[active]=decalStart;
             Remember(new Change { Overlay=prev });
         }
-        void RenderDecals(Graphics g)
+        void RenderDecals(Graphics g,bool previewNote=false)
         {
             GraphicsState state=g.Save();
             g.InterpolationMode=InterpolationMode.HighQualityBicubic;
@@ -252,6 +272,7 @@ namespace DefuSnap
             {
                 if (editing==i && input!=null) continue;
                 var item=decals[i];
+                if(previewNote && i==active && EditingNumberNote)item=numberDraft;
                 if(i==active && IsDecalDrag && item.Kind==Mode.Lens && !item.Equals(decalStart) && !MovingLensView(item)) {
                     // The temporary view uses current world coordinates. It never
                     // enters assets or undo; mouse-up commits one full-size sample.
@@ -276,6 +297,13 @@ namespace DefuSnap
                     using(var path=cut.Restore(d))g.SetClip(path,CombineMode.Exclude);
                 if(d.IsText)DrawCaption(g,d);
                 else if(d.IsMark)DrawVector(g,d);
+                else if(d.Kind==Mode.Repair) {
+                    // A patch replaces pixels, including alpha, instead of blending over old text.
+                    g.CompositingMode=CompositingMode.SourceCopy;
+                    g.InterpolationMode=InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                    g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
+                }
                 else g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
             }finally{g.Restore(a);}
         }
@@ -283,12 +311,18 @@ namespace DefuSnap
         {
             if (active<0) return;
             Decal d=decals[active];
+            if(d.Kind==Mode.Number){PaintNumberSteps(g,d);return;}
             PointF c=DecalCenter(d);
             GraphicsState a=g.Save();
             g.TranslateTransform(c.X,c.Y); g.RotateTransform(d.Angle);
-            float w=d.Width*scale*.5f+U(3),h=d.Height*scale*.5f+U(3);
+            var reach=FrameReach(d);
+            float w=reach.Width,h=reach.Height;
             using (Pen p=new Pen(accent,dpi*1.5f)) {
-                g.DrawRectangle(p,-w,-h,2*w,2*h);
+                if(d.Kind==Mode.Arrow){
+                    using(var guide=new Pen(Color.FromArgb(115,accent),dpi){DashStyle=DashStyle.Dash})
+                        g.DrawRectangle(guide,-w,-h,2*w,2*h);
+                    ArrowHandles(g,d,p);
+                }else g.DrawRectangle(p,-w,-h,2*w,2*h);
                 if(!d.Guided)g.DrawLine(p,0,-h,0,-h-U(22));
                 for (int i=0;i<4;i++) {
                     float x=(i%2==0?w:-w)-U(4), y=(i<2?h:-h)-U(4);
@@ -303,7 +337,6 @@ namespace DefuSnap
                 }
             }
             g.Restore(a);
-            if(d.Kind==Mode.Number)PaintNumberSteps(g,d);
         }
     }
 }

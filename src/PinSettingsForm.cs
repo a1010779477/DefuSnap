@@ -11,7 +11,7 @@ namespace DefuSnap
         readonly PinShelf shelf;
         readonly SnapButton[] choices=new SnapButton[PinShelf.Styles.Length];
         readonly Slider offset,zoom,borderWidth;
-        readonly SettingsForm.Toggle hints,rack,topmost,shadow,history,hide,border;
+        readonly SettingsForm.Toggle hints,link,rack,topmost,shadow,history,hide,border;
         readonly BorderColorButton borderColor;
         readonly SnapButton desktopButton,rackButton;
         internal bool PinTopmost {get{return topmost.Checked;}}
@@ -21,11 +21,30 @@ namespace DefuSnap
         internal bool HideDuringCapture {get{return hide.Checked;}}
         internal bool PinToRack {get;private set;}
         internal bool ShowHints {get{return hints.Checked;}}
+        internal bool LinkDrag {get{return link.Checked;}}
         internal bool RackEnabled {get{return rack.Checked;}}
         bool started,ended,resetting;
-        internal event Action Changed;
+        internal event Func<bool> Changed;
+        Action restore;
+        void Remember(){
+            // Restore the entire last committed state if a combined reset fails.
+            bool onTop=PinTopmost,shadows=ShowShadow,save=AddToHistory,hidden=HideDuringCapture;
+            var edges=BorderOptions;
+            bool enabled=RackEnabled,toRack=PinToRack,show=ShowHints,linked=LinkDrag;
+            int theme=style,top=TopOffset,percent=ScalePercent;
+            restore=delegate{
+                topmost.Checked=onTop;shadow.Checked=shadows;history.Checked=save;hide.Checked=hidden;
+                border.Checked=edges.Enabled;borderColor.Choice=edges.Ink;borderWidth.Value=edges.Width;
+                rack.Checked=enabled;Target(toRack);offset.Value=top;zoom.Value=percent;
+                hints.Checked=show;link.Checked=linked;SelectStyle(theme);
+            };
+        }
         void Commit(object sender=null,EventArgs args=null){
-            if(started && !ended && !resetting && Changed!=null)Changed();
+            if(!started || ended || resetting || Changed==null)return;
+            if(Changed()){Remember();return;}
+            resetting=true;
+            try{restore();}finally{resetting=false;}
+            Preview();
         }
         int style;
         internal int StyleIndex {get{return style;}}
@@ -91,15 +110,17 @@ namespace DefuSnap
             zoom.MouseCaptureChanged+=delegate{if(!zoom.Capture)Commit();};
             topmost.CheckedChanged+=Commit;shadow.CheckedChanged+=Commit;
             history.CheckedChanged+=Commit;hide.CheckedChanged+=Commit;
-            hints=Switch("显示功能提示区",457,504,showHints);
+            hints=Switch("显示功能提示区",208,504,showHints);
             hints.CheckedChanged+=delegate{Preview();Commit();};
+            link=Switch("拖动联动",457,504,shelf==null || shelf.LinkDrag);
+            link.CheckedChanged+=delegate{Preview();Commit();};
             u.Button(this,"恢复默认","","flat",u.R(22,602,103,40),delegate{
                 resetting=true;
                 topmost.Checked=shadow.Checked=history.Checked=true;hide.Checked=false;
                 var defaults=new PinBorder();
                 border.Checked=defaults.Enabled;borderColor.Choice=defaults.Ink;borderWidth.Value=defaults.Width;
-                Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=true;SelectStyle(0);
-                resetting=false;Commit();
+                Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=link.Checked=true;SelectStyle(0);
+                resetting=false;Preview();Commit();
             });
             AcceptButton=CancelButton=u.Button(this,"关闭","","primary",u.R(383,602,145,40),Close);
             SwitchMode();
@@ -117,7 +138,7 @@ namespace DefuSnap
         }
         void SwitchMode(){
             foreach(var c in choices)c.Visible=RackEnabled;
-            offset.Visible=zoom.Visible=hints.Visible=RackEnabled;
+            offset.Visible=zoom.Visible=hints.Visible=link.Visible=RackEnabled;
             Preview();
         }
         void SelectStyle(int index){
@@ -125,12 +146,12 @@ namespace DefuSnap
             for(int i=0;i<choices.Length;i++)choices[i].Highlight(style==i);
             Preview();Commit();
         }
-        protected override void OnShown(EventArgs e){base.OnShown(e);started=true;Preview();}
+        protected override void OnShown(EventArgs e){base.OnShown(e);Remember();started=true;Preview();}
         void Preview(){
             Invalidate();
-            if(!started||ended)return;
+            if(!started||ended||resetting)return;
             if(!RackEnabled){shelf.EndPreview();return;}
-            try{shelf.PreviewLayout(style,offset.Value,zoom.Value,hints.Checked);}
+            try{shelf.PreviewLayout(style,offset.Value,zoom.Value,hints.Checked,link.Checked);}
             catch(Exception ex){AppLog.Fault("晾衣架预览",ex);End();SnapPrompt.Show(this,"预览失败。"+ex.Message,"钉图预览");}
         }
         void End(){if(!ended && started){ended=true;shelf.EndPreview();}}
@@ -160,8 +181,10 @@ namespace DefuSnap
                 u.Box(g,u.R(22,355,506,193),11,SnapUi.Surface,SnapUi.Line);
                 using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(424),u.P(508),u.P(424));
                 using(var p=new Pen(SnapUi.Line))g.DrawLine(p,u.P(39),u.P(489),u.P(508),u.P(489));
-                u.Text(g,"显示功能提示区",u.Strong,SnapUi.Ink,u.R(41,497,122,39));
-                u.Text(g,"在挂图下方显示编辑、拖出和复制说明",u.Small,SnapUi.Muted,u.R(163,497,283,39));
+                u.Text(g,hints.AccessibleName,u.Strong,SnapUi.Ink,u.R(41,494,161,23));
+                u.Text(g,"在挂图下方显示操作栏",u.Small,SnapUi.Muted,u.R(41,516,161,23));
+                u.Text(g,link.AccessibleName,u.Strong,SnapUi.Ink,u.R(291,494,161,23));
+                u.Text(g,LinkDrag?"拖出钉图，拖回挂图":"拖出复制，架上保留",u.Small,SnapUi.Muted,u.R(291,516,161,23));
                 u.Text(g,"晾绳高低",u.Strong,SnapUi.Ink,u.R(41,371,84,39));
                 u.Text(g,"挂图大小",u.Strong,SnapUi.Ink,u.R(41,438,84,39));
                 u.Text(g,offset.Value==0?"贴顶":"+"+offset.Value+" px",u.Strong,SnapUi.Dark,u.R(434,371,74,39),ContentAlignment.MiddleRight);

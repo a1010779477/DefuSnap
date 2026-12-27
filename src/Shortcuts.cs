@@ -29,6 +29,7 @@ namespace DefuSnap {
         };
         internal static bool DoubleClickEdit;
         internal static bool Enabled=true;
+        internal static bool HasGestures,EditorDouble;
         static Dictionary<string,Keys> active=Defaults();
         internal static Dictionary<string,Keys> Defaults(){
             var d=new Dictionary<string,Keys>();foreach(var b in All)d.Add(b.Id,b.Original);return d;
@@ -47,8 +48,9 @@ namespace DefuSnap {
         }
         internal static bool Valid(Keys data){
             Keys k=data&Keys.KeyCode;
+            if(HotGesture.Special(data))return HotGesture.Valid(data);
             return ((int)data&~0x7ffff)==0 && (int)k>6 && (int)k<255 && !IsModifier(k) &&
-                (data&Keys.Modifiers)!=(Keys.Control|Keys.Shift|Keys.Alt) && data!=Keys.Tab && data!=(Keys.Shift|Keys.Tab)
+                data!=Keys.Tab && data!=(Keys.Shift|Keys.Tab)
                 && data!=(Keys.Alt|Keys.F4) && data!=(Keys.Alt|Keys.Tab) && data!=(Keys.Control|Keys.Escape);
         }
         internal static bool ValidClipboardKey(Keys data){
@@ -56,39 +58,43 @@ namespace DefuSnap {
             if(!Valid(data) || data==(Keys.Control|Keys.C) || data==(Keys.Control|Keys.V) ||
                 data==(Keys.Control|Keys.X) || data==(Keys.Control|Keys.A))return false;
             // Don't steal ordinary typing, including Shift + letters, from other windows.
-            return (k>=Keys.F1 && k<=Keys.F24) || k==Keys.PrintScreen ||
+            return HotGesture.Special(data) || (k>=Keys.F1 && k<=Keys.F24) || k==Keys.PrintScreen ||
+                (k>=Keys.BrowserBack && k<=Keys.LaunchApplication2) ||
                 (data&(Keys.Control|Keys.Alt))!=0;
         }
         internal static string ClipboardConflict(Dictionary<string,Keys> map,Keys global,Keys pin){
             if(pin==Keys.None)return null;
-            if(!ValidClipboardKey(pin))return "剪切板钉图请使用功能键或含 Ctrl、Alt 的组合键，避开复制、粘贴等常用按键。";
-            if(pin==global)return "剪切板钉图与全局截图键重复，请在「快捷键」中更改或关闭剪切板钉图。";
-            foreach(var b in All)if(map[b.Id]==pin)
+            if(!ValidClipboardKey(pin))return "剪切板钉图请用双按、功能键或组合键，避开复制、粘贴等常用按键。";
+            if(HotGesture.Overlap(pin,global))return "剪切板钉图与全局截图键冲突，请在「快捷键」中更改或关闭剪切板钉图。";
+            foreach(var b in All)if(HotGesture.Blocks(pin,map[b.Id]))
                 return "剪切板钉图与「"+b.Label+"」重复，请在「快捷键」中更改。";
             return null;
         }
         internal static string AccessConflict(Dictionary<string,Keys> map,Keys global,Keys pin,Keys history,Keys rack,Keys ocr=Keys.None){
-            var used=new HashSet<Keys>();
+            var used=new List<Keys>();
             foreach(var key in new[]{history,rack,ocr}){
                 if(key==Keys.None)continue;
                 string action=key==history?"历史截图":key==rack?"晾衣架":"只识别文字";
-                if(!ValidClipboardKey(key))return action+"请使用功能键或带 Ctrl、Alt 的组合键，避开复制、粘贴等常用按键。";
-                if(key==global || key==pin || !used.Add(key))return action+"与其他全局快捷键重复，请更改按键或关闭开关。";
-                foreach(var b in All)if(map[b.Id]==key)return action+"与「"+b.Label+"」重复，请更改按键。";
+                if(!ValidClipboardKey(key))return action+"请用双按、功能键或组合键，避开复制、粘贴等常用按键。";
+                if(HotGesture.Overlap(key,global) || HotGesture.Overlap(key,pin) || used.Exists(previous=>HotGesture.Overlap(previous,key)))
+                    return action+"与其他全局快捷键冲突，请更改按键或关闭开关。";
+                used.Add(key);
+                foreach(var b in All)if(HotGesture.Blocks(key,map[b.Id]))return action+"与「"+b.Label+"」重复，请更改按键。";
             }
             return null;
         }
         internal static string Validate(Dictionary<string,Keys> map,Keys global,Keys pin=Keys.None,Keys history=Keys.None,Keys rack=Keys.None,Keys ocr=Keys.None){
             if(!Valid(global) || global==Keys.Escape || global==Keys.Enter || global==Keys.Space || global==Keys.Back || global==Keys.Delete)
-                return "请给截图选择其他按键，最多使用两个修饰键。";
+                return "请给截图选择其他按键，可用双按或按住 Ctrl 点击鼠标。";
             string conflict=ClipboardConflict(map,global,pin)??AccessConflict(map,global,pin,history,rack,ocr);
             if(conflict!=null)return conflict;
             foreach(var b in All){
                 Keys data=map[b.Id];
                 if(data==Keys.None && b.Id=="clearAll")continue;
                 if(!Valid(data))return b.Label+" 的按键不可用。";
-                if(data==global)return "全局截图键与「"+b.Label+"」重复，请更改其中一个。";
-                if(!b.Pin && (data==Keys.Space || data==Keys.Enter || data==Keys.Escape || data==Keys.Delete || data==Keys.Back ||
+                if(HotGesture.Blocks(global,data))return "全局截图键与「"+b.Label+"」冲突，请更改其中一个。";
+                var plain=data&~HotGesture.DoubleFlag;
+                if(!b.Pin && (plain==Keys.Space || plain==Keys.Enter || plain==Keys.Escape || plain==Keys.Delete || plain==Keys.Back ||
                     data==(Keys.Control|Keys.A) || data==(Keys.Control|Keys.C) || data==(Keys.Control|Keys.Shift|Keys.Z)))
                     return "「"+b.Label+"」与选区或编辑器保留键重复。";
                 foreach(var other in All){
@@ -118,9 +124,19 @@ namespace DefuSnap {
             if(clear==capture || clear==pin || Array.Exists(All,b=>!b.Pin && b.Id!="clearAll" && d[b.Id]==clear))
                 d["clearAll"]=Keys.None;
             active=d;
+            HasGestures=EditorDouble=false;
+            if(Enabled)foreach(var b in All)if(HotGesture.Special(active[b.Id])){
+                HasGestures=true;
+                if(!b.Pin && HotGesture.Double(active[b.Id]))EditorDouble=true;
+            }
         }
         internal static Keys Actual(Keys original){
             foreach(var b in All)if(!b.Pin&&b.Original==original)return Enabled?active[b.Id]:Keys.None;return original;
+        }
+        internal static bool BoundIn(bool pin,Keys data){
+            if(!Enabled || data==Keys.None)return false;
+            foreach(var b in All)if(b.Pin==pin && active[b.Id]==data)return true;
+            return false;
         }
         internal static bool Translate(ref Keys pressed){
             bool displaced=!Enabled && pressed==(Keys.Control|Keys.Shift|Keys.Z);

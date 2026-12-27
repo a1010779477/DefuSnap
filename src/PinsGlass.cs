@@ -88,9 +88,17 @@ namespace DefuSnap
             if(IsDisposed)return;
             using(var surface=new LayerSurface(pixels))DisplaySurface(surface,location,opacity);
         }
+#if TEST_LAYOUT
+        internal static bool TestOffscreen;
+#endif
         protected void DisplaySurface(LayerSurface surface,Point location,byte opacity)
         {
             if (IsDisposed) return;
+#if TEST_LAYOUT
+            // Let regression tests run the real renderer and drop handlers
+            // without showing a topmost window over the user's desktop.
+            if(TestOffscreen){Bounds=new Rectangle(location,surface.Size);return;}
+#endif
             IntPtr dc = CreateCompatibleDC(IntPtr.Zero);
             IntPtr old = IntPtr.Zero;
             try {

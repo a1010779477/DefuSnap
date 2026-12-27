@@ -14,14 +14,13 @@ namespace DefuSnap
         string savedOther;
         bool loadingOther,draggingOther;
         PointF otherGrab;
-        Toggle otherToggle;
         Label otherStatus,otherSizeLabel,otherAngleLabel,otherAlphaLabel,otherTotal;
         SnapButton otherTextMode,otherPictureMode,otherRemove,otherCenter;
         SettingsPanel otherTextRow,otherImageRow;
         TextBox otherText;
         WatermarkColor otherInk;
         TrackBar otherScale,otherAngle,otherTransparency;
-        WatermarkChoice otherImageList,otherColumns,otherRows;
+        SnapChoice otherImageList,otherColumns,otherRows;
         string[] otherKeys=new string[0];
         Bitmap otherPicture;
         readonly CustomWatermark.Tile otherTile=new CustomWatermark.Tile();
@@ -35,6 +34,7 @@ namespace DefuSnap
         {
             savedOther=value.Encode();
             SetOther(value);
+            DisplayWatermarkPreset();
             UpdateState();
         }
 
@@ -43,7 +43,6 @@ namespace DefuSnap
             other=value.Copy();
             loadingOther=true;
             try{
-                otherToggle.Checked=other.Enabled;
                 otherText.Text=other.Text;
                 otherInk.Choice=other.Ink;
                 otherAngle.Value=other.Angle;
@@ -61,7 +60,6 @@ namespace DefuSnap
         void OtherChanged(int delay)
         {
             if(loadingOther || applying)return;
-            other.Enabled=otherToggle.Checked;
             other.Text=otherText.Text;
             other.Ink=otherInk.Choice;
             other.Scale=otherScale.Value;
@@ -75,17 +73,14 @@ namespace DefuSnap
 
         void RefreshOther()
         {
-            string hint=other.Enabled?"新截图自动添加水印":"开启后自动添加到新截图";
-            if(singleCapture){
-                otherStatus.ForeColor=SnapUi.Muted;
-                hint=other.Enabled?"应用后添加到本张截图":"开启后可添加到本张截图";
-            }
+            string kind=other.UseImage?"图片":"文字";
+            string hint="点「印」添加"+(watermark.Enabled?"时间和":"")+kind+"水印";
             if(other.Transparency==100)hint="水印已完全透明";
             if(other.UseImage && otherPicture==null)
-                hint=other.ImageKey!=""?"图片不可用，请重新选择":singleCapture?"请选择已保存的图片":"请先导入或选择图片";
+                hint=other.ImageKey!=""?"图片不可用，请重新选择":"请先导入或选择图片";
             else if(!other.UseImage && String.IsNullOrWhiteSpace(other.Text))
                 hint="请先输入水印文字";
-            otherStatus.Text=(other.Enabled?"已开启，":"仅预览，")+hint;
+            otherStatus.Text=hint;
             otherSizeLabel.Text=other.Scale+"%";
             otherAngleLabel.Text=other.Angle+"°";
             otherAlphaLabel.Text=other.Transparency+"%";
@@ -98,10 +93,10 @@ namespace DefuSnap
         [DllImport("user32.dll",EntryPoint="SendMessageW",CharSet=CharSet.Unicode)]
         static extern IntPtr SetWatermarkHint(IntPtr h,int message,IntPtr show,string text);
 
-        WatermarkChoice GridCount(Panel host,string name,int y)
+        SnapChoice GridCount(Panel host,string name,int y)
         {
             Caption(host,name,13,y-17,70,34,u.Strong,SnapUi.Ink);
-            var box=new WatermarkChoice(u){AccessibleName="其他水印"+name,Width=u.P(74)};
+            var box=new SnapChoice(u){AccessibleName="其他水印"+name,Width=u.P(74)};
             for(int n=1;n<=CustomWatermark.MaxCount;n++)box.Items.Add(n.ToString());
             host.Controls.Add(box);
             box.Location=new Point(u.P(85),u.P(y)-box.Height/2);
@@ -115,7 +110,7 @@ namespace DefuSnap
         void CreateOtherBody(Panel host)
         {
             otherPreview=new StampPreview{Bounds=u.R(0,0,400,150),AccessibleName="其他水印实时预览",
-                Cursor=Cursors.SizeAll,AllowDrop=!singleCapture};
+                Cursor=Cursors.SizeAll,AllowDrop=true};
             host.Controls.Add(otherPreview);
             otherPreview.Paint+=DrawOtherPreview;
             otherPreview.MouseDown+=StartPreviewDrag;
@@ -123,15 +118,13 @@ namespace DefuSnap
             otherPreview.MouseUp+=delegate{EndPreviewDrag();};
             otherPreview.MouseCaptureChanged+=delegate{if(!otherPreview.Capture)EndPreviewDrag();};
             otherPreview.MouseWheel+=ZoomPreview;
-            if(!singleCapture){
-                otherPreview.DragEnter+=delegate(object sender,DragEventArgs e){
-                    e.Effect=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
-                };
-                otherPreview.DragDrop+=delegate(object sender,DragEventArgs e){
-                    var files=e.Data.GetData(DataFormats.FileDrop) as string[];
-                    if(files!=null && files.Length>0)BeginInvoke(new Action(delegate{ImportWatermarks(files);}));
-                };
-            }
+            otherPreview.DragEnter+=delegate(object sender,DragEventArgs e){
+                e.Effect=e.Data.GetDataPresent(DataFormats.FileDrop)?DragDropEffects.Copy:DragDropEffects.None;
+            };
+            otherPreview.DragDrop+=delegate(object sender,DragEventArgs e){
+                var files=e.Data.GetData(DataFormats.FileDrop) as string[];
+                if(files!=null && files.Length>0)BeginInvoke(new Action(delegate{ImportWatermarks(files);}));
+            };
             otherPreview.Disposed+=delegate{SetPreviewImage(null);};
             var grid=new SettingsPanel{Bounds=u.R(412,0,172,150)};
             host.Controls.Add(grid);
@@ -141,7 +134,7 @@ namespace DefuSnap
             otherTotal=Caption(grid,"",6,94,160,25,u.Mid,SnapUi.Dark);
             otherTotal.TextAlign=ContentAlignment.MiddleCenter;
             Caption(grid,"过大时自动缩小",6,119,160,23,u.Small,SnapUi.Muted).TextAlign=ContentAlignment.MiddleCenter;
-            Caption(host,"整组拖动  ·  滚轮统一缩放  ·  Shift + 滚轮统一旋转"+(singleCapture?"":"  ·  可拖入图片"),6,151,570,31,u.Small,SnapUi.Muted);
+            Caption(host,"整组拖动  ·  滚轮统一缩放  ·  Shift + 滚轮统一旋转  ·  可拖入图片",6,151,570,31,u.Small,SnapUi.Muted);
             Card(host,183,375,234,281,328);
 
             otherTextMode=u.Button(host,"文字","","normal",u.R(12,191,56,35),delegate{SetOtherMode(false);});
@@ -159,7 +152,7 @@ namespace DefuSnap
 
             otherImageRow=new SettingsPanel{Bounds=u.R(139,188,435,41)};
             host.Controls.Add(otherImageRow);
-            otherImageList=new WatermarkChoice(u){Width=u.P(singleCapture?428:251),AccessibleName="水印图片"};
+            otherImageList=new SnapChoice(u){Width=u.P(251),AccessibleName="水印图片"};
             otherImageRow.Controls.Add(otherImageList);
             otherImageList.Location=new Point(u.P(1),(otherImageRow.Height-otherImageList.Height)/2);
             otherImageList.SelectedIndexChanged+=delegate{
@@ -169,10 +162,8 @@ namespace DefuSnap
                 LoadPreviewImage();
                 OtherChanged(0);
             };
-            if(!singleCapture){
-                u.Button(otherImageRow,"导入图片","plus","normal",u.R(259,3,100,35),ChooseWatermarks);
-                otherRemove=u.Button(otherImageRow,"移除","","danger",u.R(364,3,66,35),RemoveWatermark);
-            }
+            u.Button(otherImageRow,"导入图片","plus","normal",u.R(259,3,100,35),ChooseWatermarks);
+            otherRemove=u.Button(otherImageRow,"移除","","danger",u.R(364,3,66,35),RemoveWatermark);
 
             otherScale=OtherTrack(host,"大小",240,CustomWatermark.MinScale,CustomWatermark.MaxScale,out otherSizeLabel);
             otherAngle=OtherTrack(host,"旋转",287,-180,180,out otherAngleLabel);
@@ -241,7 +232,7 @@ namespace DefuSnap
                 catch(Exception){otherKeys=new string[0];unavailable=true;}
                 foreach(string key in otherKeys)otherImageList.Items.Add(WatermarkImages.LabelFor(key));
                 otherImageList.EmptyText=unavailable?"无法打开水印库":other.ImageKey!=""?"图片不可用":
-                    otherKeys.Length!=0?"选择水印图片":singleCapture?"暂无图片，可在「时间与水印」中导入":"请先导入图片";
+                    otherKeys.Length!=0?"选择水印图片":"请先导入图片";
                 otherImageList.SelectedIndex=Array.IndexOf(otherKeys,other.ImageKey);
                 otherImageList.Enabled=otherKeys.Length>0;
             }finally{
@@ -261,7 +252,6 @@ namespace DefuSnap
 
         void ImportWatermarks(string[] paths)
         {
-            if(singleCapture)return;
             string first=null;
             var failures=new List<string>();
             UseWaitCursor=true;
@@ -283,14 +273,12 @@ namespace DefuSnap
 
         void RemoveWatermark()
         {
-            if(singleCapture)return;
             var key=other.ImageKey;
             if(key=="" || SnapPrompt.Show(this,"从水印库移除「"+WatermarkImages.LabelFor(key)+"」？原始文件和已有截图都会保留。",
                 "移除水印图片",MessageBoxButtons.OKCancel,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.OK)return;
             // Do not remove a file still referenced by the last committed settings.
             other.ImageKey="";
-            if(otherToggle.Checked)otherToggle.Checked=false;
-            else OtherChanged(0);
+            OtherChanged(0);
             if(other.ImageKey!="" || OtherDirty)return;
             try{WatermarkImages.Remove(key);}
             catch(Exception ex){SnapPrompt.Show(this,ex.Message,"移除失败",MessageBoxButtons.OK,MessageBoxIcon.Warning);}

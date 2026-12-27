@@ -39,6 +39,12 @@ namespace DefuSnap
         int eraseType,eraseSize=32;
         static RectangleF PlacedBounds(Decal d)
         {
+            if(d.Kind==Mode.Number && !String.IsNullOrEmpty(d.NumberNote))
+            using(var path=PathOf(d,true,0))using(var matrix=new Matrix()){
+                matrix.Translate(d.X,d.Y);matrix.Rotate(d.Angle);
+                if(d.Mirrored)matrix.Scale(-1,1);
+                var bounds=path.GetBounds(matrix);bounds.Inflate(1,1);return bounds;
+            }
             if(d.Kind==Mode.Arrow)using(var path=ArrowArea(d,0))using(var matrix=new Matrix()){
                 matrix.Translate(d.X,d.Y);matrix.Rotate(d.Angle);matrix.Scale(d.Mirrored?-d.VectorScale:d.VectorScale,d.VectorScale);
                 var bounds=path.GetBounds(matrix);bounds.Inflate(1,1);return bounds;
