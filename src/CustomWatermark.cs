@@ -17,7 +17,9 @@ namespace DefuSnap
         internal Color Ink=Color.FromArgb(42,65,92);
         internal int Scale=42,Angle=-25,Transparency=60,X=500,Y=500;
         internal int Columns=1,Rows=1;
-        internal bool Repeated {get{return Columns>1 || Rows>1;}}
+        internal static readonly string[] Fonts={"Microsoft YaHei UI","SimSun","KaiTi","SimHei","FangSong","DengXian","Arial","Times New Roman"};
+        internal int Face,Spacing=-1;
+        internal bool Repeated {get{return Spacing>=0 || Columns>1 || Rows>1;}}
 
         internal CustomWatermark Copy(){return (CustomWatermark)MemberwiseClone();}
 
@@ -26,15 +28,20 @@ namespace DefuSnap
         }
         internal string Encode(){
             return String.Format(CultureInfo.InvariantCulture,"{0},{1},{2},{3},{4},{5},{6},{7:X6},{8},{9},{10},{11}",
-                Enabled?1:0,UseImage?1:0,Scale,Angle,Transparency,X,Y,Ink.ToArgb()&0xffffff,Pack(Text),Pack(ImageKey),Columns,Rows);
+                Enabled?1:0,UseImage?1:0,Scale,Angle,Transparency,X,Y,Ink.ToArgb()&0xffffff,Pack(Text),Pack(ImageKey),Columns,Rows)
+                +(Face==0 && Spacing<0?"":String.Format(CultureInfo.InvariantCulture,",{0},{1}",Face,Spacing));
         }
         internal static CustomWatermark Parse(string raw){
             if(String.IsNullOrEmpty(raw) || raw.Length>2048)return new CustomWatermark();
             var fields=raw.Split(',');
             // The previous portable build stored a single stamp without counts.
-            if(fields.Length!=10 && fields.Length!=12)return new CustomWatermark();
+            if(fields.Length!=10 && fields.Length!=12 && fields.Length!=14)return new CustomWatermark();
+            int face=0,spacing=-1;
+            if(fields.Length==14 && (!Int32.TryParse(fields[12],NumberStyles.None,CultureInfo.InvariantCulture,out face) ||
+                face>=Fonts.Length || !Int32.TryParse(fields[13],NumberStyles.AllowLeadingSign,CultureInfo.InvariantCulture,out spacing) ||
+                spacing< -1 || spacing>300))return new CustomWatermark();
             int columns=1,rows=1;
-            if(fields.Length==12 &&
+            if(fields.Length>=12 &&
                (!Int32.TryParse(fields[10],NumberStyles.None,CultureInfo.InvariantCulture,out columns) ||
                 !Int32.TryParse(fields[11],NumberStyles.None,CultureInfo.InvariantCulture,out rows) ||
                 columns<1 || columns>MaxCount || rows<1 || rows>MaxCount))return new CustomWatermark();
@@ -52,7 +59,7 @@ namespace DefuSnap
                 if(text.Length>MaxText || text.IndexOfAny(new[]{'\n','\r','\0'})>=0 ||
                     (key.Length!=0 && !WatermarkImages.ValidKey(key)))return new CustomWatermark();
                 return new CustomWatermark{Enabled=n[0]!=0,UseImage=n[1]!=0,Scale=n[2],Angle=n[3],Columns=columns,Rows=rows,
-                    Transparency=n[4],X=n[5],Y=n[6],Ink=Color.FromArgb(n[7]|unchecked((int)0xff000000)),Text=text,ImageKey=key};
+                    Face=face,Spacing=spacing,Transparency=n[4],X=n[5],Y=n[6],Ink=Color.FromArgb(n[7]|unchecked((int)0xff000000)),Text=text,ImageKey=key};
             }catch(FormatException){return new CustomWatermark();}
             catch(DecoderFallbackException){return new CustomWatermark();}
         }
@@ -89,7 +96,7 @@ namespace DefuSnap
                 RectangleF source;
                 if(UseImage)source=new RectangleF(0,0,image.Width,image.Height);
                 else{
-                    using(var font=new Font("Microsoft YaHei UI",100,FontStyle.Bold,GraphicsUnit.Pixel))
+                    using(var font=new Font(Fonts[Face],100,FontStyle.Bold,GraphicsUnit.Pixel))
                     using(var family=font.FontFamily)
                     using(var format=StringFormat.GenericTypographic)
                         glyphs.AddString(Text,family,(int)font.Style,100,PointF.Empty,format);
@@ -105,8 +112,16 @@ namespace DefuSnap
                 var area=Repeated && shape!=null?TimeWatermark.InsideShape(bounds,shape,bounds.Width,bounds.Height):bounds;
                 if(area.IsEmpty)return RectangleF.Empty;
                 int cols=Math.Min(Columns,area.Width),rows=Math.Min(Rows,area.Height);
+                // With automatic tiling keep the glyph size independent of the
+                // pitch, including when the user resizes the selection.
+                float tileScale=Scale/(UseImage?Math.Max(source.Width,source.Height):100f);
+                if(Spacing>=0){
+                    cols=Math.Max(1,Math.Min(MaxCount,(int)((area.Width+Spacing)/(w*tileScale+Spacing))));
+                    rows=Math.Max(1,Math.Min(MaxCount,(int)((area.Height+Spacing)/(h*tileScale+Spacing))));
+                }
                 float dx=(float)area.Width/cols,dy=(float)area.Height/rows;
-                float factor=Math.Min(Capacity(dx,cols)/w,Capacity(dy,rows)/h)*(Scale/100f);
+                float fitFactor=Math.Min(Capacity(dx,cols)/w,Capacity(dy,rows)/h);
+                float factor=Spacing>=0?Math.Min(fitFactor,tileScale):fitFactor*(Scale/100f);
                 float width=Math.Min(area.Width,dx*(cols-1)+w*factor);
                 float height=Math.Min(area.Height,dy*(rows-1)+h*factor);
                 float left=Math.Max(area.Left,Math.Min(area.Right-width,bounds.Left+bounds.Width*(X/1000f)-width/2));
@@ -196,7 +211,7 @@ namespace DefuSnap
             internal Bitmap Get(CustomWatermark mark,int width,int height,RectangleF source,float factor,Bitmap image,GraphicsPath glyphs){
                 if(pixels!=null && pixels.Width==width && pixels.Height==height && scale==factor &&
                    style.Angle==mark.Angle && style.Transparency==mark.Transparency && style.UseImage==mark.UseImage &&
-                   (mark.UseImage?picture==image:style.Text==mark.Text && style.Ink==mark.Ink))return pixels;
+                    (mark.UseImage?picture==image:style.Text==mark.Text && style.Face==mark.Face && style.Ink==mark.Ink))return pixels;
                 Dispose();
                 var next=new Bitmap(width,height,PixelFormat.Format32bppPArgb);
                 try{

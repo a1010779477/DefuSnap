@@ -14,6 +14,8 @@ namespace DefuSnap
         CancellationTokenSource codeRequest;
         Rectangle codeArea;
         List<LocalCodeReader.Hit> codes;
+        internal bool HoverCode;
+        LocalCodeReader.Hit lastCode;
         readonly Dictionary<LocalCodeReader.Hit,CodeResultDialog> codeCards=new Dictionary<LocalCodeReader.Hit,CodeResultDialog>();
 
         bool CodeMode {
@@ -33,7 +35,7 @@ namespace DefuSnap
             CloseCodeCards();
             if(codeDelay!=null)codeDelay.Stop();
             if(codeRequest!=null){codeRequest.Cancel();codeRequest=null;}
-            codes=null;codeArea=Rectangle.Empty;
+            lastCode=null;codes=null;codeArea=Rectangle.Empty;
         }
         void ScheduleCodes()
         {
@@ -123,6 +125,20 @@ namespace DefuSnap
                 }
             return best;
         }
+        bool HoverCodeAt(Point p)
+        {
+            var code=CodeAt(p);
+            if(HoverCode && code!=lastCode){
+                lastCode=code;
+                // Leave the card visible across the gap to its Copy button. A
+                // dismissed card stays closed until the pointer re-enters.
+                if(code!=null && !codeCards.ContainsKey(code)){
+                    CloseCodeCards();
+                    ShowCodeCard(code);
+                }
+            }
+            return code!=null;
+        }
         bool CodePointer(MouseEventArgs e)
         {
             var code=e.Button==MouseButtons.Left?CodeAt(e.Location):null;
@@ -134,12 +150,17 @@ namespace DefuSnap
             EnableEditing();
             CodeResultDialog card;
             if(codeCards.TryGetValue(code,out card)){card.Dispose();return true;}
-            card=new CodeResultDialog(code.Value,Program.CopyText,code.Format){TopLevel=false};
+            ShowCodeCard(code);
+            return true;
+        }
+        void ShowCodeCard(LocalCodeReader.Hit code)
+        {
+            var card=new CodeResultDialog(code.Value,Program.CopyText,code.Format){TopLevel=false};
             card.Location=CodeCardLocation(CodeDot(code),card.Size);
             codeCards.Add(code,card);
             card.Disposed+=delegate{codeCards.Remove(code);if(!disposing)Invalidate();};
             Controls.Add(card);card.Show();card.BringToFront();
-            Invalidate();return true;
+            Invalidate();
         }
     }
 

@@ -16,6 +16,8 @@ namespace DefuSnap
         internal int Seconds {get;private set;}
         internal bool DelayHotkey {get;private set;}
         internal string[] Slots {get;private set;}
+        internal Point? BallPosition {get;private set;}
+        internal DockStyle BallEdge {get;private set;}
         public QuickPreferences(string folder){
             file=Path.Combine(folder,"quick.ini");
             Seconds=3;Slots=QuickBall.Normalize(null);
@@ -26,17 +28,34 @@ namespace DefuSnap
                 if(rows.Length>0 && int.TryParse(rows[0],out n) && n>=1 && n<=MaxSeconds)Seconds=n;
                 if(rows.Length>1)DelayHotkey=rows[1]=="1";
                 if(rows.Length>2)Slots=QuickBall.Normalize(rows[2].Split(','));
+                if(rows.Length>3){
+                    string[] v=rows[3].Split(',');
+                    int x,y,edge;
+                    if(v.Length==3 && int.TryParse(v[0],out x) && int.TryParse(v[1],out y) &&
+                        int.TryParse(v[2],out edge) && edge>=0 && edge<(int)DockStyle.Fill &&
+                        Math.Abs((long)x)<1000000 && Math.Abs((long)y)<1000000){
+                        BallPosition=new Point(x,y);BallEdge=(DockStyle)edge;
+                    }
+                }
             }catch(Exception ex){AppLog.Fault("读取快捷操作设置",ex);}
         }
         public bool Save(int seconds,bool viaKey,string[] buttons){
+            return Save(seconds,viaKey,buttons,BallPosition,BallEdge);
+        }
+        internal bool SaveBall(Point? position,DockStyle edge){
+            return Save(Seconds,DelayHotkey,Slots,position,edge);
+        }
+        bool Save(int seconds,bool viaKey,string[] buttons,Point? position,DockStyle edge){
             if(seconds<1||seconds>MaxSeconds)return false;
             var slots=QuickBall.Normalize(buttons);
             string temp=file+"."+Guid.NewGuid().ToString("N")+".tmp";
             try{
                 Directory.CreateDirectory(Path.GetDirectoryName(file));
-                File.WriteAllLines(temp,new[]{seconds.ToString(),viaKey?"1":"0",string.Join(",",slots)});
+                string location=position.HasValue?position.Value.X+","+position.Value.Y+","+(int)edge:"";
+                File.WriteAllLines(temp,new[]{seconds.ToString(),viaKey?"1":"0",string.Join(",",slots),location});
                 if(File.Exists(file))File.Replace(temp,file,null);else File.Move(temp,file);
                 Seconds=seconds;DelayHotkey=viaKey;Slots=slots;
+                BallPosition=position;BallEdge=edge;
                 return true;
             }catch(Exception ex){
                 AppLog.Fault("保存快捷操作设置",ex);

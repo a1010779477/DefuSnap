@@ -16,12 +16,53 @@ namespace DefuSnap
             internal readonly float Height;
             internal readonly float MeanWidth;
             readonly float anchorX,anchorY,slope,growth;
+            internal bool IsLevel { get { return slope==0 && growth==0; } }
+
+            // Parts finds the solid cores, which shrink as an image becomes
+            // softer. Use the half-contrast outline when comparing fonts.
+            internal Rectangle[] Outlines(byte[] mask,int stride)
+            {
+                var result=new Rectangle[Boxes.Length];
+                for(int i=0;i<Boxes.Length;i++) {
+                    var b=Boxes[i];
+                    int reach=Math.Max(2,b.Height/12);
+                    int x0=Math.Max(i==0?0:(Boxes[i-1].Right+b.Left)/2,b.Left-reach);
+                    int x1=Math.Min(i==Boxes.Length-1?stride:(b.Right+Boxes[i+1].Left)/2,b.Right+reach);
+                    int y0=Math.Max(0,b.Top-reach),y1=Math.Min(mask.Length/stride,b.Bottom+reach);
+                    int l=b.Left,r=b.Right,t=b.Top,d=b.Bottom;
+                    for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++) {
+                        if(mask[y*stride+x]<128)continue;
+                        l=Math.Min(l,x);r=Math.Max(r,x+1);t=Math.Min(t,y);d=Math.Max(d,y+1);
+                    }
+                    result[i]=Rectangle.FromLTRB(l,t,r,d);
+                }
+                return result;
+            }
 
             TextPlane(Rectangle[] boxes,Rectangle bounds,float x,float y,float height,float rise,float scale)
             {
                 Boxes=boxes;Bounds=bounds;anchorX=x;anchorY=y;
                 Height=height;slope=rise;growth=scale;
                 foreach(var box in boxes)MeanWidth+=box.Width/(float)boxes.Length;
+            }
+
+            internal TextPlane CheckSpacing(Rectangle[] row)
+            {
+                if(row.Length<2 || row.Length>=Boxes.Length)return this;
+                float first=row[0].Left+row[0].Width*.5f;
+                var last=row[row.Length-1];
+                float pitch=(last.Left+last.Width*.5f-first)/(row.Length-1);
+                if(pitch<Height*.9f || pitch>Height*1.55f)return this;
+                var bounds=row[0];
+                for(int i=0;i<row.Length;i++) {
+                    var box=row[i];
+                    if(box.Width<Height*.68f || box.Width>Height*1.2f ||
+                        box.Height<Height*.72f || box.Height>Height*1.25f ||
+                        Math.Abs(box.Top+box.Height*.5f-anchorY)>Height*.16f ||
+                        Math.Abs(box.Left+box.Width*.5f-first-i*pitch)>pitch*.13f)return this;
+                    bounds=Rectangle.Union(bounds,box);
+                }
+                return new TextPlane(row,bounds,anchorX,anchorY,Height,0,0);
             }
 
             // Bright rims and tiny highlights often enter a loose selection.

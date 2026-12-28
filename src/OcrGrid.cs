@@ -18,12 +18,20 @@ namespace DefuSnap
         int hover=-1, caret=-1, visible, columns;
         Point pointer;
         List<OcrSelection.Row> rows;
+        // Marks use the recognizer's UTF-16 offsets. Keep them out of the
+        // result text so that copying a table leaves all separators intact.
+        HashSet<int> uncertain=new HashSet<int>();
+        string markedText;
+        internal int ReviewCount {get{return uncertain.Count;}}
+        internal bool NeedsReview(int index){return uncertain.Contains(Model.Position(index));}
+        internal static Color ReviewInk {get{return AppTheme.Pick(Color.FromArgb(144,64,0),Color.FromArgb(255,202,111));}}
         public OcrSelection Model { get; private set; }
         public event Action Changed;
         public event Action<int> EditRequested;
         public event Action<string> Hint;
         static readonly string[][] alternatives={
-            new[]{"0","O","o","〇"},new[]{"1","I","l"},new[]{"，",","},new[]{"。","."},
+            new[]{"0","O","o","〇"},new[]{"1","I","l"},new[]{"B","8"},new[]{"S","5"},
+            new[]{"，",","},new[]{"。","."},
             new[]{"：",":"},new[]{"；",";"},new[]{"？","?"},new[]{"！","!"},new[]{"（","("},new[]{"）",")"}
         };
 
@@ -51,12 +59,42 @@ namespace DefuSnap
             LightMenu.Style(menu);
         }
 
-        public void SetText(string value)
+        public void SetText(string value,OcrLayout layout=null)
         {
             Model=Model==null ? new OcrSelection(value) : Model.Edited(value);
+            if(layout!=null){
+                uncertain.Clear();
+                markedText=Model.Text;
+                foreach(var glyph in layout.Glyphs){
+                    int pos=glyph.Offset;
+                    if(glyph.Uncertain && pos>=0 && pos<markedText.Length && "1Il0Oo〇B8S5|一".IndexOf(markedText[pos])>=0)
+                        uncertain.Add(pos);
+                }
+            }else TrackEdit(Model.Text);
             SetHover(-1);caret=-1;
             LayoutGrid();
             Notify();
+        }
+
+        // Track one edit at a time while the grid is hidden. The caret
+        // distinguishes which repeated glyph was inserted or deleted.
+        internal void TrackEdit(string text,int caretAfter=-1)
+        {
+            if(uncertain.Count==0 || markedText==text)return;
+            int delta=text.Length-markedText.Length,limit=Math.Min(text.Length,markedText.Length);
+            int front=0,back=0;
+            while(front<limit && markedText[front]==text[front])front++;
+            while(back<limit && markedText[markedText.Length-1-back]==text[text.Length-1-back])back++;
+            if(front+back>limit && caretAfter>=0)
+                front=Math.Max(limit-back,Math.Min(front,caretAfter-Math.Max(0,delta)));
+            back=Math.Min(back,limit-front);
+            var kept=new HashSet<int>();
+            foreach(int pos in uncertain){
+                if(pos<front)kept.Add(pos);
+                else if(pos>=markedText.Length-back)kept.Add(pos+delta);
+            }
+            uncertain=kept;
+            markedText=text;
         }
 
         void LayoutGrid()
@@ -105,6 +143,14 @@ namespace DefuSnap
         {
             Invalidate();
             if(Changed!=null)Changed();
+        }
+        internal void SelectFromImage(int anchor,int index)
+        {
+            Model.SelectAll(false);
+            Model.Begin(anchor);Model.Extend(index);Model.End();
+            caret=index;
+            RevealCaret();
+            Notify();
         }
         void Extend(Point point)
         {
@@ -165,6 +211,8 @@ namespace DefuSnap
                 case "I":return "大写字母 I";
                 case "l":return "小写字母 l";
                 case "1":return "数字 1";
+                case "B":case "S":return "大写字母 "+c;
+                case "8":case "5":return "数字 "+c;
                 case ",":return "英文逗号 ,";
                 case "，":return "中文逗号 ，";
                 case "。":return "中文句号 。";
@@ -185,29 +233,42 @@ namespace DefuSnap
             if(hover>=0)
             {
                 string c=Model[hover];
-                if(Alternatives(c)!=null)info=Description(c)+"    ·    右键可快速替换";
+                if(NeedsReview(hover))info="待核对 "+Description(c)+" · 右键校对";
+                else if(Alternatives(c)!=null)info=Description(c)+"    ·    右键可快速替换";
                 if(String.IsNullOrWhiteSpace(c))info="空白字符    ·    原样复制";
             }
             if(Hint!=null)Hint(info);
             Invalidate();
         }
+        void Resolve(int index,string replacement)
+        {
+            int pos=Model.Position(index);
+            uncertain.Remove(pos);
+            SetText(Model.Text.Remove(pos,Model[index].Length).Insert(pos,replacement));
+        }
         void Correct(int index,Point location)
         {
+            if(BuildCorrections(index))menu.Show(this,location);
+            else if(EditRequested!=null)EditRequested(index);
+        }
+        bool BuildCorrections(int index)
+        {
             var group=Alternatives(Model[index]);
-            if(group==null){if(EditRequested!=null)EditRequested(index);return;}
+            if(group==null && NeedsReview(index) && (Model[index]=="|" || Model[index]=="一"))
+                group=new[]{"1","I","l"};
+            if(group==null)return false;
             while(menu.Items.Count>0){var item=menu.Items[0];menu.Items.RemoveAt(0);item.Dispose();}
+            if(NeedsReview(index))
+                menu.Items.Add("确认是 "+Description(Model[index]),null,delegate{Resolve(index,Model[index]);});
             foreach(string c in group)
             {
                 if(c==Model[index])continue;
                 string replacement=c;
-                menu.Items.Add("换为 "+Description(c),null,delegate{
-                    string text=Model.Text;
-                    SetText(text.Remove(Model.Position(index),Model[index].Length).Insert(Model.Position(index),replacement));
-                });
+                menu.Items.Add("换为 "+Description(c),null,delegate{Resolve(index,replacement);});
             }
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("编辑这段文字",null,delegate{if(EditRequested!=null)EditRequested(index);});
-            menu.Show(this,location);
+            return true;
         }
 
         protected override bool IsInputKey(Keys keyData)
@@ -240,6 +301,10 @@ namespace DefuSnap
             }
             e.Handled=e.SuppressKeyPress=true;
             caret=Math.Max(0,Math.Min(Model.Count-1,i));
+            RevealCaret();
+        }
+        void RevealCaret()
+        {
             int row=RowOf(caret);
             if(row<scroll.Value)scroll.Value=row;
             if(row>=scroll.Value+visible)scroll.Value=row-visible+1;
@@ -273,12 +338,23 @@ namespace DefuSnap
                         ui.Box(g,cell,6,SnapUi.Mint,Color.Empty);
                         cell.Offset(0,-Math.Max(1,ui.P(1)));
                     }
-                    ui.Box(g,cell,6,sel ? (hot?SnapUi.PrimaryHot:SnapUi.Primary) : hot ? SnapUi.Hover : SnapUi.Surface,
-                        hot ? SnapUi.Accent : sel ? SnapUi.Primary : SnapUi.Line);
+                    bool review=NeedsReview(i);
+                    Color fill=sel ? (hot?SnapUi.PrimaryHot:SnapUi.Primary) : hot ? SnapUi.Hover : SnapUi.Surface;
+                    Color edge=hot ? SnapUi.Accent : sel ? SnapUi.Primary : SnapUi.Line;
+                    if(review && !sel){
+                        fill=AppTheme.Pick(Color.FromArgb(255,242,205),Color.FromArgb(83,56,23));
+                        edge=AppTheme.Pick(Color.FromArgb(213,121,16),Color.FromArgb(234,163,59));
+                    }
+                    ui.Box(g,cell,6,fill,edge);
+                    if(review){
+                        int inset=ui.P(7);
+                        using(var marker=new SolidBrush(sel ? Color.FromArgb(255,220,109) : ReviewInk))
+                            g.FillRectangle(marker,cell.Left+inset,cell.Bottom-ui.P(4),side-2*inset,ui.P(2));
+                    }
                     string label=Model[i];
                     bool blank=String.IsNullOrWhiteSpace(label);
                     if(blank)label=label=="\t" ? "→" : "·";
-                    ui.Text(g,label,label[0]<128 ? latin : glyph,sel ? Color.White : hot ? SnapUi.Dark : blank ? SnapUi.Muted : SnapUi.Ink,cell,ContentAlignment.MiddleCenter);
+                    ui.Text(g,label,label[0]<128 ? latin : glyph,sel ? Color.White : review ? ReviewInk : hot ? SnapUi.Dark : blank ? SnapUi.Muted : SnapUi.Ink,cell,ContentAlignment.MiddleCenter);
                 }
             }
         }

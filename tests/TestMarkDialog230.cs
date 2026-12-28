@@ -55,8 +55,13 @@ namespace DefuSnap
 
                 check(ui.otherBody.Visible && !ui.timeBody.Visible && ui.autoSave && !ui.Dirty && writes==0,
                     "existing text preset opens on its page without saving");
-                foreach(Control control in ui.pages[5].Controls)
-                    if(control is Toggle)throw new InvalidOperationException("Unexpected watermark enable switch");
+                check(ui.automaticMark.Visible && !ui.automaticMark.Checked,"automatic watermark starts off");
+                ui.automaticMark.Checked=true;
+                check(ui.Watermark.Automatic && TimeWatermark.Parse(ui.Watermark.Encode()).Automatic &&
+                    !ui.Dirty && !ui.Watermark.Enabled && ui.OtherWatermark.Enabled,"automatic is independent of the preset");
+                fail=true;ui.automaticMark.Checked=false;fail=false;
+                check(ui.Watermark.Automatic && ui.automaticMark.Checked && !ui.Dirty,"failed automatic switch write rolls back");
+                ui.automaticMark.Checked=false;
                 check(ui.timeTab.Visible && ui.otherTab.Visible && ui.bothTab.Visible,"preset choices visible");
                 ui.otherText.Text="  ";
                 check(ui.otherStatus.Text.Contains("文字"),"guide users with missing text");

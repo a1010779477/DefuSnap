@@ -112,14 +112,14 @@ namespace DefuSnap
             history.CheckedChanged+=Commit;hide.CheckedChanged+=Commit;
             hints=Switch("显示功能提示区",208,504,showHints);
             hints.CheckedChanged+=delegate{Preview();Commit();};
-            link=Switch("拖动联动",457,504,shelf==null || shelf.LinkDrag);
+            link=Switch("拖动钉图",457,504,shelf!=null && shelf.LinkDrag);
             link.CheckedChanged+=delegate{Preview();Commit();};
             u.Button(this,"恢复默认","","flat",u.R(22,602,103,40),delegate{
                 resetting=true;
                 topmost.Checked=shadow.Checked=history.Checked=true;hide.Checked=false;
                 var defaults=new PinBorder();
                 border.Checked=defaults.Enabled;borderColor.Choice=defaults.Ink;borderWidth.Value=defaults.Width;
-                Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=link.Checked=true;SelectStyle(0);
+                Target(false);rack.Checked=false;offset.Value=0;zoom.Value=100;hints.Checked=true;link.Checked=false;SelectStyle(0);
                 resetting=false;Preview();Commit();
             });
             AcceptButton=CancelButton=u.Button(this,"关闭","","primary",u.R(383,602,145,40),Close);
@@ -184,7 +184,7 @@ namespace DefuSnap
                 u.Text(g,hints.AccessibleName,u.Strong,SnapUi.Ink,u.R(41,494,161,23));
                 u.Text(g,"在挂图下方显示操作栏",u.Small,SnapUi.Muted,u.R(41,516,161,23));
                 u.Text(g,link.AccessibleName,u.Strong,SnapUi.Ink,u.R(291,494,161,23));
-                u.Text(g,LinkDrag?"拖出钉图，拖回挂图":"拖出复制，架上保留",u.Small,SnapUi.Muted,u.R(291,516,161,23));
+                u.Text(g,LinkDrag?"拖出钉图，拖回挂图":"拖出保存到桌面，保留挂图",u.Small,SnapUi.Muted,u.R(291,516,161,23));
                 u.Text(g,"晾绳高低",u.Strong,SnapUi.Ink,u.R(41,371,84,39));
                 u.Text(g,"挂图大小",u.Strong,SnapUi.Ink,u.R(41,438,84,39));
                 u.Text(g,offset.Value==0?"贴顶":"+"+offset.Value+" px",u.Strong,SnapUi.Dark,u.R(434,371,74,39),ContentAlignment.MiddleRight);

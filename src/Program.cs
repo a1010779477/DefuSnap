@@ -9,11 +9,11 @@ using System.Threading;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("一得截图工具")]
-[assembly:AssemblyInformationalVersion("2.5.0")]
-[assembly:AssemblyDescription("一得截图工具 2.5.0 正式版")]
+[assembly:AssemblyInformationalVersion("2.6.0")]
+[assembly:AssemblyDescription("一得截图工具 2.6.0 正式版")]
 [assembly:AssemblyProduct("一得截图工具")]
-[assembly:AssemblyVersion("2.5.0.0")]
-[assembly:AssemblyFileVersion("2.5.0.0")]
+[assembly:AssemblyVersion("2.6.0.0")]
+[assembly:AssemblyFileVersion("2.6.0.0")]
 
 namespace DefuSnap
 {
@@ -149,7 +149,7 @@ namespace DefuSnap
         readonly string optionsFile;
         HistoryStore store;
         readonly QuickBall ball;
-        bool autoText,ballEnabled,captureGuides=true,autoDetect=true,quickCapture;
+        bool autoText,ballEnabled,captureGuides=true,autoDetect=true,quickCapture,hoverCode;
         TimeWatermark watermark=new TimeWatermark();
         CustomWatermark otherWatermark=new CustomWatermark();
         internal static bool ReadNightMode(string file){
@@ -239,6 +239,7 @@ namespace DefuSnap
                         captureGuides=ReadCaptureGuides(data);
                         quickCapture=ReadQuickCapture(data);
                         pins.LinkDrag=ReadRackLink(data);
+                        hoverCode=ReadHoverCode(data);
                         if(data.Length>18)watermark=TimeWatermark.Parse(data[18]);
                         if(data.Length>19)otherWatermark=CustomWatermark.Parse(data[19]);
                     }
@@ -250,7 +251,7 @@ namespace DefuSnap
             if(limit==0)store.MakeCurrent();else store.ClearOrphanEdits();
             EditorForm.LoadToolbar();
             quick=new QuickPreferences(path);
-            ball=new QuickBall(BallCommand,SaveButtons,quick.Slots){Transparency=ballFade};
+            ball=new QuickBall(BallCommand,SaveButtons,quick.Slots,quick){Transparency=ballFade};
             pins.SetDefaults(pinTop,pinToRack);
             pins.Style=pinStyle;pins.SetLayout(pinOffset,pinPercent);
             pins.HideHintsRequested+=delegate{SaveRackControls(true);};
@@ -285,7 +286,7 @@ namespace DefuSnap
             UpdateLabel();tray.Visible=true;SyncShelf();
             delay.Interval=15;
             delay.Tick+=delegate{
-                if(Program.EscapeDown){delay.Stop();pendingCapture=null;SyncShelf();return;}
+                if(Program.EscapeDown || keys.EscapePending){delay.Stop();pendingCapture=null;SyncShelf();return;}
                 if(System.Diagnostics.Stopwatch.GetTimestamp()<captureAt)return;
                 delay.Stop();CaptureFrame();
             };
@@ -371,19 +372,37 @@ namespace DefuSnap
         }
         // Older settings end at the access keys. Only an explicit 0 disables detection.
         internal static bool ReadQuickCapture(string[] data){return data.Length>20 && data[20]=="1";}
-        internal static bool ReadRackLink(string[] data){return data.Length<=21 || data[21]!="0";}
+        internal static bool ReadRackLink(string[] data){return data.Length>21 && data[21]=="1";}
+        internal static bool ReadHoverCode(string[] data){return data.Length>22 && data[22]=="1";}
         internal static bool ReadCaptureGuides(string[] data){return data.Length<=16 || data[16]!="0";}
         internal static bool ReadAutoDetect(string[] data){return data.Length<=15 || data[15]!="0";}
-        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null,bool? linkDrag=null){
+        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null,bool? linkDrag=null,bool? hoverResult=null){
             return new string[]{((int)key).ToString(),count.ToString(),quality.ToString(),enabled?"1":"0",
                 style.ToString(),offset.ToString(),percent.ToString(),hints?"1":"0",rack?"1":"0",copy?"1":"0",floating?"1":"0",
                 StoragePaths.Current.EncodeHistory(folder),extra,(location??pins.Landing).Encode(),(shortcuts??access).Encode(),(detect??autoDetect)?"1":"0",
                 (guides??captureGuides)?"1":"0",(night??AppTheme.Dark)?"1":"0",(stamp??watermark).Encode(),(other??otherWatermark).Encode(),
-                (quickMode??quickCapture)?"1":"0",(linkDrag??pins.LinkDrag)?"1":"0"};
+                (quickMode??quickCapture)?"1":"0",(linkDrag??pins.LinkDrag)?"1":"0",(hoverResult??hoverCode)?"1":"0"};
         }
         void CommitSettings(string temp){
             if(File.Exists(optionsFile))File.Replace(temp,optionsFile,null);
             else File.Move(temp,optionsFile);
+        }
+        bool SaveQuickWatermark(TimeWatermark clock,CustomWatermark other){
+            string temp=optionsFile+".tmp";
+            try{
+                File.WriteAllLines(temp,Options(hotkey,limit,Exporter.Quality,pinsEnabled,pinStyle,pinOffset,pinPercent,
+                    pins.ShowHints,pins.RackEnabled,autoText,ballEnabled,store.Folder,committedExtra,stamp:clock,other:other));
+                CommitSettings(temp);
+            }catch(Exception ex){
+                try{File.Delete(temp);}catch{}
+                AppLog.Fault("保存水印",ex);return false;
+            }
+            watermark=clock.Copy();otherWatermark=other.Copy();
+            if(settings!=null){
+                settings.ConfigureWatermark(watermark);
+                settings.ConfigureOtherWatermark(otherWatermark);
+            }
+            return true;
         }
         void SaveRackControls(bool hideHints){
             if((hideHints && !pins.ShowHints) || showingDialog || Busy || committingSettings || exiting)return;
@@ -436,7 +455,7 @@ namespace DefuSnap
                 if(!registered.Change(bind(key,hotkey,registered.Capture),bind(pinKey,oldPin,registered.Pin),
                     bind(nextAccess.ActiveHistory,access.ActiveHistory,registered.History),bind(nextAccess.ActiveRack,access.ActiveRack,registered.Rack),
                     bind(nextAccess.ActiveOcr,access.ActiveOcr,registered.Ocr),out failed,delegate{
-                    File.WriteAllLines(temp,Options(key,count,quality,enabled,style,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.AutoText,settings.BallEnabled,nextStore.Folder,settings.Extra,settings.StackPins?pins.Landing:PinPosition.Default,nextAccess,nextDetect,settings.Guides,settings.Night,nextWatermark,nextOther,settings.QuickCapture));
+                    File.WriteAllLines(temp,Options(key,count,quality,enabled,style,settings.PinOffset,settings.PinPercent,settings.PinHints,settings.Rack,settings.AutoText,settings.BallEnabled,nextStore.Folder,settings.Extra,settings.StackPins?pins.Landing:PinPosition.Default,nextAccess,nextDetect,settings.Guides,settings.Night,nextWatermark,nextOther,settings.QuickCapture,hoverResult:settings.HoverCode));
                     previous=Startup;
                     if(previous!=startup){SetStartup(startup);changedStartup=true;}
                     if(move){
@@ -452,6 +471,7 @@ namespace DefuSnap
             }
             if(move)foreach(var page in pins.Pages)page.RemapHistory(migration.Moved);
             access=nextAccess;autoDetect=nextDetect;captureGuides=settings.Guides;quickCapture=settings.QuickCapture;
+            hoverCode=settings.HoverCode;
             watermark=nextWatermark;
             otherWatermark=nextOther;
             if(settings.Night!=AppTheme.Dark)AppTheme.SetDark(settings.Night);
@@ -481,7 +501,7 @@ namespace DefuSnap
             settings=new SettingsForm(hotkey,Startup,limit,Exporter.Quality,shortcutWarning??hint,Apply,Capture,History,Help,pinsEnabled,pinStyle,pinOffset,pinPercent,pins.ShowHints);
             settings.ConfigureMore(store.Folder,autoText,ballEnabled,pins.RackEnabled,pinTop,pinToRack,ballFade,HdrCapture.Mode,pins.StackPins,desktopPins,autoDetect);
             settings.ConfigureAccess(access);
-            settings.ConfigureDisplay(captureGuides,AppTheme.Dark,quickCapture);
+            settings.ConfigureDisplay(captureGuides,AppTheme.Dark,quickCapture,hoverCode);
             settings.ConfigureWatermark(watermark);
             settings.ConfigureOtherWatermark(otherWatermark);
             settings.TrayRequested+=CustomizeTray;
@@ -521,7 +541,7 @@ namespace DefuSnap
         }
         void SyncShelf(){
             ScheduleCleanup();
-            if(!Busy)captureSession=false;
+            if(!Busy){captureSession=false;keys.PrepareEscape(false);}
             if(historyWindow!=null)historyWindow.SuspendForCapture(Busy || showingDialog || exiting);
             if(ball!=null&&!ball.IsDisposed)ball.Visible=ballEnabled && !Busy && !showingDialog && !exiting;
             pins.Suspended=exiting || (captureSession ? desktopPins.HideDuringCapture : Busy || showingDialog);
@@ -557,7 +577,7 @@ namespace DefuSnap
                 return;
             }
             Bitmap edit=null;string[] selected=null;
-            var dialog=new HistoryForm(store,Program.Copy){PinsEnabled=pinsEnabled,Icon=mark};
+            var dialog=new HistoryForm(store,Program.Copy){PinsEnabled=pinsEnabled,Icon=mark,DirectOcr=delegate{return autoText;}};
             dialog.Renamed+=delegate(string from,string to){
                 var names=new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){{from,to}};
                 foreach(var page in pins.Pages)page.RemapHistory(names);
@@ -626,6 +646,7 @@ namespace DefuSnap
             if(Busy||exiting)return;
             if(settings!=null)settings.FlushWatermark();
             captureSession=true;
+            keys.PrepareEscape(true);
             captureAt=System.Diagnostics.Stopwatch.GetTimestamp()+System.Diagnostics.Stopwatch.Frequency*90/1000;
             menu.Close();delay.Start();SyncShelf();
             if(fromHotkey){delay.Stop();CaptureFrame(true);}
@@ -646,7 +667,7 @@ namespace DefuSnap
                 // Window enumeration can be slower than the compositor's next
                 // frame. Freeze the pixels first, then collect hit targets.
                 try{screenPopup=ScrollPopup.Snapshot();}catch{frame.Dispose();throw;}
-                if(Program.EscapeDown){frame.Dispose();SyncShelf();return;}
+                if(Program.EscapeDown || keys.EscapePending){frame.Dispose();SyncShelf();return;}
                 // Freeze first, so disk I/O does not interfere with a transient popup.
                 AppLog.Stage("截图","桌面采集完成",timing.ElapsedMilliseconds,area.Width,area.Height);
                 AppLog.Write(screenPopup.HasPopup?"截取下拉菜单画面":"截取桌面");
@@ -658,8 +679,10 @@ namespace DefuSnap
             if(exiting){if(prepared!=null)prepared.Dispose();else image.Dispose();return;}
             try{editor=prepared??new EditorForm(image,bounds,isLong);if(!isLong){editor.CaptureGuides=captureGuides;editor.PrepareCapture(screenPopup,action,autoDetect);}}
             catch{if(editor!=null)editor.Dispose();else if(image!=null)image.Dispose();editor=null;throw;}
+            if(action=="ocr"||action=="pin"||action=="quick")editor.DirectAction=action;
             // Imports, collages and reopened pictures have no fresh capture time.
             if(capturedAt.HasValue && action!="ocr"){
+                editor.SaveWatermark=SaveQuickWatermark;
                 editor.SetWatermarkPreset(watermark,otherWatermark,capturedAt.Value);
             }
             editor.Icon=mark;
@@ -668,8 +691,7 @@ namespace DefuSnap
             Attach(editor,pin,label,collage);
             if(isLong)editor.MakeImageWindow();
             if(longRegion.HasValue){editor.TopMost=true;editor.LongCaptureRegion=longRegion;}
-            if(action=="ocr"||action=="pin"||action=="quick")editor.DirectAction=action;
-            else if(!string.IsNullOrEmpty(action))editor.SetInitialShape(action);
+            if(editor.DirectAction==null && !string.IsNullOrEmpty(action))editor.SetInitialShape(action);
             editor.LongRequested+=delegate(Rectangle selected,int axis){requested=selected;direction=axis;};
             editor.FormClosed+=delegate{
                 editor=null;
@@ -686,6 +708,7 @@ namespace DefuSnap
         {
             form.GestureWindow=keys;
             form.SaveHistory=limit>0;form.Configure(pinsEnabled,label,collage);form.AutoText=autoText;
+            form.HoverCode=hoverCode;
             form.HistoryRequested+=History;
             form.Confirmed+=delegate(Bitmap result){Publish(result,pin,false,collage || form.Lossless || form.IsShaped,form);};
             form.PinRequested+=delegate(Bitmap result){Publish(result,pin,true,collage || form.Lossless || form.IsShaped,form);};

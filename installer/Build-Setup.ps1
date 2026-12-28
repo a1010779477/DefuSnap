@@ -22,7 +22,10 @@ $builtVersion=$current.ProductVersion
 $family=if ($Platform -eq 'x86') { '{4A5695BE-4D16-4BEF-BA72-19AF4CE25DFF}' } else { '{6B5C281C-0D03-4FE8-8EA2-66BA6D7713D4}' }
 $trialFamily=if ($Platform -eq 'x86') { '{E2B53C83-5B7D-4BD6-A574-42ED215B635C}' } else { '{8764BA15-E185-4AE1-878C-5222C632429B}' }
 $preview=$current.UpgradeCode -eq $trialFamily -and $builtVersion -eq '2.1.0'
-if ($builtVersion -eq '2.5.0') {
+if ($builtVersion -eq '2.6.0') {
+    $trialFamily=if ($Platform -eq 'x86') { '{01CC2F1D-A48E-4409-B35E-46FD72789097}' } else { '{209620C1-2DBA-4AA5-93CF-5E86443130A3}' }
+    $preview=$current.UpgradeCode -eq $trialFamily
+} elseif ($builtVersion -eq '2.5.0') {
     $trialFamily=if ($Platform -eq 'x86') { '{E184AB08-7231-4B53-9540-52B3FEC72B59}' } else { '{B625CAA1-812B-4FF3-B181-4DA3EFED6657}' }
     $preview=$current.UpgradeCode -eq $trialFamily
 } elseif ($builtVersion -in '2.3.0','2.4.0') {

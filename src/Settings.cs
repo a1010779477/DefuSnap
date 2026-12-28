@@ -79,7 +79,7 @@ namespace DefuSnap
             savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "一得截图工具 · 2.5.0 正式版";
+            Text = "一得截图工具 · 2.6.0 正式版";
             AutoScaleMode=AutoScaleMode.None;Font=u.Normal;BackColor=SnapUi.Surface;
             StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;ClientSize=u.R(0,0,810,600).Size;DoubleBuffered=true;
@@ -89,7 +89,7 @@ namespace DefuSnap
                 e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 e.Graphics.DrawImage(logo,u.R(14,20,44,44));
                 u.Text(e.Graphics,"一得截图工具",u.Strong,SnapUi.Ink,u.R(65,18,107,25));
-                u.Text(e.Graphics,"2.5.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
+                u.Text(e.Graphics,"2.6.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
                 using(var line=new Pen(SnapUi.Line,Math.Max(1,u.Scale))){
                     e.Graphics.DrawLine(line,rail.Width-1,0,rail.Width-1,rail.Height);
                     e.Graphics.DrawLine(line,u.P(19),u.P(382),u.P(157),u.P(382));
@@ -241,16 +241,18 @@ namespace DefuSnap
             }
         }
         readonly Timer pending=new Timer();
-        bool autoSave,applying,savedNight,savedGuides=true,savedQuickCapture;
-        Toggle nightToggle,guideToggle,quickToggle;
+        bool autoSave,applying,savedNight,savedGuides=true,savedQuickCapture,savedHoverCode;
+        Toggle nightToggle,guideToggle,quickToggle,hoverCodeToggle;
         internal bool Night {get{return nightToggle.Checked;}}
         internal bool Guides {get{return guideToggle.Checked;}}
         internal bool QuickCapture {get{return quickToggle.Checked;}}
+        internal bool HoverCode {get{return hoverCodeToggle.Checked;}}
         internal event Action TrayRequested;
-        internal void ConfigureDisplay(bool guides,bool night,bool quickCapture=false){
+        internal void ConfigureDisplay(bool guides,bool night,bool quickCapture=false,bool hoverCode=false){
             guideToggle.Checked=savedGuides=guides;
             nightToggle.Checked=savedNight=night;
             quickToggle.Checked=savedQuickCapture=quickCapture;
+            hoverCodeToggle.Checked=savedHoverCode=hoverCode;
             UpdateState();
         }
         protected override void OnShown(EventArgs e){base.OnShown(e);autoSave=true;}
@@ -276,7 +278,7 @@ namespace DefuSnap
                     for(int i=0;i<choices.Length;i++)choices[i].Highlight(i==quality);
                     foreach(var binding in Shortcuts.Snapshot())boxes[binding.Key].Stop(binding.Value);
                     SetAccess(AccessKeys.Parse(savedAccess));
-                    ConfigureDisplay(savedGuides,savedNight,savedQuickCapture);
+                    ConfigureDisplay(savedGuides,savedNight,savedQuickCapture,savedHoverCode);
                     ConfigureWatermark(TimeWatermark.Parse(savedWatermark));
                     ConfigureOtherWatermark(CustomWatermark.Parse(savedOther));
                     ConfigureMore(savedFolder,savedText,savedBall,savedRack,extra[0]=="1",extra[1]=="1",
@@ -304,7 +306,7 @@ namespace DefuSnap
         {
             get { int n; return Int32.TryParse(number.Text, NumberStyles.None, CultureInfo.InvariantCulture, out n) ? n : -1; }
         }
-        bool Dirty { get { return number != null && (Night!=savedNight || Guides!=savedGuides || QuickCapture!=savedQuickCapture || WatermarkDirty || OtherDirty || Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty || (savedAccess!=null && savedAccess!=Access.Encode())); } }
+        bool Dirty { get { return number != null && (Night!=savedNight || Guides!=savedGuides || QuickCapture!=savedQuickCapture || HoverCode!=savedHoverCode || WatermarkDirty || OtherDirty || Limit != savedLimit || key.Value != savedKey || auto.Checked != savedAuto || savedQuality != quality || savedPins != pinToggle.Checked || savedStyle!=pinStyle || savedOffset!=PinOffset || savedPercent!=PinPercent || savedHints!=PinHints || MoreDirty || (savedAccess!=null && savedAccess!=Access.Encode())); } }
         void Step(int d) {
             int current=Limit;
             if(current<0 || current>HistoryStore.MaxCount)current=savedLimit;
@@ -327,6 +329,7 @@ namespace DefuSnap
                 return false;
             }
             SaveMoreState();savedAccess=Access.Encode();savedNight=Night;savedGuides=Guides;savedQuickCapture=QuickCapture;
+            savedHoverCode=HoverCode;
             savedWatermark=watermark.Encode();savedOther=other.Encode();
             savedPins=pinToggle.Checked; savedStyle=pinStyle;savedOffset=PinOffset;savedPercent=PinPercent;savedHints=PinHints;
             savedLimit = n; savedAuto = auto.Checked; savedKey = key.Value; savedQuality = quality;

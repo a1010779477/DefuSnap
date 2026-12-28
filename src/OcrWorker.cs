@@ -76,6 +76,12 @@ namespace DefuSnap
         }
 
         internal static string Recognize(Bitmap image,CancellationToken token){
+            return RecognizeWithLayout(image,token,null);
+        }
+        internal static string RecognizeRepairLine(Bitmap image,CancellationToken token){
+            return RecognizeWithLayout(image,token,null,true);
+        }
+        internal static string RecognizeWithLayout(Bitmap image,CancellationToken token,OcrLayout layout,bool repairLine=false){
             token.ThrowIfCancellationRequested();
             if(image==null)throw new ArgumentNullException("image");
             var trace=new OcrTrace(image.Size);
@@ -93,7 +99,7 @@ namespace DefuSnap
                 }
                 if(local){
                     try {
-                        string text=TextEngine.Recognize(image,token);
+                        string text=TextEngine.Recognize(image,token,layout,repairLine);
                         trace.Finish("进程内完成",null,null);
                         return text;
                     }catch(Exception ex){
@@ -114,6 +120,7 @@ namespace DefuSnap
                     using(token.Register(delegate{Terminate(child);}))
                     using(limit.Token.Register(delegate{Volatile.Write(ref timedOut,true);Terminate(child);})){
                         writer.Write(image.Width);writer.Write(image.Height);
+                        writer.Write((byte)(layout!=null?1:repairLine?2:0));
                         Transfer(writer.BaseStream,image,true);
                         writer.Flush();
                         for(;;){
@@ -131,6 +138,7 @@ namespace DefuSnap
                                 throw new InvalidDataException();
                             }
                             string value=reader.ReadString();
+                            if(layout!=null)layout.Read(reader,value.Length,image.Size);
                             token.ThrowIfCancellationRequested();
                             trace.Finish("完成",null,null);
                             clock.Restart();idle.Change(IdleMs,Timeout.Infinite);
@@ -198,14 +206,19 @@ namespace DefuSnap
                             int height=input.ReadInt32();
                             if(width<=0 || height<=0 || width>65535 || height>65535 || (long)width*height>MaxPixels)
                                 throw new InvalidDataException();
+                            byte mode=input.ReadByte();
+                            if(mode>2)throw new InvalidDataException();
+                            var layout=mode==1?new OcrLayout():null;
                             seen=0;progress=output;
                             Stage(2);
                             using(var picture=new Bitmap(width,height,PixelFormat.Format32bppArgb)){
                                 Transfer(input.BaseStream,picture,false);
-                                string result=TextEngine.Recognize(picture,CancellationToken.None);
+                                string result=TextEngine.Recognize(picture,CancellationToken.None,layout,mode==2);
                                 Stage(13);
                                 sending=true;
-                                output.Write((byte)1);output.Write(result);output.Flush();
+                                output.Write((byte)1);output.Write(result);
+                                if(layout!=null)layout.Write(output);
+                                output.Flush();
                             }
                         }catch(Exception ex){
                             Environment.ExitCode=11;

@@ -7,7 +7,7 @@ namespace DefuSnap
 {
     internal sealed class TimeWatermark
     {
-        internal bool Enabled,Backplate=true;
+        internal bool Enabled,Backplate=true,Automatic;
         internal int Detail=3,Style,Pixels=24,Transparency=40;
         internal Color TextColor=Color.White,PlateColor=Color.FromArgb(19,28,43);
         internal const int MinPixels=10,MaxPixels=96;
@@ -26,12 +26,13 @@ namespace DefuSnap
         }
         internal string Encode(){
             return String.Format(CultureInfo.InvariantCulture,"{0},{1},{2},{3},{4},{5},{6:X6},{7:X6}",
-                Enabled?1:0,Detail,Style,Pixels,Backplate?1:0,Transparency,TextColor.ToArgb()&0xffffff,PlateColor.ToArgb()&0xffffff);
+                Enabled?1:0,Detail,Style,Pixels,Backplate?1:0,Transparency,TextColor.ToArgb()&0xffffff,PlateColor.ToArgb()&0xffffff)
+                +(Automatic?",auto":"");
         }
         internal static TimeWatermark Parse(string raw){
             if(String.IsNullOrEmpty(raw) || raw.Length>64)return new TimeWatermark();
             var values=raw.Split(',');
-            if(values.Length!=8)return new TimeWatermark();
+            if(values.Length!=8 && !(values.Length==9 && values[8]=="auto"))return new TimeWatermark();
             var fields=new int[8];
             for(int i=0;i<fields.Length;i++){
                 var style=i<6?NumberStyles.None:NumberStyles.AllowHexSpecifier;
@@ -41,7 +42,7 @@ namespace DefuSnap
             if(fields[0]>1 || fields[1]>=Details.Length || fields[2]>=Styles.Length ||
                fields[3]<MinPixels || fields[3]>MaxPixels || fields[4]>1 || fields[5]>100)return new TimeWatermark();
             return new TimeWatermark{
-                Enabled=fields[0]==1,Detail=fields[1],Style=fields[2],Pixels=fields[3],Backplate=fields[4]==1,
+                Enabled=fields[0]==1,Automatic=values.Length==9,Detail=fields[1],Style=fields[2],Pixels=fields[3],Backplate=fields[4]==1,
                 Transparency=fields[5],TextColor=Color.FromArgb(255,Color.FromArgb(fields[6])),PlateColor=Color.FromArgb(255,Color.FromArgb(fields[7]))
             };
         }

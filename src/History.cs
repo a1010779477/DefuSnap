@@ -8,7 +8,7 @@ using System.Threading.Tasks;
 
 namespace DefuSnap
 {
-    internal sealed class SnapPreview : Control
+    internal class SnapPreview : Control
     {
         readonly SnapUi u;
         readonly bool alpha;
@@ -32,6 +32,13 @@ namespace DefuSnap
             if(b!=null)trace.Expect();
         }
         float Ratio { get { return bitmap == null ? 1f : Math.Min((Width - 12f) / bitmap.Width, (Height - 12f) / bitmap.Height); } }
+        protected float ScaleFactor {get{return zoom;}}
+        protected PointF ImageOrigin {
+            get {
+                float x=(Width-bitmap.Width*zoom)/2f+panX,y=(Height-bitmap.Height*zoom)/2f+panY;
+                return zoom<1f?new PointF(x,y):new PointF((float)Math.Round(x),(float)Math.Round(y));
+            }
+        }
         public void Fit()
         {
             panX = panY = 0; zoom = Math.Min(1f, Ratio); UpdateView();
@@ -96,12 +103,12 @@ namespace DefuSnap
                         g.FillRectangle(b,x,y,size,size);
             }
             if (bitmap == null) { u.Text(g, Message, u.Normal, SnapUi.Muted, ClientRectangle, ContentAlignment.MiddleCenter); return; }
-            float w = bitmap.Width * zoom, h = bitmap.Height * zoom, x0 = (Width - w) / 2f + panX, y0 = (Height - h) / 2f + panY;
+            var origin=ImageOrigin;
+            float x0=origin.X,y0=origin.Y;
             if (zoom >= 1f)
             {
                 g.InterpolationMode = InterpolationMode.NearestNeighbor;
                 g.PixelOffsetMode = PixelOffsetMode.Half;
-                x0 = (float)Math.Round(x0); y0 = (float)Math.Round(y0);
             }
             else g.InterpolationMode = alpha ? InterpolationMode.HighQualityBicubic : InterpolationMode.Bilinear;
             float sx = Math.Max(0, (float)Math.Floor(-x0 / zoom)), sy = Math.Max(0, (float)Math.Floor(-y0 / zoom));
@@ -173,7 +180,9 @@ namespace DefuSnap
         readonly SnapPreview preview;
         readonly RecordList list;
         readonly SnapButton clear, copyButton, remove, save, minus, plus, fit, allButton, batch;
-        readonly SnapButton edit, pin, pinBatch, collage, rename;
+        readonly SnapButton edit, ocr, pin, pinBatch, collage, rename;
+        internal Func<bool> DirectOcr;
+        System.Threading.CancellationTokenSource recognizing;
         public event Action<Bitmap> EditRequested;
         internal string EditPath {get;private set;}
         internal bool IsCollage {get;private set;}
@@ -231,19 +240,20 @@ namespace DefuSnap
             plus = u.Button(this, "", "plus", "flat", u.R(782,20,34,34), delegate { preview.Zoom(1.25f); });
             plus.AccessibleName = "放大";
             fit = u.Button(this, "适应", "fit", "normal", u.R(824,20,73,34), preview.Fit);
-            remove = u.Button(this, "删除", "remove", "danger", u.R(300,516,79,38), delegate { Delete(false); });
-            edit = u.Button(this, "编辑", "edit", "normal", u.R(388,516,80,38), Edit);
-            pin = u.Button(this, "钉图", "pin", "normal", u.R(477,516,80,38), delegate { Pin(false); });
-            rename = u.Button(this, "改名", "", "normal", u.R(566,516,69,38), RenameSelected);
+            remove = u.Button(this, "删除", "remove", "danger", u.R(300,516,managing?79:70,38), delegate { Delete(false); });
+            edit = u.Button(this, "编辑", "edit", "normal", u.R(379,516,70,38), Edit);
+            ocr = u.Button(this, "文字识别", "", "normal", u.R(458,516,78,38), RecognizeSelected);
+            pin = u.Button(this, "钉图", "pin", "normal", u.R(managing?477:545,516,managing?80:70,38), delegate { Pin(false); });
+            rename = u.Button(this, "改名", "", "normal", u.R(624,516,55,38), RenameSelected);
             rename.AccessibleName="重命名当前图片 F2";
-            save = u.Button(this, "另存为", "save", "normal", u.R(644,516,106,38), Save);
-            copyButton = u.Button(this, "复制图片", "copy", "primary", u.R(761,516,126,38), Copy);
+            save = u.Button(this, "另存为", "save", "normal", u.R(688,516,85,38), Save);
+            copyButton = u.Button(this, "复制图片", "copy", "primary", u.R(782,516,105,38), Copy);
             minus.BackColor=plus.BackColor=fit.BackColor=SnapUi.Surface;
-            rename.BackColor = edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = SnapUi.Surface;
+            ocr.BackColor = rename.BackColor = edit.BackColor = pin.BackColor = remove.BackColor = save.BackColor = copyButton.BackColor = SnapUi.Surface;
             PinsEnabled=false;
             if(managing){
                 Text="手动清理历史截图";
-                rename.Visible=edit.Visible=save.Visible=collage.Visible=copyButton.Visible=false;
+                ocr.Visible=rename.Visible=edit.Visible=save.Visible=collage.Visible=copyButton.Visible=false;
                 batch.Visible=false;
                 u.Button(this,"删除勾选","","normal",u.R(109,519,167,39),delegate{if(list.Checked.Count>0)Delete(true);});
                 u.Button(this,"返回，继续保存","","primary",u.R(18,565,258,39),delegate{Close();});
@@ -262,6 +272,7 @@ namespace DefuSnap
         }
         void Reload(int index)
         {
+            if(recognizing!=null)recognizing.Cancel();
             preview.Set(null,"");
             long from=PreviewTrace.Now;
             string[] files;
@@ -269,7 +280,7 @@ namespace DefuSnap
             catch(Exception ex){
                 AppLog.Fault("读取历史列表",ex);
                 preview.Set(null,"无法读取历史目录。请检查目录权限和历史索引。");
-                list.Enabled=rename.Enabled=clear.Enabled=remove.Enabled=edit.Enabled=save.Enabled=copyButton.Enabled=pin.Enabled=allButton.Enabled=batch.Enabled=false;
+                ocr.Enabled=list.Enabled=rename.Enabled=clear.Enabled=remove.Enabled=edit.Enabled=save.Enabled=copyButton.Enabled=pin.Enabled=allButton.Enabled=batch.Enabled=false;
                 return;
             }
             list.Enabled=true;
@@ -300,6 +311,41 @@ namespace DefuSnap
             if (selected == null || selected.Image == null || EditRequested == null) return;
             try { EditPath=selected.File; OpenEditor(new Bitmap(selected.Image)); }
             catch (Exception ex) { Problem(ex); }
+        }
+        async void RecognizeSelected()
+        {
+            var selected=Selected;
+            if(managing || recognizing!=null || selected==null || selected.Image==null)return;
+            try{
+                // A modeless history window can refresh even during a modal
+                // proofreading dialog. Keep an independent copy until finished.
+                using(var image=new Bitmap(selected.Image)){
+                    if(DirectOcr==null || !DirectOcr()){
+                        using(var dialog=new OcrForm(image){TopMost=TopMost})dialog.ShowDialog(this);
+                        return;
+                    }
+                    var cancel=recognizing=new System.Threading.CancellationTokenSource();
+                    ocr.Text="识别中…";ocr.Enabled=false;
+                    try{
+                        var value=await Task.Run(delegate{return OcrWorker.Recognize(image,cancel.Token);});
+                        if(stopped || cancel.IsCancellationRequested || selected!=Selected)return;
+                        if(string.IsNullOrWhiteSpace(value)){
+                            savedMessage="没有识别到文字，剪贴板未更改";Invalidate();return;
+                        }
+                        OcrClipboard.Copy(value,8,50);
+                        CopyNotice.Display(Screen.FromControl(this).WorkingArea);
+                    }
+                    finally{
+                        recognizing=null;cancel.Dispose();
+                        if(!stopped){
+                            ocr.Text="文字识别";
+                            ocr.Enabled=list.Enabled && Selected!=null && Selected.Image!=null;
+                        }
+                    }
+                }
+            }
+            catch(OperationCanceledException){}
+            catch(Exception ex){if(!stopped)Problem(ex);}
         }
         void OpenEditor(Bitmap image)
         {
@@ -364,10 +410,12 @@ namespace DefuSnap
         }
         void OnSelection()
         {
+            if(recognizing!=null)recognizing.Cancel();
             Record selected = Selected;
             foreach (var item in list.Items) if (item != selected) item.CloseImage();
             bool any = selected != null, open = any && selected.Image != null;
             rename.Enabled = clear.Enabled = remove.Enabled = any;
+            ocr.Enabled=open && recognizing==null;
             edit.Enabled = pin.Enabled = copyButton.Enabled = save.Enabled = minus.Enabled = plus.Enabled = fit.Enabled = open;
             preview.Set(open ? selected.Image : null, !any ? "完成截图后，可在这里预览和复制。" :
                 selected.Failed ? "图片已损坏或无法打开" : "正在打开…");
@@ -503,6 +551,7 @@ namespace DefuSnap
             if (disposing)
             {
                 lock (guard) { stopped = true; if (pending != null) pending.Dispose(); pending = null; }
+                if(recognizing!=null)recognizing.Cancel();
                 pump.Dispose(); foreach (var record in list.Items) record.Dispose();
             }
             base.Dispose(disposing); if (disposing) u.Dispose();

@@ -64,21 +64,6 @@ namespace DefuSnap
             }
             catch { source.Dispose(); throw; }
         }
-        internal PinnedPage(int id, PinnedPage other)
-        {
-            // Snapshot compressed bytes, not a full decoded long screenshot.
-            // The copy can outlive the original and owns no history pathname.
-            lock(other.sync){
-                if(other.source==null)throw new ObjectDisposedException("钉图");
-                Id=id; Size=other.Size; OnTop=other.OnTop; plainText=other.PlainText;
-                LastBounds=other.LastBounds;
-                foreach(var s in other.stamps)
-                    stamps.Add(new PinStamp{Kind=s.Kind,Text=s.Text,Area=s.Area,Size=s.Size,Color=s.Color});
-                source=new MemoryStream(checked((int)other.source.Length));
-                try { other.source.Position=0; other.source.CopyTo(source); }
-                catch {source.Dispose();throw;}
-            }
-        }
         public void RequestThumbnail()
         {
             if (Ready || queued) return;

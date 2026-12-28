@@ -44,10 +44,12 @@ namespace DefuSnap
         static void Touch(){lastUse.Restart();Idle.Change(KeepAliveMs,Timeout.Infinite);}
         sealed class Region
         {
-            public Rectangle Box;
+            public Rectangle Box,RecognizedBox;
             public float Score;
+            public double ReadScore;
             public bool Interior;
             public string Text;
+            public List<float> Centers;
             public int Mid {get{return Box.Top+Box.Height/2;}}
         }
         static unsafe float[] Pixels(Bitmap image,Rectangle area,int width,int height,bool detect)
@@ -285,7 +287,7 @@ namespace DefuSnap
             }
             return output.ToString().Trim();
         }
-        static unsafe string Decode(Bitmap image, Rectangle box, out double score,int minimum=144)
+        static unsafe string Decode(Bitmap image, Rectangle box, out double score,int minimum=144,List<float> centers=null)
         {
             OcrWorker.Stage(6);
             int w=Math.Max(32,Math.Min(2304,(int)Math.Ceiling(48.0*box.Width/box.Height)));
@@ -309,28 +311,41 @@ namespace DefuSnap
                 }
             });
             score=confidence/Math.Max(1,count);
+            if(centers!=null){
+                int start=0,end=glyphs.Count;
+                while(start<end && string.IsNullOrWhiteSpace(glyphs[start].Symbol))start++;
+                while(end>start && string.IsNullOrWhiteSpace(glyphs[end-1].Symbol))end--;
+                for(int i=start;i<end;i++)centers.Add(glyphs[i].Position/w);
+            }
             return Refine(glyphs,pixels,w,pad);
         }
-        static string Read(Bitmap image, CancellationToken token)
+        static string Read(Bitmap image, CancellationToken token,OcrLayout layout,bool repairLine)
         {
             token.ThrowIfCancellationRequested();
             string segmented;
-            if(TryCells(image,token,out segmented))return segmented;
+            var symbols=new OcrSymbols(layout,repairLine);
+            if(TryCells(image,token,out segmented,symbols))return symbols.Finish(image,segmented,token);
+            symbols.Clear();
             OcrWorker.Stage(5);
             List<Region> regions=Locate(image,token);
             var rows=new List<List<Region>>();
             foreach(Region item in regions) {
                 token.ThrowIfCancellationRequested();
                 double quality;
-                item.Text=Decode(image,item.Box,out quality);
+                item.Centers=layout==null?null:new List<float>();
+                item.Text=Decode(image,item.Box,out quality,144,item.Centers);
+                var box=item.Box;
                 if(quality<.85) {
                     Rectangle adjusted=item.Box;
                     adjusted.Inflate(Math.Max(2,adjusted.Height/6),Math.Max(1,adjusted.Height/10));
                     adjusted.Intersect(new Rectangle(Point.Empty,image.Size));
                     if(adjusted!=item.Box){
                         double altQuality;
-                        string alt=Decode(image,adjusted,out altQuality);
-                        if(altQuality>quality && alt.Length>=item.Text.Length*.75){item.Text=alt;quality=altQuality;}
+                        var centers=layout==null?null:new List<float>();
+                        string alt=Decode(image,adjusted,out altQuality,144,centers);
+                        if(altQuality>quality && alt.Length>=item.Text.Length*.75){
+                            item.Text=alt;quality=altQuality;item.Centers=centers;box=adjusted;
+                        }
                     }
                 }
                 if(quality<.40 || string.IsNullOrWhiteSpace(item.Text))continue;
@@ -338,6 +353,8 @@ namespace DefuSnap
                 if(row==null || Math.Abs(item.Mid-row[0].Mid)>.44*Math.Max(item.Box.Height,row[0].Box.Height)){
                     row=new List<Region>();rows.Add(row);
                 }
+                item.RecognizedBox=box;
+                item.ReadScore=quality;
                 row.Add(item);
             }
             var result=new StringBuilder();
@@ -351,19 +368,30 @@ namespace DefuSnap
                         if(gap>Math.Min(item.Box.Height,last.Box.Height)*1.3) result.Append('\t');
                         else if(gap>0 || (last.Text[last.Text.Length-1]<128 && item.Text[0]<128))result.Append(' ');
                     }
+                    symbols.Add(result.Length,item.Text,item.RecognizedBox,item.Centers,item.ReadScore,-1);
                     result.Append(item.Text);
                     last=item;
                 }
             }
-            return result.ToString();
+            return symbols.Finish(image,result.ToString(),token);
         }
-        internal static string Recognize(Bitmap image, CancellationToken token)
+        internal static string Recognize(Bitmap image, CancellationToken token,OcrLayout layout=null,bool repairLine=false)
         {
             if(image==null)throw new ArgumentNullException("image");
             lock(Gate) {
                 token.ThrowIfCancellationRequested();
                 Ready();
-                try{return Read(image,token);}
+                try{
+                    // A repair selection is already a cropped, upright line.
+                    // The strokes of a large character can look like cell borders.
+                    if(repairLine && layout==null && image.Width<=48*image.Height){
+                        double score;
+                        string line=Decode(image,new Rectangle(Point.Empty,image.Size),out score);
+                        token.ThrowIfCancellationRequested();
+                        if(score>=.75 && !String.IsNullOrWhiteSpace(line))return line;
+                    }
+                    return Read(image,token,layout,repairLine);
+                }
                 finally {Touch();}
             }
         }

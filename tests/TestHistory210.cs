@@ -45,7 +45,7 @@ namespace DefuSnap
             var saved=AccessKeys.Parse(new AccessKeys(Keys.F5,false,Keys.F9,true).Encode());
             Check(saved.History==Keys.F5&&saved.ActiveHistory==Keys.None&&saved.ActiveRack==Keys.F9,"preserve disabled key");
             using(var ui=new SettingsForm(shot,false,10,0,null,delegate{return null;},delegate{},delegate{},delegate{},true,0)){
-                Check(ui.Text=="一得截图工具 · 2.5.0 正式版","release title");
+                Check(ui.Text=="一得截图工具 · 2.6.0 正式版","release title");
                 ui.ConfigureAccess(saved);
                 Check(ui.Access.Encode()==saved.Encode(),"load global keys");
                 ((CheckBox)Field(ui,"historyToggle")).Checked=true;
@@ -116,8 +116,20 @@ namespace DefuSnap
             Check(copy.ResolveHistory(paths.EncodeHistory(Path.Combine(portable,"自选")))==Path.Combine(moved,"自选"),"custom local path follows move");
             try{copy.ResolveHistory(@".\..\out");throw new Exception("unexpected relative path");}
             catch(InvalidDataException){checks++;}
+            // Exercise the real open/refocus path without taking desktop focus.
+            using(var host=new Panel())
+            using(var other=new Panel())
             using(var history=new HistoryForm(movedStore,null))
             using(var pending=new HistoryRules(movedStore,true)){
+                history.TopLevel=false;
+                host.Controls.Add(other);host.Controls.Add(history);host.CreateControl();
+                history.ShowFront();
+                Check(history.Visible&&!history.TopMost&&host.Controls[0]==history,"history comes forward without pinning");
+                other.BringToFront();
+                Check(host.Controls[0]==other,"another window can cover history");
+                history.ShowFront();
+                Check(!history.TopMost&&host.Controls[0]==history,"reopen brings existing history forward once");
+                other.BringToFront();
                 var list=Field(history,"list");
                 ((CheckBox)Field(pending,"inherit")).Checked=false;
                 var pattern=(TextBox)Field(pending,"pattern");
@@ -130,8 +142,15 @@ namespace DefuSnap
                 Check(pattern.Text=="课堂例题_{序号}" && pattern.Enabled,"capture keeps draft rule");
                 history.RefreshStore(movedStore,true);
                 history.SuspendForCapture(false);
-                Check(history.Enabled&&history.TopMost&&movedStore.GroupOf(next)=="函数"&&
+                Check(history.Enabled&&!history.TopMost&&host.Controls[0]==other&&movedStore.GroupOf(next)=="函数"&&
                     ((System.Collections.IList)Field(list,"Items")).Count==4,"capture refresh with group settings open");
+                history.Enabled=false;
+                typeof(HistoryForm).GetField("rules",BindingFlags.Instance|BindingFlags.NonPublic).SetValue(history,pending);
+                history.SuspendForCapture(true);
+                Check(!pending.Enabled&&!history.Enabled,"capture suspends group settings");
+                history.SuspendForCapture(false);
+                Check(pending.Enabled&&!history.Enabled&&!pending.TopMost&&!history.TopMost,
+                    "restoring group settings does not pin either window or enable its owner");
             }
             return checks;
         }

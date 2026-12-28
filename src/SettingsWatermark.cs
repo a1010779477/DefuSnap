@@ -10,7 +10,7 @@ namespace DefuSnap
         readonly TimeWatermark watermark=new TimeWatermark();
         string savedWatermark;
         bool loadingWatermark;
-        Toggle watermarkPlate;
+        Toggle watermarkPlate,automaticMark;
         ComboBox watermarkDetail,watermarkStyle;
         TrackBar watermarkPixels,watermarkTransparency;
         WatermarkColor watermarkInk,watermarkBackground;
@@ -34,6 +34,7 @@ namespace DefuSnap
             loadingWatermark=true;
             try{
                 watermark.Enabled=value.Enabled;
+                automaticMark.Checked=value.Automatic;
                 watermarkDetail.SelectedIndex=value.Detail;
                 watermarkStyle.SelectedIndex=value.Style;
                 watermarkPixels.Value=value.Pixels;
@@ -62,7 +63,8 @@ namespace DefuSnap
             watermark.TextColor=watermarkInk.Choice;
             watermark.PlateColor=watermarkBackground.Choice;
 
-            watermarkStatus.Text="点「印」在右下角添加截图时间";
+            watermark.Automatic=automaticMark.Checked;
+            watermarkStatus.Text="右下角显示时间";
             watermarkSizeLabel.Text=watermark.Pixels+" 像素";
             watermarkAlphaLabel.Text=watermark.Transparency+"%";
             watermarkBackground.Enabled=watermarkTransparency.Enabled=watermark.Backplate;
@@ -80,6 +82,8 @@ namespace DefuSnap
             otherTab=u.Button(host,"其他水印","sticker","normal",u.R(115,2,109,37),delegate{ShowWatermarkTab(true);});
             bothTab=u.Button(host,"时间＋其他","","normal",u.R(230,2,112,37),delegate{SelectWatermarkPreset(true,true);});
             timeTab.Font=otherTab.Font=bothTab.Font=u.Strong;
+            Caption(host,"自动水印",476,5,58,31,u.Mid,SnapUi.Ink);
+            automaticMark=WatermarkSwitch(host,"截图自动添加水印",536,8);
             watermarkStatus=WatermarkStatus(host);
             otherStatus=WatermarkStatus(host);
             timeBody=new SettingsPanel{Bounds=u.R(0,46,584,380)};
@@ -93,7 +97,7 @@ namespace DefuSnap
 
         Label WatermarkStatus(Panel host)
         {
-            var status=Caption(host,"",346,5,232,31,u.Mid,SnapUi.Muted);
+            var status=Caption(host,"",344,5,122,31,u.Small,SnapUi.Muted);
             status.TextAlign=ContentAlignment.MiddleRight;
             return status;
         }
@@ -162,7 +166,7 @@ namespace DefuSnap
             watermarkAlphaLabel=Caption(host,"",319,329,68,35,u.Mid,SnapUi.Dark);
             watermarkAlphaLabel.TextAlign=ContentAlignment.MiddleRight;
             u.Button(host,"恢复默认样式","","normal",u.R(406,329,162,35),delegate{
-                SetWatermark(new TimeWatermark{Enabled=watermark.Enabled});
+                SetWatermark(new TimeWatermark{Enabled=watermark.Enabled,Automatic=watermark.Automatic});
                 QueueSave(0);
             });
             ConfigureWatermark(watermark);

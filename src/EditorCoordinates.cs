@@ -92,6 +92,7 @@ namespace DefuSnap
         {
             var box=lastPointerBox=PointerBox();
             var p=DesktopPointer;
+            if(mode==Mode.Repair && scale>1){p=Local(mouse);p.Offset(area.Location);}
             FillRound(g,box,U(6),badgeInk);
             Label(g,"X "+p.X+"    Y "+p.Y,box,Color.White,12);
         }

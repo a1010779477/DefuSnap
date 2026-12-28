@@ -12,7 +12,7 @@ internal static class StartupCleanup
         if (args.Length != 2 || !Path.IsPathRooted(args[0]) ||
             !String.Equals(Path.GetFileName(args[0]), "DefuSnap.exe", StringComparison.OrdinalIgnoreCase)) return 1;
         string name = args[1];
-        if (name != "DefuSnap" && name != "DefuSnapPreview210" && name != "DefuSnapPreview230" && name != "DefuSnapPreview250" &&
+        if (name != "DefuSnap" && name != "DefuSnapPreview210" && name != "DefuSnapPreview230" && name != "DefuSnapPreview250" && name != "DefuSnapPreview260" &&
             !name.StartsWith("DFLab_", StringComparison.Ordinal)) return 1;
         try
         {

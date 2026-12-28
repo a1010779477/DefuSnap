@@ -13,14 +13,18 @@ namespace DefuSnap
         static readonly string[] ChineseFaces={
             "Microsoft YaHei UI","SimSun","SimHei","KaiTi","FangSong","DengXian",
             "Noto Sans SC","Noto Sans SC Black","Noto Serif SC","Noto Serif SC Black",
-            "STZhongsong","STKaiti","STXingkai"
+            "STZhongsong","STKaiti","STXingkai","STHeiti","STXihei","STSong","STFangsong",
+            "Microsoft YaHei UI Light","DengXian Light","YouYuan","Microsoft JhengHei UI",
+            "Noto Sans SC Light","Noto Sans SC DemiLight","Noto Sans SC Medium",
+            "Noto Serif SC Light","Noto Serif SC Medium","Noto Serif SC SemiBold",
+            "Source Han Sans CN","Source Han Serif CN","PingFang SC","HarmonyOS Sans SC"
         };
         static readonly string[] WesternFaces={
             "Segoe UI","Arial","Calibri","Times New Roman","Tahoma","Consolas","Microsoft YaHei UI",
             "Georgia","Verdana","Arial Black","Impact","Courier New","Cambria","Segoe UI Black"
         };
 
-        const int MatchGrid=20;
+        const int MatchGrid=28;
 
         static byte[] SampleInk(byte[] ink,int stride,Rectangle box)
         {
@@ -41,8 +45,9 @@ namespace DefuSnap
         }
 
         static double GlyphDifference(byte[] original,Rectangle box,string letter,FontFamily face,FontStyle style,
-            Bitmap canvas,byte[] rgba,StringFormat format)
+            Bitmap canvas,byte[] rgba,StringFormat format,out double massRatio)
         {
+            massRatio=1;
             RectangleF bounds;
             using(var path=new GraphicsPath(FillMode.Winding)) {
                 path.AddString(letter,face,(int)style,100,PointF.Empty,format);
@@ -73,12 +78,20 @@ namespace DefuSnap
                 if(i>=MatchGrid){ay+=Math.Abs(a-original[i-MatchGrid]);by+=Math.Abs(b-rgba[4*(i-MatchGrid)]);}
             }
             double ratio=box.Width*bounds.Height/(box.Height*bounds.Width);
+            massRatio=(double)weightA/Math.Max(1,weightB);
             return (double)error/energy+.3*Math.Abs(weightA-weightB)/(weightA+weightB)+
                 .2*Math.Abs(ax/(1.0+ax+ay)-bx/(1.0+bx+by))+.12*Math.Abs(Math.Log(ratio));
         }
 
         internal static string MatchFont(byte[] coverage,int stride,Rectangle[] cells,string text,out FontStyle style)
         {
+            float unused;
+            return MatchFont(coverage,stride,cells,text,out style,out unused);
+        }
+
+        static string MatchFont(byte[] coverage,int stride,Rectangle[] cells,string text,out FontStyle style,out float density)
+        {
+            density=1;
             style=FontStyle.Regular;
             if(coverage==null || stride<=0 || cells==null || String.IsNullOrEmpty(text) ||
                 text.Length!=cells.Length)return null;
@@ -89,11 +102,12 @@ namespace DefuSnap
                     r.Y>coverage.Length/stride-r.Height || Char.IsSurrogate(text[i]))return null;
                 if(text[i]>='\u3400' && text[i]<='\u9fff')chinese=true;
             }
-            var samples=new byte[3][];
-            var boxes=new Rectangle[3];
-            var letters=new string[3];
+            const int limit=5;
+            var samples=new byte[limit][];
+            var boxes=new Rectangle[limit];
+            var letters=new string[limit];
             int n=0;
-            for(int i=0;i<cells.Length && n<3;i++) {
+            for(int i=0;i<cells.Length && n<limit;i++) {
                 char c=text[i];
                 if(!Char.IsLetterOrDigit(c) || chinese && (c<'\u3400' || c>'\u9fff') ||
                     cells[i].Width<4 || cells[i].Height<6)continue;
@@ -114,10 +128,20 @@ namespace DefuSnap
                         using(var face=new FontFamily(name)) {
                             foreach(var weight in new[]{FontStyle.Regular,FontStyle.Bold}) {
                                 if(!face.IsStyleAvailable(weight))continue;
-                                double error=0;
-                                for(int i=0;i<n && error<score;i++)
-                                    error+=GlyphDifference(samples[i],boxes[i],letters[i],face,weight,canvas,rgba,format);
-                                if(error<score){score=error;best=name;style=weight;}
+                                double error=0,raw=0,mass=0;
+                                for(int i=0;i<n && error<score;i++) {
+                                    double ratio;
+                                    double e=GlyphDifference(samples[i],boxes[i],letters[i],face,weight,canvas,rgba,format,out ratio);
+                                    raw+=e;
+                                    mass+=Math.Min(1.25,Math.Max(.75,ratio));
+                                    // With several Chinese characters, an OCR mistake or a
+                                    // clipped radical should not outweigh all the other fits.
+                                    if(chinese && n>=3 && e>.21 && e<1)e=.21+.35*(e-.21);
+                                    error+=e;
+                                }
+                                if(raw<.36*n && error<score){
+                                    score=error;best=name;style=weight;density=(float)(mass/n);
+                                }
                             }
                         }
                     } catch(ArgumentException) { /* unavailable family or glyph */ }

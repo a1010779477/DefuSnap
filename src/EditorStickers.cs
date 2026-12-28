@@ -11,6 +11,7 @@ namespace DefuSnap
         struct Decal
         {
             public Bitmap Image;
+            public Point[] RepairLoop;
             public bool Mirrored;
             public Mode Kind;
             public int Line,Shape,Style,Value;
@@ -302,6 +303,16 @@ namespace DefuSnap
                     g.CompositingMode=CompositingMode.SourceCopy;
                     g.InterpolationMode=InterpolationMode.NearestNeighbor;
                     g.PixelOffsetMode=PixelOffsetMode.Half;
+                    // Transparent padding would punch holes in the source.
+                    // Constrain SourceCopy itself, in decal-local coordinates.
+                    if(d.RepairLoop!=null) {
+                        using(var loop=new GraphicsPath(FillMode.Alternate))
+                        using(var transform=new Matrix(d.Width/d.Image.Width,0,0,d.Height/d.Image.Height,-d.Width/2,-d.Height/2)) {
+                            loop.AddPolygon(d.RepairLoop);
+                            loop.Transform(transform);
+                            g.SetClip(loop,CombineMode.Intersect);
+                        }
+                    }
                     g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);
                 }
                 else g.DrawImage(d.Image,-d.Width/2,-d.Height/2,d.Width,d.Height);

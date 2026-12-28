@@ -13,6 +13,7 @@ namespace DefuSnap
         {
             readonly SnapUi u=new SnapUi(584,456);
             readonly Bitmap original;
+            readonly Point[] contour;
             readonly CaptionBox field;
             readonly ComboBox family,weight,direction,spacing;
             const int MaxSpacing=8;
@@ -29,16 +30,17 @@ namespace DefuSnap
             // TestCore is not an OCR worker. Hosted layout checks must not launch it.
             Func<Bitmap,CancellationToken,string> recognize=delegate{return "";};
 #else
-            static readonly Func<Bitmap,CancellationToken,string> recognize=OcrWorker.Recognize;
+            static readonly Func<Bitmap,CancellationToken,string> recognize=OcrWorker.RecognizeRepairLine;
 #endif
             Color? ink;
             bool closed,resetting;
             int revision;
             string message;
 
-            internal RepairDialog(Bitmap sample)
+            internal RepairDialog(Bitmap sample,Point[] polygon=null)
             {
                 original=sample;
+                contour=polygon==null?null:(Point[])polygon.Clone();
                 Text="离线改字 · 一得截图工具";
                 AutoScaleMode=AutoScaleMode.None;
                 FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -96,7 +98,7 @@ namespace DefuSnap
 
             void PickInk()
             {
-                using(var picker=new ColorDialog{Color=ink??Color.Black,FullOpen=true}) {
+                using(var picker=new ColorDialog{Color=ink??(template==null?Color.Black:template.Ink),FullOpen=true}) {
                     if(picker.ShowDialog(this)!=DialogResult.OK)return;
                     ink=picker.Color;
                     color.Text="#"+(picker.Color.ToArgb()&0xffffff).ToString("X6");
@@ -122,7 +124,7 @@ namespace DefuSnap
                     // Detach the worker's input. Closing the dialog immediately is safe.
                     var sample=(Bitmap)original.Clone();
                     var ready=await Task.Run(delegate{
-                        using(sample)return new TextRepair.Template(sample,new Rectangle(Point.Empty,sample.Size));
+                        using(sample)return new TextRepair.Template(sample,new Rectangle(Point.Empty,sample.Size),contour);
                     });
                     if(closed || IsDisposed){ready.Dispose();return;}
                     template=ready;
@@ -230,6 +232,30 @@ namespace DefuSnap
                 Bitmap result=preview;preview=null;return result;
             }
 
+            // Both comparison panes share the original selection in source
+            // pixels. Keep the overlay on the dialog surface, never the patch.
+            void DrawContour(Graphics g,Rectangle target)
+            {
+                float unit=Math.Max(1f,u.Scale);
+                using(var loop=new GraphicsPath(FillMode.Alternate))
+                using(var m=new Matrix(target.Width/(float)original.Width,0,0,
+                    target.Height/(float)original.Height,target.Left,target.Top)){
+                    loop.AddPolygon(contour);
+                    loop.Transform(m);
+                    g.SmoothingMode=SmoothingMode.AntiAlias;
+                    using(var outside=(GraphicsPath)loop.Clone())
+                    using(var shade=new SolidBrush(Color.FromArgb(65,Color.Black))){
+                        outside.AddRectangle(target);
+                        g.FillPath(shade,outside);
+                    }
+                    using(var rim=new Pen(Color.FromArgb(225,Color.White),2.8f*unit){LineJoin=LineJoin.Round})
+                    using(var edge=new Pen(SnapUi.Primary,1.35f*unit){LineJoin=LineJoin.Round}){
+                        g.DrawPath(rim,loop);
+                        g.DrawPath(edge,loop);
+                    }
+                }
+            }
+
             void Picture(Graphics g,Bitmap image,bool before)
             {
                 // A tall selection gets two full-height previews side by side.
@@ -238,6 +264,8 @@ namespace DefuSnap
                 u.Text(g,before?"原图":"预览",u.Strong,before?SnapUi.Muted:SnapUi.Dark,u.R(x,y,54,hFrame));
                 var frame=u.R(x+60,y,tall?204:480,hFrame);
                 u.Box(g,frame,8,SnapUi.Background,SnapUi.Line);
+                bool lasso=contour!=null && contour.Length>=3;
+                if(lasso && image==null)image=original;
                 if(image==null) {
                     u.Text(g,template==null?"正在分析背景…":"输入新文字后在此预览",
                         u.Mid,SnapUi.Muted,frame,ContentAlignment.MiddleCenter);
@@ -247,10 +275,12 @@ namespace DefuSnap
                 int w=Math.Max(1,(int)Math.Round(image.Width*zoom)),h=Math.Max(1,(int)Math.Round(image.Height*zoom));
                 var target=new Rectangle(frame.X+(frame.Width-w)/2,frame.Y+(frame.Height-h)/2,w,h);
                 var state=g.Save();
-                g.InterpolationMode=zoom<1?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
-                g.PixelOffsetMode=PixelOffsetMode.Half;
-                g.DrawImage(image,target,0,0,image.Width,image.Height,GraphicsUnit.Pixel);
-                g.Restore(state);
+                try {
+                    g.InterpolationMode=zoom<1?InterpolationMode.HighQualityBicubic:InterpolationMode.NearestNeighbor;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                    g.DrawImage(image,target,0,0,image.Width,image.Height,GraphicsUnit.Pixel);
+                    if(lasso)DrawContour(g,target);
+                } finally {g.Restore(state);}
             }
             protected override void OnPaint(PaintEventArgs e)
             {
@@ -262,7 +292,9 @@ namespace DefuSnap
                 Picture(g,original,true);Picture(g,preview,false);
                 u.Text(g,"新文字",u.Strong,SnapUi.Ink,u.R(22,246,58,40));
                 u.Text(g,"字号",u.Mid,SnapUi.Muted,u.R(322,301,36,36));
-                TextRenderer.DrawText(g,message??(erase.Checked?"取消勾选可继续改字。":"字号留空自动匹配，过长会缩小。"),
+                string hint=erase.Checked?"取消勾选可继续改字。":"字号留空自动匹配，过长会缩小。";
+                if(contour!=null && preview==null)hint=template==null?"正在分析背景…":"输入新文字后预览圈内效果。";
+                TextRenderer.DrawText(g,message??hint,
                     u.Mid,u.R(322,342,240,46),message==null?SnapUi.Muted:SnapUi.Danger,
                     TextFormatFlags.NoPadding|TextFormatFlags.NoPrefix|TextFormatFlags.WordBreak|
                     TextFormatFlags.Right|TextFormatFlags.VerticalCenter|TextFormatFlags.PreserveGraphicsClipping);

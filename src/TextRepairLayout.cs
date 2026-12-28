@@ -18,21 +18,41 @@ namespace DefuSnap
             readonly Rectangle ink;
             readonly Rectangle[] runs,cells;
             readonly TextPlane plane;
+            Rectangle[] levelOutlines;
+            Rectangle[] LevelOutlines
+            {
+                get { return levelOutlines ?? (levelOutlines=plane.Outlines(coverage,width)); }
+            }
+            readonly Heading heading;
             readonly float stem,bar;
             internal readonly bool Vertical;
             internal readonly float Softness;
             string original,matched;
             FontStyle matchedStyle;
+            float matchedDensity=1;
 
-            internal Layout(int w,int h,byte[] mask,Rectangle bounds,TextPlane perspective=null)
+            internal Layout(int w,int h,byte[] mask,Rectangle bounds,TextPlane perspective=null,Heading title=null)
             {
                 width=w;height=h;coverage=mask;
                 plane=perspective;
-                if(plane!=null)bounds=plane.Bounds;
-                ink=bounds.IsEmpty?new Rectangle(0,0,w,h):bounds;
+                heading=title;
+                ink=plane!=null?plane.Bounds:bounds.IsEmpty?new Rectangle(0,0,w,h):bounds;
                 if(mask==null) { runs=cells=new Rectangle[0]; return; }
+                if(plane!=null && plane.IsLevel && plane.Boxes.Length>2 &&
+                    Array.Exists(plane.Boxes,b=>b.Width<plane.Height*.75f)) {
+                    // The high-contrast cores can split two adjacent characters
+                    // into three plausible boxes. Validate their spacing against
+                    // the visible ink before OCR, matching and placement diverge.
+                    var visible=Islands(false,bounds,128);
+                    plane=plane.CheckSpacing(JoinParts(visible,false));
+                    if(plane!=perspective){
+                        ink=plane.Bounds;
+                        runs=visible;
+                        levelOutlines=plane.Boxes;
+                    }
+                }
                 // A narrow I, a colon or an exclamation point is not a column.
-                if(plane==null && ink.Height>ink.Width*1.38f) {
+                if(plane==null && heading==null && ink.Height>ink.Width*1.38f) {
                     var rows=Islands(true);
                     int large=0;
                     foreach(Rectangle r in rows)
@@ -44,11 +64,17 @@ namespace DefuSnap
                     if(Vertical)runs=rows;
                 }
                 if(runs==null)runs=Islands(false);
-                cells=plane==null?JoinParts(runs,Vertical):plane.Boxes;
+                cells=heading!=null?heading.Cells:plane==null?JoinParts(runs,Vertical):plane.Boxes;
                 float sharpX,sharpY;
                 stem=Thickness(false,out sharpX);
                 bar=Thickness(true,out sharpY);
-                Softness=Math.Max(0,Math.Min(1,(.77f-(sharpX+sharpY)/2)*4));
+                float contrast=(sharpX+sharpY)*.5f;
+                Softness=Math.Max(0,Math.Min(1,(.77f-contrast)*4));
+                // A magnified screenshot can have a transition several pixels
+                // wide. Estimate its width from the two-sided edge gradient,
+                // capped by the thinner stroke so counters stay open.
+                if(contrast>0 && contrast<.38f && Math.Min(stem,bar)>=5)
+                    Softness=Math.Max(1,Math.Min(Math.Min(stem,bar)*.25f,Math.Min(10,.51f/contrast)));
             }
 
             bool Dense(Rectangle box)
@@ -61,16 +87,17 @@ namespace DefuSnap
 
             // Project the foreground on an axis, retaining the actual ink box
             // on the other axis (periods and letter descenders have a baseline).
-            Rectangle[] Islands(bool column)
+            Rectangle[] Islands(bool column,Rectangle? area=null,int threshold=124)
             {
                 var result=new List<Rectangle>();
-                int start=column?ink.Top:ink.Left,end=column?ink.Bottom:ink.Right;
-                int lo=column?ink.Left:ink.Top,hi=column?ink.Right:ink.Bottom;
+                var region=area??ink;
+                int start=column?region.Top:region.Left,end=column?region.Bottom:region.Right;
+                int lo=column?region.Left:region.Top,hi=column?region.Right:region.Bottom;
                 int first=start,min=hi,max=-1;
                 for(int i=start;i<=end;i++) {
                     bool any=false;
                     if(i<end)for(int j=lo;j<hi;j++) {
-                        if(coverage[column?i*width+j:j*width+i]<124)continue;
+                        if(coverage[column?i*width+j:j*width+i]<threshold)continue;
                         any=true;min=Math.Min(min,j);max=Math.Max(max,j);
                     }
                     if(any)continue;
@@ -166,9 +193,9 @@ namespace DefuSnap
             internal void Identify(string text)
             {
                 if(original==text)return;
-                original=text;matched=null;
+                original=text;matched=null;matchedDensity=1;
                 if(coverage==null || string.IsNullOrWhiteSpace(text))return;
-                string letters=String.Concat(text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
+                string letters=WithoutSpaces(text);
                 if(plane!=null && HasWide(letters)) {
                     // A reflected edge may have been transcribed as a mark.
                     // Ignore it only for matching complete letter boxes.
@@ -177,13 +204,17 @@ namespace DefuSnap
                         foreach(char c in letters)if(Char.IsLetterOrDigit(c))glyphs.Add(c);
                         if(glyphs.Count==plane.Boxes.Length)letters=new string(glyphs.ToArray());
                     }
-                    if(letters.Length==plane.Boxes.Length)
-                        matched=plane.CompareLetters(coverage,width,letters,out matchedStyle);
+                    if(letters.Length==plane.Boxes.Length) {
+                        // Use each character's own cap line on a straight row.
+                        // Squaring the entire line penalizes shorter glyphs.
+                        matched=plane.IsLevel?MatchFont(coverage,width,LevelOutlines,letters,out matchedStyle,out matchedDensity):
+                            plane.CompareLetters(coverage,width,letters,out matchedStyle);
+                    }
                     return;
                 }
-                var boxes=letters.Length==runs.Length?runs:cells;
+                var boxes=heading==null && letters.Length==runs.Length?runs:cells;
                 if(boxes.Length==letters.Length)
-                    matched=MatchFont(coverage,width,boxes,letters,out matchedStyle);
+                    matched=MatchFont(coverage,width,boxes,letters,out matchedStyle,out matchedDensity);
             }
 
             // For an in-place CJK correction we can keep untouched characters
@@ -199,13 +230,22 @@ namespace DefuSnap
                     }
                     return;
                 }
+                string before=original;
+                if(HasMeasuredSpaces(text)) {
+                    before=WithoutSpaces(before);
+                    text=WithoutSpaces(text);
+                }
                 if(text.Length!=cells.Length || text.Length<2)return;
+                if(heading!=null) {
+                    heading.Keep(source,result,original,text);
+                    return;
+                }
                 float cross=plane!=null?plane.MeanWidth:Vertical?ink.Width:ink.Height;
                 for(int i=0;i<text.Length;i++) {
                     int length=Vertical?cells[i].Height:cells[i].Width;
                     if(length<cross*.65f || length>cross*1.4f ||
-                        !FullWidth(original[i]) || !FullWidth(text[i]) ||
-                        !Char.IsLetter(original[i]) || !Char.IsLetter(text[i]))return;
+                        !FullWidth(before[i]) || !FullWidth(text[i]) ||
+                        !Char.IsLetter(before[i]) || !Char.IsLetter(text[i]))return;
                     if(i>0 && (plane==null ? Center(cells[i],Vertical)-Center(cells[i-1],Vertical)<cross :
                         cells[i].Left<=cells[i-1].Right))return;
                 }
@@ -215,7 +255,7 @@ namespace DefuSnap
                     for(int i=0;i<cells.Length;i++) {
                         int end=i+1==cells.Length?(Vertical?height:width):
                             (Vertical?cells[i].Bottom+cells[i+1].Top:cells[i].Right+cells[i+1].Left)/2;
-                        if(text[i]==original[i]) {
+                        if(text[i]==before[i]) {
                             var rect=Vertical?new Rectangle(0,start,width,end-start):new Rectangle(start,0,end-start,height);
                             g.DrawImage(source,rect,rect,GraphicsUnit.Pixel);
                         }
@@ -236,6 +276,31 @@ namespace DefuSnap
                 return false;
             }
 
+            // A gap already present between measured glyphs must not consume
+            // another character cell. Preserve newly typed or moved spaces.
+            bool HasMeasuredSpaces(string text)
+            {
+                if(text.Length<=cells.Length || cells.Length<2 || heading!=null || Vertical ||
+                    (plane!=null && !plane.IsLevel) || (original!=null && original.Length!=text.Length))return false;
+                int next=0;
+                for(int i=0;i<text.Length;i++){
+                    bool space=Char.IsWhiteSpace(text[i]);
+                    if(original!=null && space!=Char.IsWhiteSpace(original[i]))return false;
+                    if(space){
+                        if(next==0 || next>=cells.Length || cells[next].Left-cells[next-1].Right<ink.Height*.35f)return false;
+                    }else{
+                        if(!FullWidth(text[i]) || !Char.IsLetter(text[i]) || next>=cells.Length)return false;
+                        next++;
+                    }
+                }
+                return next==cells.Length;
+            }
+
+            static string WithoutSpaces(string text)
+            {
+                return String.Concat(text.Split((char[])null,StringSplitOptions.RemoveEmptyEntries));
+            }
+
             Font FindFace(bool wide,string family,bool? bold,out float extra)
             {
                 extra=0;
@@ -247,10 +312,15 @@ namespace DefuSnap
                 bool heavy=weight>(wide?.101f:.152f) && cross>=10;
                 bool auto=String.IsNullOrEmpty(family);
                 bool similar=matched!=null && HasWide(original)==wide;
+                if(heading!=null && wide && weight>.12f && !serif && !bold.HasValue && auto) {
+                    extra=Math.Max(0,Math.Min(.027f,Math.Min(stem,bar)/cross-.128f))*cross;
+                    return new Font(similar && matchedStyle==FontStyle.Bold?matched:"Microsoft YaHei UI",
+                        100,FontStyle.Bold,GraphicsUnit.Pixel);
+                }
                 if(measured && !serif && weight>.105f && matchedStyle!=FontStyle.Bold &&
                     matched!="Noto Sans SC Black")similar=false;
                 FontStyle style=(bold ?? (similar?matchedStyle==FontStyle.Bold:heavy))?FontStyle.Bold:FontStyle.Regular;
-                if(auto && similar && !bold.HasValue)family=matched;
+                if(auto && similar)family=matched;
                 if(String.IsNullOrEmpty(family)) {
                     if(wide) {
                         family=serif?"SimSun":"Microsoft YaHei UI";
@@ -269,6 +339,8 @@ namespace DefuSnap
                     if(!similar || (wide && weight>.135f))
                         extra=Math.Max(0,Math.Min(measured?.019f:wide?.036f:.06f,weight-native-.008f))*
                             (measured?Math.Min(cross,plane.MeanWidth):cross);
+                    else if(measured && matchedDensity>1.04f)
+                        extra=Math.Min(.14f,(matchedDensity-1)*.85f)*Math.Min(stem,bar);
                 }
                 return font;
             }
@@ -303,20 +375,37 @@ namespace DefuSnap
             // Use the source character centers rather than fitting a whole
             // word into one bounding rectangle. This preserves tracking even
             // when the user types a replacement without first running OCR.
-            void PlaceCells(GraphicsPath path,Font font,StringFormat format,string text,bool column,int pixels,int spacing)
+            void PlaceCells(GraphicsPath path,Font font,StringFormat format,string text,bool column,int pixels,int spacing,Rectangle[] row)
             {
                 string[] items=Elements(text);
                 int n=items.Length;
                 float cross=plane!=null && !column?plane.Height:Vertical?ink.Width:ink.Height;
+                var boxes=row??cells;
+                float centerX=Center(ink,false),centerY=Center(ink,true);
+                if(row!=null) {
+                    // A lighter stroke may have no solid pixels on the cap line.
+                    // Anchor both edges to half-contrast outlines. For two
+                    // characters use their shared envelope, for longer rows
+                    // discard outliers such as an unusually low radical.
+                    int[] tops=new int[n],bottoms=new int[n];
+                    for(int i=0;i<n;i++){tops[i]=row[i].Top;bottoms[i]=row[i].Bottom;}
+                    Array.Sort(tops);Array.Sort(bottoms);
+                    int trim=n/4;
+                    int top=tops[trim],bottom=bottoms[n-1-trim];
+                    cross=bottom-top;
+                    // Bounds are half-open. GDI+ samples pixel centres at integer
+                    // coordinates, so centre the path between the covered pixels.
+                    centerY=(top+bottom-1)*.5f;
+                }
                 float body=cross;
                 bool align=column==Vertical && cells.Length>1;
                 float advance=cross*1.06f;
                 if(align) {
-                    int[] lengths=new int[cells.Length];
-                    for(int i=0;i<cells.Length;i++)lengths[i]=column?cells[i].Height:cells[i].Width;
+                    int[] lengths=new int[boxes.Length];
+                    for(int i=0;i<boxes.Length;i++)lengths[i]=column?boxes[i].Height:boxes[i].Width;
                     Array.Sort(lengths);
                     body=lengths[lengths.Length/2];
-                    advance=(Center(cells[cells.Length-1],column)-Center(cells[0],column))/(cells.Length-1);
+                    advance=(Center(boxes[boxes.Length-1],column)-Center(boxes[0],column))/(boxes.Length-1);
                     if((plane==null && body<cross*.58f) || body>cross*1.6f) {align=false;body=cross;advance=cross*1.06f;}
                 }
                 bool fit=align && n==cells.Length;
@@ -328,7 +417,6 @@ namespace DefuSnap
                     if(!align)advance=pixels;
                     sx=sy=pixels/100f;
                 }
-                float centerX=Center(ink,false),centerY=Center(ink,true);
                 float delta=Math.Max(-advance*.45f,spacing);
                 for(int i=0;i<n;i++) {
                     if(String.IsNullOrWhiteSpace(items[i]))continue;
@@ -336,7 +424,8 @@ namespace DefuSnap
                         if(glyph.PointCount==0)continue;
                         var bounds=glyph.GetBounds();
                         float offset=(i-(n-1)*.5f);
-                        float along=fit?Center(cells[i],column):Center(ink,column)+offset*advance;
+                        float along=fit?Center(boxes[i],column):Center(ink,column)+offset*advance;
+                        if(row!=null)along-=.5f;
                         along+=offset*delta;
                         float x=column?centerX:along,y=column?along:centerY;
                         bool mark=Char.IsPunctuation(items[i],0);
@@ -347,8 +436,21 @@ namespace DefuSnap
                             var caps=latin?refBox:Extent(font,format,"H");
                             mx=bounds.X+bounds.Width*.5f;my=caps.Y+caps.Height*.5f;
                         }
-                        float localWidth=fit && plane!=null && pixels==0?cells[i].Width/refBox.Width:sx;
-                        using(var transform=new Matrix(localWidth,0,0,sy,x-mx*localWidth,y-my*sy))glyph.Transform(transform);
+                        float localWidth=fit && plane!=null && row==null && pixels==0?cells[i].Width/refBox.Width:sx;
+                        if(row!=null && boxes[i].Width>=body*.92f)
+                            localWidth=Math.Min(localWidth,boxes[i].Width/Math.Max(1,bounds.Width));
+                        float localHeight=sy;
+                        if(heading!=null && fit && !column && pixels==0) {
+                            var old=original!=null && original.Length==n && FullWidth(original[i])?
+                                Extent(font,format,original[i].ToString()):refBox;
+                            if(old.Width>45 && old.Height>45) {
+                                float inset=font.Bold?Math.Min(2,cells[i].Height*.027f):0;
+                                localWidth=(cells[i].Width-inset)/old.Width;
+                                localHeight=(cells[i].Height-inset)/old.Height;
+                                y=Center(cells[i],true);
+                            }
+                        }
+                        using(var transform=new Matrix(localWidth,0,0,localHeight,x-mx*localWidth,y-my*localHeight))glyph.Transform(transform);
                         path.AddPath(glyph,false);
                     }
                 }
@@ -411,25 +513,39 @@ namespace DefuSnap
 
             internal void Compose(GraphicsPath path,string text,string family,int pixels,bool? bold,bool column,int spacing,out float extra)
             {
+                bool measuredGap=!column && pixels==0 && spacing==0 && HasMeasuredSpaces(text);
+                if(measuredGap)text=WithoutSpaces(text);
                 bool wide=HasWide(text),square=wide;
                 foreach(char c in text)
                     if(!FullWidth(c) && !Char.IsWhiteSpace(c)){square=false;break;}
+                // Perspective measurement needs solid cores, whereas a straight
+                // CJK line has one common type size, including its softer edges.
+                Rectangle[] row=measuredGap?cells:null;
+                if(square && pixels==0 && !column && heading==null && plane!=null &&
+                    plane.IsLevel && text.Length==cells.Length && ink.Width>ink.Height*.55f) {
+                    row=LevelOutlines;
+                    foreach(char c in text)if(!Char.IsLetter(c)){row=null;break;}
+                }
                 using(var font=FindFace(wide,family,bold,out extra))
                 using(var format=new StringFormat(StringFormat.GenericTypographic)) {
                     format.FormatFlags|=StringFormatFlags.NoWrap;
                     if(column || (square && (Vertical || ink.Width>ink.Height*.55f)))
-                        PlaceCells(path,font,format,text,column,pixels,spacing);
+                        PlaceCells(path,font,format,text,column,pixels,spacing,row);
                     else PlaceLine(path,font,format,text,pixels,spacing);
                 }
                 if(path.PointCount==0)return;
-                if(plane!=null && !column)plane.Project(path,Center(ink,true));
+                if(heading!=null && !column){heading.Map(path);return;}
+                if(plane!=null && !column && row==null)plane.Project(path,Center(ink,true));
                 var bounds=path.GetBounds();
                 float factor=Math.Min(1,Math.Min(width/(bounds.Width+extra),height/(bounds.Height+extra)));
                 extra*=factor;
                 float x=(bounds.Left+bounds.Width/2)*(1-factor);
                 float y=(bounds.Top+bounds.Height/2)*(1-factor);
-                x=Math.Max(extra/2-bounds.Left*factor,Math.Min(width-extra/2-bounds.Right*factor,x));
-                y=Math.Max(extra/2-bounds.Top*factor,Math.Min(height-extra/2-bounds.Bottom*factor,y));
+                // Straight rows are centred on integer pixels. Their outer
+                // edges lie half a pixel beyond the first and last centres.
+                float edge=row==null?0:-.5f;
+                x=Math.Max(edge+extra/2-bounds.Left*factor,Math.Min(width+edge-extra/2-bounds.Right*factor,x));
+                y=Math.Max(edge+extra/2-bounds.Top*factor,Math.Min(height+edge-extra/2-bounds.Bottom*factor,y));
                 using(var matrix=new Matrix(factor,0,0,factor,x,y))path.Transform(matrix);
             }
         }

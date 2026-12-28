@@ -37,6 +37,13 @@ namespace DefuSnap
         readonly LocalGestures local=new LocalGestures();
         internal Func<bool> Recording;
         EditorForm watching;
+        bool startingCapture;
+        internal bool EscapePending {get;private set;}
+        internal void PrepareEscape(bool starting){
+            if(startingCapture==starting)return;
+            startingCapture=starting;EscapePending=false;
+            UpdateInput();
+        }
         bool keyboard,mouse;
         readonly HotGesture.Click click=new HotGesture.Click();
 
@@ -47,8 +54,15 @@ namespace DefuSnap
         }
         internal void WatchEditor(EditorForm editor){
             local.Interrupt();
-            watching=Shortcuts.EditorDouble?editor:null;
+            // A desktop capture keeps the foreground app focused. Also listen
+            // for a short Esc press between polling ticks while it is open.
+            watching=editor;
+            startingCapture=false;
             if(!UpdateInput()){watching=null;UpdateInput();}
+            if(editor!=null && EscapePending){
+                EscapePending=false;
+                editor.BeginInvoke(new Action(delegate{editor.CaptureEscape(true);}));
+            }
         }
         internal void StopWatching(EditorForm editor){
             if(watching==editor)WatchEditor(null);
@@ -61,10 +75,10 @@ namespace DefuSnap
         }
         bool UpdateInput(){
             globalTaps.Reset();click.Reset();
-            bool keys=watching!=null;
+            bool keys=watching!=null || startingCapture;
             foreach(var value in gestures.Values)keys|=HotGesture.Double(value);
             // A click must also interrupt a potential double Ctrl/Shift/Alt.
-            bool buttons=keys || gestures.Count!=0;
+            bool buttons=(keys && Shortcuts.EditorDouble) || gestures.Count!=0;
             if(keys==keyboard && buttons==mouse)return true;
             var changes=new List<Device>();
             if(keys!=keyboard)changes.Add(Subscription(6,keys));
@@ -80,11 +94,19 @@ namespace DefuSnap
             return mods;
         }
         Keys ReadGesture(IntPtr handle){
-            if(!Shortcuts.Enabled || (!keyboard && !mouse))return Keys.None;
+            if((!Shortcuts.Enabled && watching==null && !startingCapture) || (!keyboard && !mouse))return Keys.None;
             Packet packet;
             uint bytes=packetSize;
             uint n=GetRawInputData(handle,0x10000003,out packet,ref bytes,headerSize);
             if(n==uint.MaxValue || n<headerSize+16 || (packet.Type==0 && packet.Data.MouseFlags==0 && !click.Active))return Keys.None;
+            if(packet.Type==1 && (watching!=null || startingCapture) && packet.Data.Key==(ushort)Keys.Escape){
+                globalTaps.Reset();local.Interrupt();
+                bool pressed=(packet.Data.KeyFlags&1)==0;
+                if(startingCapture)EscapePending|=pressed;
+                else if(!pressed || !Shortcuts.BoundIn(false,ModifiersNow()|Keys.Escape))watching.CaptureEscape(pressed);
+                return Keys.None;
+            }
+            if(!Shortcuts.Enabled || (!Shortcuts.EditorDouble && gestures.Count==0))return Keys.None;
             if(Recording!=null && Recording()){
                 globalTaps.Reset();click.Reset();return Keys.None;
             }
@@ -94,7 +116,7 @@ namespace DefuSnap
                 bool down=(packet.Data.KeyFlags&1)==0;
                 bool wanted=gestures.ContainsValue(HotGesture.Twice(key));
                 Keys mods=(wanted || watching!=null)?ModifiersNow():Keys.None;
-                if(watching!=null && watching.CanGesture)
+                if(Shortcuts.EditorDouble && watching!=null && watching.CanGesture)
                     local.Keyboard(watching,key,down,mods,time);
                 return globalTaps.Step(key,down,mods,time,wanted);
             }

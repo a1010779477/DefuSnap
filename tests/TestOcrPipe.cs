@@ -11,7 +11,7 @@ namespace DefuSnap
     // no installed models, screenshots or user history are touched.
     internal static class TextEngine
     {
-        internal static string Recognize(Bitmap sample,CancellationToken token)
+        internal static string Recognize(Bitmap sample,CancellationToken token,OcrLayout layout=null,bool repairLine=false)
         {
             OcrWorker.Stage(3);
             OcrWorker.Stage(4);
@@ -26,7 +26,8 @@ namespace DefuSnap
                 OcrWorker.Stage(12);
             }
             if(sample.GetPixel(0,0).R!=255)throw new InvalidDataException("Pixel data damaged");
-            return "SecretOcrValue-"+System.Diagnostics.Process.GetCurrentProcess().Id;
+            if(layout!=null)layout.Add(0,"Se",new Rectangle(2,5,30,17),new System.Collections.Generic.List<float>{.25f,.75f},new[]{false,true});
+            return (repairLine?"Line-":"")+"SecretOcrValue-"+System.Diagnostics.Process.GetCurrentProcess().Id;
         }
     }
 
@@ -60,6 +61,16 @@ namespace DefuSnap
             Verify(HealthMonitor.Installation("sample.exe","")=="未匹配安装记录","No registration");
             string first=Sample(41);
             Verify(first.StartsWith("SecretOcrValue-"),"OCR reply reaches caller");
+            using(var sample=new Bitmap(41,41)){
+                sample.SetPixel(0,0,Color.White);
+                Verify(OcrWorker.RecognizeRepairLine(sample,CancellationToken.None)=="Line-"+first,
+                    "Repair uses a single line and leaves the worker available");
+                var layout=new OcrLayout();
+                Verify(OcrWorker.RecognizeWithLayout(sample,CancellationToken.None,layout)==first &&
+                    layout.Glyphs.Count==2 && layout.Glyphs[1].Offset==1 &&
+                    !layout.Glyphs[0].Uncertain && layout.Glyphs[1].Uncertain &&
+                    layout.Glyphs[1].Box==new RectangleF(17,5,15,17),"Optional character geometry survives the worker pipe");
+            }
             Verify(first==Sample(42),"Immediate worker reuse");
             Verify(first==Sample(25),"Idle timer must not kill a busy child");
             Fail(22,"126");

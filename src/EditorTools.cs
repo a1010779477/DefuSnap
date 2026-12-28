@@ -18,11 +18,15 @@ namespace DefuSnap
         readonly List<ButtonItem> primary=new List<ButtonItem>(), secondary=new List<ButtonItem>();
         ButtonItem tip,hovered;
         Rectangle bar,pop;
+        int secondStart;
+        int FooterHeight {get{return U(Toolbar.TwoRows?165:119);}}
         static ButtonItem Tool(string key,int width,string name,string help,bool lit=false,bool off=false)
         { return new ButtonItem { Key=key, Width=width, Label=name, Help=Shortcuts.Hint(help), Lit=lit, Off=off }; }
         static ButtonItem Divider() { return Tool("|",10,"",""); }
         void Choose(Mode next)
         {
+            if(next==Mode.Repair && mode!=Mode.Repair)repairLasso=false;
+            markTools=false;
             CommitPolyline();
             if (next!=Mode.Sticker) active=-1;
             RestoreToolStyle(next);
@@ -30,6 +34,7 @@ namespace DefuSnap
         }
         void InvokeTool(string key)
         {
+            if(key.StartsWith("wm")){WatermarkCommand(key);return;}
             if (key=="customize") { CustomizeToolbar(); return; }
             if (key=="clearAll") { ClearAllMarks(); return; }
             if (key=="ratio") { CommitPolyline(); ShowRatios(); return; }
@@ -47,6 +52,7 @@ namespace DefuSnap
             if (key=="pick") { PickSticker(); return; }
             if (key=="history") { tip=null; tipTimer.Stop(); if (HistoryRequested!=null) HistoryRequested(); LayoutTools(); Invalidate(); return; }
             if (key=="fit") Fit();
+            else if (key=="repairRect" || key=="repairLasso") repairLasso=key=="repairLasso";
             else if (key=="one") Zoom(1,Point.Empty);
             else if (key=="in" || key=="out") Zoom(scale*(key=="in"?1.25f:.8f),Point.Empty);
             else if (key=="more") {
@@ -111,7 +117,14 @@ namespace DefuSnap
         void ApplyToolbar(ToolbarLayout draft)
         {
             bool exitTool=primary.Exists(b=>b.Key!="watermark" && b.Lit && draft.IsHidden(b.Key));
+            bool resized=panoramic && draft.TwoRows!=Toolbar.TwoRows;
             Toolbar=draft;
+            if(draft.IsHidden("watermark"))markTools=false;
+            if(resized){
+                bool fit=Math.Abs(scale-FitScale())<.00001f;
+                canvas.Height=Math.Max(U(10),area.Height-FooterHeight-canvas.Top);
+                if(fit)Fit();else ClampPan();
+            }
             if(exitTool)Choose(Mode.Select);
             else {LayoutTools();RefreshHover();Invalidate();}
         }
@@ -148,13 +161,13 @@ namespace DefuSnap
                 case "Lens": return Tool(key,34,"","局部放大  G    拖动圈出放大范围",mode==Mode.Lens);
                 case "Eraser": return Tool(key,34,"","橡皮擦  X    可用整笔、痕迹、矩形和圆形擦除",mode==Mode.Eraser);
                 case "clearAll": return Tool(key,34,"清","一键清除可编辑标注、马赛克、改字和贴画  Ctrl+Delete",false,decals.Count==0 && bends.Count<2);
-                case "Mask": return Tool(key,78,"马赛克","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker);
-                case "Long": return !panoramic && !IsShaped?Tool(key,78,"长截图","竖向、横向或全向长截图",mode==Mode.Long):null;
-                case "ratio": return !panoramic?Tool(key,84,"比例 / 形状","重复上次截图、坐标截图、固定比例、圆角矩形、正圆、椭圆、三角形、手绘套索和多边形"):null;
+                case "Mask": return Tool(key,34,"","马赛克与贴画  M",mode==Mode.Mask || mode==Mode.Sticker);
+                case "Long": return !panoramic && !IsShaped?Tool(key,34,"","长截图 · 竖向、横向或全向",mode==Mode.Long):null;
+                case "ratio": return !panoramic?Tool(key,36,"形","重复上次截图、坐标截图、固定比例、圆角矩形、正圆、椭圆、三角形、手绘套索和多边形"):null;
                 case "Crop": return panoramic?Tool(key,34,"","裁剪图片  C",mode==Mode.Crop):null;
                 case "Transform": return Tool(key,34,"","旋转与镜像 · 向左、向右旋转或水平、垂直镜像");
-                case "watermark": return CanEditWatermark?Tool(key,36,"印",HasWatermark?"移除本张水印":"添加已设置的水印 · 在「时间与水印」中选择",HasWatermark):null;
-                case "Repair": return Tool(key,36,"修","离线改字    框住原字后输入新内容",mode==Mode.Repair);
+                case "watermark": return CanEditWatermark?Tool(key,36,"印",HasWatermark || markTools?"移除本张水印":"水印 · 快捷设置",HasWatermark):null;
+                case "Repair": return Tool(key,36,"修","离线改字    框选或套索圈选原字后输入新内容",mode==Mode.Repair);
                 case "ocr": return Tool(key,36,"","文字识别  O");
                 case "pin": return PinEnabled?Tool(key,36,"","钉图  I"):null;
                 case "history": return Tool(key,34,"","历史截图、二次编辑与拼图");
@@ -162,7 +175,7 @@ namespace DefuSnap
                 case "redo": return Tool(key,34,"","重做  Ctrl+Y",false,redo.Count==0);
                 case "save": return Tool(key,34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S");
                 case "cancel": return Tool(key,34,"","取消截图  Esc");
-                case "confirm": return Tool(key,74,"完成",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":SaveHistory?"复制到剪贴板并保存到历史  Enter":"仅复制到剪贴板  Enter");
+                case "confirm": return Tool(key,36,"",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":SaveHistory?"复制到剪贴板并保存到历史  Enter":"仅复制到剪贴板  Enter");
                 default:return null;
             }
         }
@@ -170,8 +183,10 @@ namespace DefuSnap
         void MainTools()
         {
             primary.Add(Tool("grip",18,"","拖动工具栏"));
-            bool grouped=Toolbar.DefaultOrder,divider=false;
+            bool grouped=!Toolbar.TwoRows && Toolbar.DefaultOrder,divider=false;
+            secondStart=-1;
             for(int i=0;i<Toolbar.Count;i++){
+                if(Toolbar.TwoRows && i==Toolbar.Split)secondStart=primary.Count;
                 string key=Toolbar.KeyAt(i);
                 if(grouped && (key=="Mask" || key=="undo"))divider=primary.Count>1;
                 if(!Toolbar.IsVisible(i))continue;
@@ -180,27 +195,38 @@ namespace DefuSnap
                 if(divider){primary.Add(Divider());divider=false;}
                 primary.Add(item);
             }
-            primary.Add(Tool("customize",34,"","自定义工具栏 · 排序或隐藏工具"));
+            if(Toolbar.TwoRows && secondStart<0)secondStart=primary.Count;
+            primary.Add(Tool("customize",34,"","自定义工具栏 · 一行或两行、排序和隐藏"));
             // Keep the full set usable at the editor's minimum logical width.
-            for(int width=33;width>=26 && BarWidth(primary)+2*U(9)>monitor.Width;width--)
+            for(int width=33;width>=26 && PrimaryWidth()+2*U(9)>monitor.Width;width--)
                 foreach(var button in primary)if(button.Width>width && button.Width<=36)button.Width=width;
-            if(BarWidth(primary)+2*U(9)>monitor.Width)
-                foreach(var button in primary)if(button.Key=="ratio"){button.Width=64;button.Label="比例形状";}
+        }
+        int PrimaryWidth(){
+            if(secondStart<0)return BarWidth(primary);
+            int first=14,last=14;
+            for(int i=0;i<primary.Count;i++)if(i<secondStart)first+=primary[i].Width;else last+=primary[i].Width;
+            return U(Math.Max(first,last));
         }
 
         void LayoutTools()
         {
+            if(mode==Mode.Repair || beforeRepairScale>0)SyncRepairView();
             ScheduleCodes();
             hovered=tip=null; tipTimer.Stop();
             if(buttonHover!=null)buttonHover.Reset();
             buttons.Clear(); primary.Clear(); secondary.Clear(); pop=Rectangle.Empty;
             if (selection.IsEmpty) { bar=Rectangle.Empty; return; }
             MainTools();
-            if (mode==Mode.Text) TextTools();
+            if (markTools) WatermarkTools();
+            else if (mode==Mode.Text) TextTools();
             else if ((mode>=Mode.Box && mode<=Mode.Pen) || mode==Mode.Number || mode==Mode.Eraser || mode==Mode.Lens || mode==Mode.Polyline)
                 ExtraTools();
             else if (mode==Mode.Repair) {
-                secondary.Add(Tool("repairHint",326,"拖动框住要替换的文字，四周留一点背景","",false,true));
+                secondary.Add(Tool("repairRect",70,"矩形","拖动框住原字，四周留一点背景",!repairLasso));
+                secondary.Add(Tool("repairLasso",70,"套索","按住左键沿原字圈选，松手自动闭合，按 Esc 取消本次圈选",repairLasso));
+                secondary.Add(Divider());
+                string hint=repairLasso?"按住左键圈选，松手闭合":"框住原字，四周留一点背景";
+                secondary.Add(Tool("repairHint",288,hint+"  ·  Ctrl+滚轮缩放","",false,true));
                 secondary.Add(Divider());
                 secondary.Add(Tool("place",76,"退出改字","返回选择状态  Esc"));
             }
@@ -236,12 +262,13 @@ namespace DefuSnap
                 secondary.Add(Tool("remove",68,"删除","删除贴画  Delete"));
                 secondary.Add(Tool("place",61,"放好","单击贴画可再次编辑",true));
             }
-            int w=BarWidth(primary),h=U(46),pad=U(9), gap=U(7);
-            Rectangle r=View(selection);
+            int w=PrimaryWidth(),rowHeight=U(46),h=secondStart<0?rowHeight:2*rowHeight,pad=U(9),gap=U(7);
+            // Keep the repair controls stationary while zooming beneath them.
+            Rectangle r=mode==Mode.Repair && !panoramic?selection:View(selection);
             int x=panoramic ? (area.Width-w)/2 : r.Right-w;
             int y=panoramic ? canvas.Bottom+U(7) : r.Bottom+pad;
             bool above=false;
-            int both=2*h+gap;
+            int both=h+rowHeight+gap;
             if (manualBar) { x=bar.X; y=bar.Y; }
             else if (!panoramic && y+both+pad>monitor.Bottom) {
                 if (r.Top>=monitor.Y+both+2*pad) { y=r.Top-pad-h; above=true; }
@@ -251,15 +278,21 @@ namespace DefuSnap
             }
             x=Bound(x,monitor.Left+pad,monitor.Right-pad-w);
             y=Bound(y,monitor.Top+pad,monitor.Bottom-pad-h);
-            bar=new Rectangle(x,y,w,h); PlaceButtons(primary,bar);
+            bar=new Rectangle(x,y,w,h);
+            if(secondStart<0)PlaceButtons(primary,bar);
+            else{
+                PlaceButtons(primary.GetRange(0,secondStart),new Rectangle(x,y,w,rowHeight));
+                var last=primary.GetRange(secondStart,primary.Count-secondStart);
+                PlaceButtons(last,new Rectangle(x+w-BarWidth(last),y+rowHeight,BarWidth(last),rowHeight));
+            }
             if (secondary.Count!=0)
             {
                 int left=x+w/2;
-                foreach (ButtonItem b in primary) if (b.Lit && b.Key!="watermark") left=b.R.Left+b.R.Width/2;
+                foreach (ButtonItem b in primary) if (b.Lit && (b.Key=="watermark")==markTools) left=b.R.Left+b.R.Width/2;
                 int sw=BarWidth(secondary);
                 if (y+both+pad>monitor.Bottom) above=true;
-                if (y-h-gap-pad<monitor.Top) above=false;
-                pop=new Rectangle(Bound(left-sw/2,monitor.Left+pad,monitor.Right-pad-sw),above?y-h-gap:y+h+gap,sw,h);
+                if (y-rowHeight-gap-pad<monitor.Top) above=false;
+                pop=new Rectangle(Bound(left-sw/2,monitor.Left+pad,monitor.Right-pad-sw),above?y-rowHeight-gap:y+h+gap,sw,rowHeight);
                 PlaceButtons(secondary,pop);
             }
             if (panoramic) {
@@ -271,7 +304,7 @@ namespace DefuSnap
                 zoomTools.Add(Tool("one",63,"原大","按实际像素查看",scale==1));
                 zoomTools.Add(Tool("fit",64,"适应","显示整张图片",Math.Abs(scale-FitScale())<.001f));
                 int zw=BarWidth(zoomTools);
-                PlaceButtons(zoomTools,new Rectangle(area.Width-zw-U(16),U(4),zw,h));
+                PlaceButtons(zoomTools,new Rectangle(area.Width-zw-U(16),U(4),zw,rowHeight));
             }
         }
         ButtonItem FindButton(Point p)

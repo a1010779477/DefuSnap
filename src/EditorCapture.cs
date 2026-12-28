@@ -96,10 +96,13 @@ namespace DefuSnap {
             escapeDown=true;escapeFromWatch=!hotkey;
             return true;
         }
-        void WatchEscape(object sender,EventArgs e){
-            if(!EscapePressed(Program.EscapeDown,false) || !CaptureAcceptsKeys)return;
+        internal void CaptureEscape(bool down){
+            if(!CaptureAcceptsKeys || !EscapePressed(down,false))return;
             var message=new Message();
             ProcessCmdKey(ref message,Keys.Escape);
+        }
+        void WatchEscape(object sender,EventArgs e){
+            if(!Shortcuts.BoundIn(false,ModifierKeys|Keys.Escape))CaptureEscape(Program.EscapeDown);
         }
         void StartCaptureKeys(){
             if(!protecting)return;
@@ -155,8 +158,8 @@ namespace DefuSnap {
                 int i=m.WParam.ToInt32()-FirstShortcut;
                 if(i>=0&&i<captureKeys.Count&&CaptureAcceptsKeys){
                     var key=captureKeys[i];
-                    if(GestureWindow!=null && GestureWindow.Delays(this,key))return;
                     if(key==Keys.Escape && !EscapePressed(true,true))return;
+                    if(key!=Keys.Escape && GestureWindow!=null && GestureWindow.Delays(this,key))return;
                     if((key&Keys.KeyCode)!=Keys.Tab && key!=Keys.Escape && key!=Keys.Enter &&
                         !(AutoText && key==Shortcuts.Actual(Keys.O)) && key!=(Keys.Control|Keys.A) && key!=(Keys.Control|Keys.C) && !selection.IsEmpty)EnableEditing();
                     ProcessCmdKey(ref m,key);return;

@@ -140,7 +140,7 @@ namespace DefuSnap
                     if(cancel.IsCancellationRequested||IsDisposed||disposing||fastToken!=cancel)return;
                     AppLog.Stage("直接识字",string.IsNullOrWhiteSpace(value)?"未识别到文字":"识别成功",PreviewTrace.Now-started,image.Width,image.Height);
                     if(string.IsNullOrWhiteSpace(value)){BadgeNote("没有识别到文字，剪贴板未更改");return;}
-                    Clipboard.SetDataObject(value,true,8,50);
+                    OcrClipboard.Copy(value,8,50);
                     AppLog.Write("OCR 已复制");
                     var target=Screen.FromPoint(Cursor.Position).WorkingArea;
                     consumed=true;StopCaptureKeys();Hide();Close();

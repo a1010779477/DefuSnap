@@ -18,15 +18,13 @@ namespace DefuSnap
             Form window=(Form)rules??this;
             foreach(Form owned in window.OwnedForms)if(owned.Visible && owned.Modal){window=owned;break;}
             if(window.WindowState==FormWindowState.Minimized)window.WindowState=FormWindowState.Normal;
-            window.TopMost=true;
+            // Raise only on request. Switching applications must cover history normally.
             if(!window.Visible)window.Show();
             window.BringToFront();window.Activate();
         }
         internal void SuspendForCapture(bool suspend){
             if(suspended==suspend)return;
             suspended=suspend;
-            if(rules!=null)rules.TopMost=!suspend;
-            TopMost=!suspend;
             // A nested WinForms dialog may have disabled its owner at the HWND
             // level only. Never re-enable an owner on behalf of that dialog.
             if(suspend){

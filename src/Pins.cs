@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace DefuSnap
@@ -11,7 +12,7 @@ namespace DefuSnap
         public event Action<int,Bitmap> EditRequested;
         public event Action HideHintsRequested;
         internal event Action DragLinkRequested;
-        internal bool LinkDrag=true;
+        internal bool LinkDrag;
         internal readonly List<PinnedPage> Pages = new List<PinnedPage>();
         readonly Dictionary<int,PinWindow> windows = new Dictionary<int,PinWindow>();
         readonly Timer clock = new Timer { Interval = 16 };
@@ -95,7 +96,7 @@ namespace DefuSnap
             if(!Active || !RackEnabled || capturing || PreviewOnly)return;
             var handler=DragLinkRequested;
             if(handler!=null)handler(); else LinkDrag=!LinkDrag;
-            AppLog.Write(LinkDrag?"晾衣架 · 拖动联动开":"晾衣架 · 拖动联动关");
+            AppLog.Write(LinkDrag?"晾衣架 · 拖动钉图开":"晾衣架 · 拖动钉图关");
             if(strip.Visible)strip.UpdateHints();
         }
         public bool Capturing {
@@ -284,19 +285,49 @@ namespace DefuSnap
         {
             if (!CanDragCards || page.DesktopOnly || !Pages.Contains(page) || strip.AcceptsDrop(at)) return;
             try {
-                Detach(page,at);
+                if(LinkDrag)Detach(page,at);
+                else SaveDesktopImage(page);
                 strip.Forget(page);
                 strip.Delay(1000);
                 if(strip.Visible){strip.Draw();strip.BringToFront();}
-                AppLog.Write(LinkDrag?"晾衣架 · 拖出钉图":"晾衣架 · 拖出副本");
+                AppLog.Write(LinkDrag?"晾衣架 · 拖出钉图":"晾衣架 · 保存图片到桌面");
             } catch(Exception ex) {
-                AppLog.Fault("拖出钉图",ex);
-                Program.Error("未能把图片钉到桌面。"+ex.Message);
+                AppLog.Fault(LinkDrag?"拖出钉图":"保存图片到桌面",ex);
+                Program.Error((LinkDrag?"未能把图片钉到桌面。":"未能把图片保存到桌面。")+ex.Message);
             }
         }
-        void Detach(PinnedPage page,Point at)
+#if TEST_LAYOUT
+        internal string TestDesktop;
+#endif
+        void SaveDesktopImage(PinnedPage page)
         {
-            var target=LinkDrag ? page : new PinnedPage(++nextId,page);
+#if TEST_LAYOUT
+            string folder=TestDesktop;
+#else
+            string folder=Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+#endif
+            if(!Directory.Exists(folder))throw new DirectoryNotFoundException("找不到桌面文件夹。");
+            string stem=HistoryStore.NextSaveName();
+            string temp=Path.Combine(folder,".yide-"+Guid.NewGuid().ToString("N")+".tmp");
+            // Publish the complete PNG only. File.Move never overwrites a concurrent drop.
+            using(var image=page.Read(Size.Empty)){
+                var output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+                try{
+                    using(output)image.Save(output,System.Drawing.Imaging.ImageFormat.Png);
+                    for(int i=1;;i++){
+                        string name=stem+(i==1?"":" ("+i+")")+".png";
+                        string target=Path.Combine(folder,name);
+                        try{File.Move(temp,target);return;}
+                        catch(IOException){if(!File.Exists(target) && !Directory.Exists(target))throw;}
+                    }
+                }catch{
+                    try{File.Delete(temp);}catch{}
+                    throw;
+                }
+            }
+        }
+        void Detach(PinnedPage target,Point at)
+        {
             PinWindow window;
             bool create=!windows.TryGetValue(target.Id,out window);
             try {
@@ -307,11 +338,9 @@ namespace DefuSnap
                 window.ShowIfNeeded();
                 window.RaiseWithoutFocus();
                 if(create)windows.Add(target.Id,window);
-                if(target!=page)Pages.Add(target);
                 target.DesktopOnly=true;
             }catch{
                 if(create && window!=null){windows.Remove(target.Id);window.Dispose();}
-                if(target!=page)target.Dispose();
                 throw;
             }
         }
@@ -393,7 +422,7 @@ namespace DefuSnap
                 menu.Items.Add(Floating(page) ? "挂上晾衣架" : "钉到桌面",null,delegate { Toggle(page); });
             if (sender == strip) {
                 menu.Items.Add(new ToolStripSeparator());
-                var link=(ToolStripMenuItem)menu.Items.Add("拖动联动",null,delegate{RequestDragLink();});
+                var link=(ToolStripMenuItem)menu.Items.Add("拖动钉图",null,delegate{RequestDragLink();});
                 link.Checked=LinkDrag;
                 menu.Items.Add("按住 Ctrl 拖到其他应用").Enabled=false;
                 if (strip.CanPrev || strip.CanNext) {

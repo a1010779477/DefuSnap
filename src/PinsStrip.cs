@@ -362,7 +362,7 @@ namespace DefuSnap
             Button(g,Act.Next,Rect(x+116,y+4,25,25),"",CanNext);
             var text=(count>0?start+1:0)+(count>1?"–"+(start+count):"")+" / "+cards.Count;
             TextAt(g,Rect(x+29,y+2,88,29),text,NumberFont,Ink);
-            string hint=Shelf.LinkDrag?"拖出钉图，拖回挂图":"拖出复制，架上保留";
+            string hint=Shelf.LinkDrag?"拖出钉图，拖回挂图":"拖出保存到桌面，保留挂图";
             if (hover != null) {
                 if (hover.Action == Act.Clip) hint=Shelf.Floating(hover.Page) ? "收回晾衣架" : "钉到桌面";
                 if (hover.Action == Act.Close) hint="移除这一张钉图";
@@ -377,7 +377,7 @@ namespace DefuSnap
             bool over=hover!=null && hover.Action==Act.Link;
             Shadow(g,link,12);
             Pill(g,link,12,Paper,over?Accent:Color.FromArgb(66,120,129,151));
-            TextAt(g,Rect(link.Left+5,link.Top,65,25),"拖动联动",LabelFont,Ink);
+            TextAt(g,Rect(link.Left+5,link.Top,65,25),"拖动钉图",LabelFont,Ink);
             var toggle=Rect(link.Left+73,link.Top+4,39,17);
             Pill(g,toggle,9,Shelf.LinkDrag?SnapUi.Primary:C(0x848e9e),Color.Empty);
             Dot(g,Color.White,Shelf.LinkDrag?toggle.Right-9:toggle.Left+9,toggle.Top+8.5f,6.3f);
@@ -512,7 +512,7 @@ namespace DefuSnap
                             Size size=PinnedPage.Fit(page.Size,new Size(108,49));
                             Picture(g,page.Thumbnail,Rect(65-size.Width/2f,33-size.Height/2f,size.Width,size.Height));
                         }
-                        TextAt(g,Rect(5,58,120,23),Shelf.LinkDrag?"移到桌面":"复制到桌面",LabelFont,Ink);
+                        TextAt(g,Rect(5,58,120,23),Shelf.LinkDrag?"钉到桌面":"保存到桌面",LabelFont,Ink);
                     }
                     Display(bitmap,Offset(Cursor.Position,bitmap.Size),225);
                 }

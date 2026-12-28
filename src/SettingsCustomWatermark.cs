@@ -48,8 +48,8 @@ namespace DefuSnap
                 otherAngle.Value=other.Angle;
                 otherScale.Value=other.Scale;
                 otherTransparency.Value=other.Transparency;
-                otherColumns.SelectedIndex=other.Columns-1;
-                otherRows.SelectedIndex=other.Rows-1;
+                otherColumns.SelectedIndex=other.Spacing>=0?-1:other.Columns-1;
+                otherRows.SelectedIndex=other.Spacing>=0?-1:other.Rows-1;
                 if(other.UseImage)RefreshImageList();
                 else SetPreviewImage(null);
                 ShowOtherSource();
@@ -65,8 +65,8 @@ namespace DefuSnap
             other.Scale=otherScale.Value;
             other.Angle=otherAngle.Value;
             other.Transparency=otherTransparency.Value;
-            other.Columns=otherColumns.SelectedIndex+1;
-            other.Rows=otherRows.SelectedIndex+1;
+            other.Columns=Math.Max(1,otherColumns.SelectedIndex+1);
+            other.Rows=Math.Max(1,otherRows.SelectedIndex+1);
             RefreshOther();
             QueueSave(delay);
         }
@@ -74,18 +74,18 @@ namespace DefuSnap
         void RefreshOther()
         {
             string kind=other.UseImage?"图片":"文字";
-            string hint="点「印」添加"+(watermark.Enabled?"时间和":"")+kind+"水印";
+            string hint=(watermark.Enabled?"时间和":"")+kind+"水印";
             if(other.Transparency==100)hint="水印已完全透明";
             if(other.UseImage && otherPicture==null)
-                hint=other.ImageKey!=""?"图片不可用，请重新选择":"请先导入或选择图片";
+                hint=other.ImageKey!=""?"请重新选择图片":"请先导入或选择图片";
             else if(!other.UseImage && String.IsNullOrWhiteSpace(other.Text))
                 hint="请先输入水印文字";
             otherStatus.Text=hint;
-            otherSizeLabel.Text=other.Scale+"%";
+            otherSizeLabel.Text=other.Scale+(other.Spacing>=0?" px":"%");
             otherAngleLabel.Text=other.Angle+"°";
             otherAlphaLabel.Text=other.Transparency+"%";
             int total=other.Columns*other.Rows;
-            otherTotal.Text=total==1?"共 1 个水印":"共 "+total+" 个 · 均匀排列";
+            otherTotal.Text=other.Spacing>=0?"自动平铺 · 间距 "+other.Spacing:total==1?"共 1 个水印":"共 "+total+" 个 · 均匀排列";
             if(otherRemove!=null)otherRemove.Enabled=other.ImageKey!="" && Array.IndexOf(otherKeys,other.ImageKey)>=0;
             otherPreview.Invalidate();
         }
@@ -96,12 +96,20 @@ namespace DefuSnap
         SnapChoice GridCount(Panel host,string name,int y)
         {
             Caption(host,name,13,y-17,70,34,u.Strong,SnapUi.Ink);
-            var box=new SnapChoice(u){AccessibleName="其他水印"+name,Width=u.P(74)};
+            var box=new SnapChoice(u){AccessibleName="其他水印"+name,Width=u.P(74),EmptyText="自动"};
             for(int n=1;n<=CustomWatermark.MaxCount;n++)box.Items.Add(n.ToString());
             host.Controls.Add(box);
             box.Location=new Point(u.P(85),u.P(y)-box.Height/2);
             box.SelectedIndexChanged+=delegate{
                 if(loadingOther || applying)return;
+                if(other.Spacing>=0){
+                    other.Spacing=-1;
+                    loadingOther=true;
+                    try{
+                        if(otherRows.SelectedIndex<0)otherRows.SelectedIndex=0;
+                        if(otherColumns.SelectedIndex<0)otherColumns.SelectedIndex=0;
+                    }finally{loadingOther=false;}
+                }
                 CenterWatermark();
             };
             return box;

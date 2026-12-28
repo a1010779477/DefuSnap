@@ -257,8 +257,8 @@ namespace DefuSnap
                 string arch = Environment.Is64BitProcess ? "x64" : "x86";
                 Check(args.Length == 1 && args[0] == arch, "Unexpected process architecture");
                 var version=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Program).Assembly.Location);
-                Check(version.ProductVersion=="2.5.0" && version.FileVersion=="2.5.0.0" &&
-                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.5.0 正式版","release metadata");
+                Check(version.ProductVersion=="2.6.0" && version.FileVersion=="2.6.0.0" &&
+                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.6.0 正式版","release metadata");
                 LocalCodeReader.Register();
                 checks+=EditorForm.TestCapture230();
                 TestTransforms230.Run();
@@ -268,8 +268,11 @@ namespace DefuSnap
                 checks+=TestHotkeyUi250.Run();
                 checks+=TestRack250.Run();
                 checks+=TestTextRepair250.Run();
+                checks+=TestTextRepair260.Run();
                 checks+=EditorForm.TestCodeDots250();
                 checks+=EditorForm.TestRepair250();
+                checks+=EditorForm.TestRepairZoom260();
+                checks+=EditorForm.TestRepairLasso260();
                 checks+=EditorForm.TestArrow250();
                 checks+=EditorForm.TestArrowHistory250();
                 checks+=EditorForm.TestNumber250();
@@ -277,6 +280,9 @@ namespace DefuSnap
                 checks+=EditorForm.TestDistanceArrow250();
                 checks+=TestFineRotate250.Run();
                 checks+=TestHotGestures250.Run();
+                checks+=TestBall260.Run();
+                checks+=TestOcr260.Run();
+                checks+=EditorForm.TestEditor260();
                 checks+=TestPins230.Run();
                 checks+=TestHotkeys230.Run();
                 Migration();

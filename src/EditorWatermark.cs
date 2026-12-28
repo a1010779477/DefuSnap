@@ -17,7 +17,9 @@ namespace DefuSnap
         PointF markOffset;
         Rectangle markSpace;
 
-        // The saved flags identify a preset, never whether this shot is marked.
+        bool markTools;
+        internal Func<TimeWatermark,CustomWatermark,bool> SaveWatermark;
+        // The preset and automatic application are independent.
         // Older profiles with neither flag set use the time preset on first click.
         internal void SetWatermarkPreset(TimeWatermark clock,CustomWatermark other,DateTime time)
         {
@@ -25,6 +27,11 @@ namespace DefuSnap
             customStyle=other.Copy();
             if(!customStyle.Enabled)timeStyle.Enabled=true;
             captureTime=time;
+            if(clock.Automatic){
+                ApplyStamp();
+                markTools=!Toolbar.IsHidden("watermark") && CanEditWatermark;
+                LayoutTools();Invalidate();
+            }
         }
 
         internal void SetCaptureWatermark(TimeWatermark value,DateTime time)
@@ -45,12 +52,17 @@ namespace DefuSnap
         void ToggleWatermark()
         {
             if(!CanEditWatermark || timeStyle==null || selection.IsEmpty || consumed || fastBusy)return;
-            if(HasWatermark){
+            if(HasWatermark || markTools){
+                markTools=false;
                 captureWatermark=null;
                 customMark=null;
                 customImage=null;
                 watermarkTile.Dispose();
-            }else{
+            }else{markTools=true;ApplyStamp();}
+            LayoutTools();RefreshHover();Invalidate();
+        }
+        void ApplyStamp(bool warn=true)
+        {
                 string warning=null;
                 if(customStyle.Enabled){
                     if(customStyle.Transparency==100)warning="水印完全透明，请在「时间与水印」调低透明度";
@@ -65,9 +77,7 @@ namespace DefuSnap
                 }
                 SetCaptureWatermark(timeStyle,captureTime);
                 SetOtherWatermark(customStyle,ownedMarkImage);
-                if(warning!=null)BadgeNote(warning);
-            }
-            LayoutTools();RefreshHover();Invalidate();
+                if(warn && warning!=null)BadgeNote(warning);
         }
 
         bool SeparateClock {get{return captureWatermark!=null && customMark!=null && customMark.Repeated && !IsShaped;}}
@@ -148,7 +158,7 @@ namespace DefuSnap
             else
                 customMark.Scale=Bound(customMark.Scale+steps*3,CustomWatermark.MinScale,CustomWatermark.MaxScale);
             string count=customMark.Columns*customMark.Rows>1?"   "+customMark.Columns+" × "+customMark.Rows:"";
-            BadgeNote("本次水印"+count+"   ·   "+customMark.Scale+"%   ·   "+customMark.Angle+"°");
+            BadgeNote("本次水印"+count+"   ·   "+customMark.Scale+(customMark.Spacing>=0?" px":"%")+"   ·   "+customMark.Angle+"°");
             return true;
         }
     }

@@ -374,6 +374,135 @@ namespace DefuSnap
             }
         }
 
+        static void CompressedSign(ref int count)
+        {
+            // Simulate chroma bleed beside the strokes of a compressed sign.
+            // The gray rim must not be used to interpolate the erased letters.
+            var red=Color.FromArgb(159,85,75);
+            var gray=Color.FromArgb(132,92,86);
+            foreach(var ink in new[]{Color.White,Color.FromArgb(244,227,192)}){
+                using(var source=new Bitmap(116,226)){
+                    using(var g=Graphics.FromImage(source))
+                    using(var rim=new SolidBrush(gray))
+                    using(var edge=new SolidBrush(Color.FromArgb(ink.R-6,ink.G-4,ink.B-4)))
+                    using(var body=new SolidBrush(ink)){
+                        g.Clear(red);
+                        foreach(int y in new[]{20,128}){
+                            g.FillRectangle(rim,19,y-3,78,84);
+                            g.FillRectangle(edge,22,y,72,78);
+                            g.FillRectangle(body,24,y+2,68,74);
+                        }
+                        // The last stroke touches a corner in a tight selection.
+                        g.FillRectangle(body,88,200,28,26);
+                    }
+                    source.SetPixel(1,112,gray);
+                    using(var template=new TextRepair.Template(source,new Rectangle(Point.Empty,source.Size)))
+                    using(var erased=template.Render("",null,null,0,null))
+                    using(var changed=template.Render("哈哈",null,null,0,null)){
+                        Check(template.Ink.ToArgb()==ink.ToArgb(),"sample exact dominant ink",ref count);
+                        int wrong=0,exact=0;
+                        for(int y=0;y<source.Height;y++)for(int x=0;x<source.Width;x++){
+                            if(erased.GetPixel(x,y).ToArgb()!=(x==1 && y==112?gray:red).ToArgb())wrong++;
+                            if(changed.GetPixel(x,y).ToArgb()==ink.ToArgb())exact++;
+                        }
+                        Check(wrong==0,"no gray stroke residue and unrelated pixels intact",ref count);
+                        Check(exact>100,"paint with sampled ink",ref count);
+                    }
+                }
+            }
+        }
+
+        static void EnlargedCaption(ref int count)
+        {
+            var paper=Color.FromArgb(53,167,255);
+            using(var source=new Bitmap(210,84))
+            using(var jpeg=new System.IO.MemoryStream()){
+                using(var g=Graphics.FromImage(source))
+                using(var font=new Font("Microsoft YaHei UI",36,FontStyle.Regular,GraphicsUnit.Pixel)){
+                    g.Clear(paper);
+                    g.TextRenderingHint=TextRenderingHint.AntiAlias;
+                    g.DrawString("更多应用",font,Brushes.White,23,20,StringFormat.GenericTypographic);
+                }
+                source.Save(jpeg,ImageFormat.Jpeg);jpeg.Position=0;
+                using(var small=new Bitmap(jpeg))
+                using(var first=new Bitmap(small,735,294))
+                using(var enlarged=new Bitmap(first,1649,659))
+                foreach(var image in new[]{small,enlarged}){
+                    int l=image.Width,r=0,t=image.Height,b=0;
+                    for(int y=0;y<image.Height;y++)for(int x=0;x<image.Width;x++)
+                        if(image.GetPixel(x,y).R>180){
+                            l=Math.Min(l,x);r=Math.Max(r,x);
+                            t=Math.Min(t,y);b=Math.Max(b,y);
+                        }
+                    foreach(int pad in new[]{0,image.Width/70}){
+                        var area=Rectangle.FromLTRB(l-pad,t-pad,r+1+pad,b+1+pad);
+                        using(var template=new TextRepair.Template(image,area))
+                        using(var blank=template.Render("",null,null,0,null)){
+                            int worst=0;
+                            int step=Math.Max(1,image.Width/420);
+                            for(int y=0;y<blank.Height;y+=step)for(int x=0;x<blank.Width;x+=step){
+                                if(image.GetPixel(x+area.X,y+area.Y).R<=180)continue;
+                                var c=blank.GetPixel(x,y);
+                                worst=Math.Max(worst,Math.Abs(c.R-paper.R)+Math.Abs(c.G-paper.G)+Math.Abs(c.B-paper.B));
+                            }
+                            Check(worst<=22,"remove old blue caption strokes "+image.Width+" pad "+pad+" error "+worst,ref count);
+                            Check(Near(template.Ink,Color.White,16),"preserve sampled light caption "+template.Ink,ref count);
+                        }
+                    }
+                }
+            }
+        }
+
+        static void WarmInk(ref int count)
+        {
+            // The actual body is slightly warm, with scattered brighter JPEG
+            // highlights. Automatic colour must not promote them to white.
+            using(var src=new Bitmap(192,66)) {
+                using(var g=Graphics.FromImage(src))g.Clear(Color.FromArgb(53,167,255));
+                for(int x=12;x<180;x++)for(int y=13;y<53;y++) {
+                    int jitter=(x*13+y*17)%7;
+                    if(x%42<13)continue;
+                    src.SetPixel(x,y,(x+y)%23==0?Color.White:Color.FromArgb(249+jitter,246+jitter,233+jitter));
+                }
+                using(var template=new TextRepair.Template(src,new Rectangle(Point.Empty,src.Size)))
+                using(var auto=template.Render("截图应用",null,null,0,null))
+                using(var manual=template.Render("截图应用",null,Color.White,0,null)){
+                    Check(template.Ink.R-template.Ink.B>=10 && template.Ink.B>=230,
+                        "keep warm body despite highlights "+template.Ink,ref count);
+                    int warm=0,white=0;
+                    for(int x=0;x<src.Width;x++)for(int y=0;y<src.Height;y++){
+                        if(auto.GetPixel(x,y).ToArgb()==template.Ink.ToArgb())warm++;
+                        if(manual.GetPixel(x,y).ToArgb()==Color.White.ToArgb())white++;
+                    }
+                    Check(warm>60 && white>60,"manual white bypasses colour matching",ref count);
+                }
+            }
+        }
+
+        static void KeepPaperDetails(ref int count)
+        {
+            foreach(bool stripes in new[]{false,true})
+            using(var paper=new Bitmap(172,64)){
+                for(int y=0;y<paper.Height;y++)for(int x=0;x<paper.Width;x++){
+                    int tone=stripes?(x/6%2)*22:x/13;
+                    paper.SetPixel(x,y,Color.FromArgb(52+tone,154+tone,226+tone));
+                }
+                var area=new Rectangle(Point.Empty,paper.Size);
+                using(var image=(Bitmap)paper.Clone()){
+                    using(var g=Graphics.FromImage(image)){
+                        g.FillRectangle(Brushes.White,30,11,17,44);
+                        g.FillRectangle(Brushes.White,125,11,17,44);
+                    }
+                    using(var template=new TextRepair.Template(image,area))
+                    using(var blank=template.Render("",null,null,0,null)){
+                        if(!stripes)Check(Same(blank,paper,area,2),"keep shallow background ramp",ref count);
+                        else Check(blank.GetPixel(27,30)==paper.GetPixel(27,30) &&
+                            blank.GetPixel(50,30)==paper.GetPixel(50,30),"keep adjacent background pattern",ref count);
+                    }
+                }
+            }
+        }
+
         internal static int Run()
         {
             int count=0,n;
@@ -438,6 +567,10 @@ namespace DefuSnap
             }
             Lettering(false,ref count);
             Lettering(true,ref count);
+            CompressedSign(ref count);
+            EnlargedCaption(ref count);
+            WarmInk(ref count);
+            KeepPaperDetails(ref count);
             SpacedChinese(true,ref count);
             SpacedChinese(false,ref count);
             Latin("TEST","gypq",40,ref count);

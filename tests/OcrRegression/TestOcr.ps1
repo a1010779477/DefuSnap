@@ -6,7 +6,7 @@ param([ValidateSet('all','x64','x86')][string]$Platform='all')
 $ErrorActionPreference='Stop'
 $root=Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $archs=if($Platform -ne 'all'){$Platform}elseif([Environment]::Is64BitOperatingSystem){'x64','x86'}else{'x86'}
-$sources='LocalOrt.cs','TextEngine.cs','OcrCells.cs','IdleMemory.cs' | ForEach-Object {Join-Path $root "src\$_"}
+$sources='LocalOrt.cs','TextEngine.cs','OcrCells.cs','OcrSymbols.cs','OcrLayout.cs','IdleMemory.cs' | ForEach-Object {Join-Path $root "src\$_"}
 foreach($arch in $archs){
     $stage=Join-Path $PSScriptRoot ('ocr-run-'+[guid]::NewGuid().ToString('N'))
     $framework=if($arch -eq 'x86'){'Framework'}else{'Framework64'}

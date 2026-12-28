@@ -12,7 +12,8 @@ namespace DefuSnap
         readonly Bitmap source; // Borrowed from the editor for the modal dialog only.
         readonly Bitmap mark;
         readonly SnapUi ui=new SnapUi(820,510);
-        readonly SnapPreview preview;
+        readonly OcrPreview preview;
+        readonly ContextMenuStrip copyMenu=new ContextMenuStrip();
         readonly SnapButton smaller,larger,fit,pick,correct,all,invert,clear,copyPicked,copyAll,retry;
         readonly TextBox editor;
         readonly Font editorFont;
@@ -37,15 +38,15 @@ namespace DefuSnap
             MinimizeBox=false; ShowInTaskbar=false; KeyPreview=true;
             var area=Screen.FromPoint(Cursor.Position).WorkingArea;
             MinimumSize=SizeFromClientSize(ui.R(0,0,820,510).Size);
-            ClientSize=new Size(Math.Min(area.Width-ui.P(40),ui.P(1030)),Math.Min(area.Height-ui.P(64),ui.P(625)));
+            ClientSize=new Size(Math.Min(area.Width-ui.P(40),ui.P(1160)),Math.Min(area.Height-ui.P(64),ui.P(710)));
             Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
 
-            preview=new SnapPreview(ui,false,"文字识别预览"){AccessibleName="截图原图"};
+            preview=new OcrPreview(ui){AccessibleName="截图原图，拖选文字，按住 Ctrl 拖动平移"};
             preview.ZoomChanged+=delegate{Invalidate();};
             Controls.Add(preview);
             smaller=Button("","minus","flat",delegate{preview.Zoom(.8f);}); smaller.AccessibleName="缩小原图";
             larger=Button("","plus","flat",delegate{preview.Zoom(1.25f);}); larger.AccessibleName="放大原图";
-            fit=Button("","fit","flat",preview.Fit);fit.AccessibleName="适应窗口";
+            fit=Button("","fit","flat",FitSource);fit.AccessibleName="适应窗口";
 
             grid=new OcrGrid(ui);
             grid.Changed+=SelectionChanged;
@@ -56,12 +57,26 @@ namespace DefuSnap
             editor=new TextBox { Multiline=true, MaxLength=0, AcceptsReturn=true, ScrollBars=ScrollBars.Vertical,
                 WordWrap=true, Visible=false, HideSelection=false, BorderStyle=BorderStyle.None,
                 ForeColor=SnapUi.Ink, Font=editorFont, AccessibleName="编辑识别结果" };
-            editor.TextChanged+=delegate{UpdateButtons();};
+            editor.TextChanged+=delegate{
+                if(editing && grid.ReviewCount>0)grid.TrackEdit(editor.Text,editor.SelectionStart);
+                UpdateButtons();
+            };
             editor.KeyUp+=delegate{UpdateButtons();};
             editor.MouseUp+=delegate{UpdateButtons();};
             editor.GotFocus+=delegate{Invalidate(right);};
             editor.LostFocus+=delegate{Invalidate(right);};
             Controls.Add(editor);
+            preview.Pick+=delegate(int start,int end){
+                if(editing){
+                    editor.Select(start,end);editor.ScrollToCaret();
+                    UpdateButtons();
+                }else grid.SelectFromImage(start,end);
+            };
+            copyMenu.Font=ui.Normal;
+            LightMenu.Style(copyMenu);
+            copyMenu.Items.Add("复制所选",null,delegate{Copy(false);});
+            copyMenu.Opening+=delegate(object sender,System.ComponentModel.CancelEventArgs e){e.Cancel=SelectedCount==0;};
+            preview.ContextMenuStrip=copyMenu;
 
             pick=Button("逐字选取","","normal",ShowGrid);
             correct=Button("文本校对","","normal",delegate{Edit(-1);});
@@ -79,9 +94,14 @@ namespace DefuSnap
             dismiss.Tick+=delegate{dismiss.Stop();notice=null;Invalidate(StatusArea);};
             Arrange();
             preview.Set(source,null);
-            float enlargement=Math.Min((preview.Width-12f)/source.Width,(preview.Height-12f)/source.Height);
-            if(enlargement>1.05f)preview.Zoom(Math.Min(2.5f,enlargement));
+            FitSource();
             Loading(null);
+        }
+        void FitSource()
+        {
+            preview.Fit();
+            float enlargement=Math.Min((preview.Width-12f)/source.Width,(preview.Height-12f)/source.Height);
+            if(enlargement>1.05f)preview.Zoom(Math.Min(4f,enlargement));
         }
 
         SnapButton Button(string label,string icon,string style,Action click)
@@ -92,7 +112,7 @@ namespace DefuSnap
         {
             int w=ClientSize.Width,h=ClientSize.Height,m=ui.P(22),gap=ui.P(14);
             int top=ui.P(71),bottom=h-ui.P(76),foot=h-ui.P(57);
-            left=new Rectangle(m,top,(w-m*2-gap)*35/100,bottom-top);
+            left=new Rectangle(m,top,(w-m*2-gap)*50/100,bottom-top);
             right=Rectangle.FromLTRB(left.Right+gap,top,w-m,bottom);
 
             int y=top+ui.P(12);
@@ -100,7 +120,7 @@ namespace DefuSnap
             larger.Bounds=new Rectangle(left.Right-ui.P(82),y,ui.P(32),ui.P(32));
             fit.Bounds=new Rectangle(left.Right-ui.P(46),y,ui.P(32),ui.P(32));
             preview.Bounds=Rectangle.FromLTRB(left.Left+ui.P(10),top+ui.P(54),left.Right-ui.P(10),bottom-ui.P(10));
-            preview.Fit();
+            FitSource();
             pick.Bounds=new Rectangle(right.Left+ui.P(15),y,ui.P(90),ui.P(32));
             correct.Bounds=new Rectangle(right.Left+ui.P(112),y,ui.P(90),ui.P(32));
             grid.Bounds=Rectangle.FromLTRB(right.Left+ui.P(4),top+ui.P(60),right.Right-ui.P(8),bottom-ui.P(11));
@@ -147,11 +167,12 @@ namespace DefuSnap
                 // Closing the dialog may immediately dispose the borrowed image.
                 // The worker exclusively owns and releases this independent snapshot.
                 var snapshot=(Bitmap)source.Clone();
+                var layout=new OcrLayout();
                 string value=await Task.Run(delegate{
                     using(snapshot)
                     {
                         cancel.Token.ThrowIfCancellationRequested();
-                        return OcrWorker.Recognize(snapshot,cancel.Token);
+                        return OcrWorker.RecognizeWithLayout(snapshot,cancel.Token,layout);
                     }
                 });
                 if(disposed || cancel.IsCancellationRequested)return;
@@ -162,7 +183,8 @@ namespace DefuSnap
                     return;
                 }
                 wait.Visible=retry.Visible=message.Visible=false;
-                grid.SetText(value);grid.Visible=true;UpdateButtons();grid.Focus();
+                grid.SetText(value,layout);preview.Bind(layout,grid.Model);
+                grid.Visible=true;UpdateButtons();grid.Focus();
             }
             catch(Exception ex)
             {
@@ -204,6 +226,10 @@ namespace DefuSnap
             if(disposed)return;
             lastModel=grid.Model;
             bool ready=Ready;
+            if(ready){
+                if(editing)preview.SelectText(editor);
+                else preview.Sync(grid.Model);
+            }
             pick.Visible=correct.Visible=ready;
             pick.Highlight(!editing); correct.Highlight(editing);
             all.Visible=clear.Visible=ready; invert.Visible=ready && !editing;
@@ -226,6 +252,7 @@ namespace DefuSnap
             if(disposed)return;
             notice=null;dismiss.Stop();
             if(lastModel!=grid.Model){UpdateButtons();return;}
+            preview.Invalidate();
             clear.Enabled=copyPicked.Enabled=SelectedCount>0;
             Invalidate(StatusArea);
         }
@@ -255,7 +282,7 @@ namespace DefuSnap
             if(text.Length==0)return;
             try
             {
-                Program.CopyText(text);
+                OcrClipboard.Copy(text);
                 error=false;notice=whole?"已复制全部文字":"已复制选中文字";
             }
             catch(Exception ex){AppLog.Fault("文字识别 · 复制",ex);error=true;notice="剪贴板正忙，请再试一次";}
@@ -277,7 +304,9 @@ namespace DefuSnap
         void PaintStats(Graphics g)
         {
             string stat=editing ? "校对后按 Ctrl + E 返回" : hint??("共 "+grid.Model.LineCount+" 行    ·    "+grid.Model.Count+" 字");
-            ui.Text(g,stat,ui.Mid,hint==null?SnapUi.Muted:SnapUi.Dark,StatArea,ContentAlignment.MiddleRight);
+            bool review=!editing && grid.ReviewCount>0 && hint==null;
+            if(review)stat=grid.ReviewCount+" 处待核对 · 右键校对";
+            ui.Text(g,stat,ui.Mid,review?OcrGrid.ReviewInk:hint==null?SnapUi.Muted:SnapUi.Dark,StatArea,ContentAlignment.MiddleRight);
         }
         void PaintStatus(Graphics g)
         {
@@ -297,8 +326,8 @@ namespace DefuSnap
             }
             g.DrawImageUnscaled(mark,ui.P(20),ui.P(16));
             ui.Text(g,"文字识别",ui.Title,SnapUi.Ink,ui.R(70,15,120,42));
-            string tip=editing ? "直接修改文字和标点，切回逐字选取即可分段复制" :
-                "左键拖选可多选，重复选择可取消。右击文字校对。";
+            string tip=editing ? "原图拖选后按 Ctrl + C 复制，右侧可直接改字。按住 Ctrl 拖动原图平移。" :
+                "原图拖选文字，右键复制。按住 Ctrl 拖动原图平移。右侧可分段多选、右键校对。";
             if(!Ready)tip="可滚轮缩放、拖动原图";
             ui.Text(g,tip,ui.Mid,SnapUi.Muted,new Rectangle(ui.P(190),ui.P(16),ClientSize.Width-ui.P(212),ui.P(40)),ContentAlignment.MiddleRight);
             ui.Box(g,left,13,SnapUi.Surface,SnapUi.Line);
@@ -328,7 +357,7 @@ namespace DefuSnap
             {
                 disposed=true;
                 if(running!=null)running.Cancel();
-                dismiss.Dispose();
+                dismiss.Dispose();copyMenu.Dispose();
                 mark.Dispose();editorFont.Dispose();ui.Dispose();
             }
             base.Dispose(disposing);

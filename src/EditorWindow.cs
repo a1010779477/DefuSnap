@@ -20,7 +20,7 @@ namespace DefuSnap {
             Rectangle old=canvas;
             area=RectangleToScreen(ClientRectangle);
             PickMonitor(new Point(area.Width/2,area.Height/2));
-            canvas=Rectangle.FromLTRB(0,U(55),area.Width,Math.Max(U(65),area.Height-U(119)));
+            canvas=Rectangle.FromLTRB(0,U(55),area.Width,Math.Max(U(65),area.Height-FooterHeight));
             // Fit remains automatic until the user zooms. Thereafter preserve
             // the inspected image point at the center during a window resize.
             if(fit)Fit();

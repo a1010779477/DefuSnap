@@ -95,21 +95,16 @@ namespace DefuSnap
                 return;
             }
             if(IsClearButton(b.Key)){Label(g,b.Label,r,c,15,true);return;}
-            if(b.Key.StartsWith("ui") || b.Key=="ratio"){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
+            if(b.Key.StartsWith("wm")){Label(g,b.Label,r,c,13,b.Lit);return;}
+            if(b.Key.StartsWith("ui")){Label(g,b.Label,r,c,b.Key=="uiPrev" || b.Key=="uiNext"?18:13,b.Lit);return;}
             if(b.Key=="Number"){
                 using(var border=new Pen(c,Math.Max(1f,dpi*1.5f)))g.DrawEllipse(border,cx-U(10),cy-U(10),2*U(10),2*U(10));
                 Label(g,"序",r,c,12,true);return;
             }
             if (b.Key=="repairHint"){Label(g,b.Label,r,dark,13);return;}
-            if (b.Key=="ocr" || b.Key=="Repair" || b.Key=="watermark") {
-                using(var line=new Pen(c,Math.Max(1,dpi*1.4f))){
-                    float radius=U(10),arm=U(4);
-                    for(int a=-1;a<=1;a+=2)for(int d=-1;d<=1;d+=2) {
-                        g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*(radius-arm),cy+d*radius);
-                        g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*radius,cy+d*(radius-arm));
-                    }
-                }
-                Label(g,b.Key=="ocr"?"文":b.Key=="watermark"?b.Label:"修",r,c,14,true);return;
+            if (b.Key=="ocr" || b.Key=="Repair" || b.Key=="watermark" || b.Key=="ratio") {
+                ToolCorners(g,c,cx,cy,dpi);
+                Label(g,b.Key=="ocr"?"文":b.Label,r,c,14,true);return;
             }
             if (b.Key.StartsWith("txt")) { PaintTextTool(g,b,c); return; }
             if (b.Key=="%") { Label(g, (scale*100).ToString(scale<.1f?"0.0":"0")+"%",r,dark,13,true); return; }
@@ -153,9 +148,33 @@ namespace DefuSnap
             IconShape(g,b.Key,c);
             g.Restore(state);
         }
+        static void ToolCorners(Graphics g,Color color,float cx,float cy,float factor)
+        {
+            using(var line=new Pen(color,Math.Max(1,factor*1.4f))){
+                float radius=(float)Math.Round(10*factor),arm=(float)Math.Round(4*factor);
+                for(int a=-1;a<=1;a+=2)for(int d=-1;d<=1;d+=2){
+                    g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*(radius-arm),cy+d*radius);
+                    g.DrawLine(line,cx+a*radius,cy+d*radius,cx+a*radius,cy+d*(radius-arm));
+                }
+            }
+        }
         internal static void DrawToolbarIcon(Graphics g,string key,Color color,float cx,float cy,float factor)
         {
             var state=g.Save();
+            if(key=="ratio"){
+                ToolCorners(g,color,cx,cy,factor);
+                using(var font=new Font("Microsoft YaHei UI",14*factor,FontStyle.Bold,GraphicsUnit.Pixel))
+                using(var ink=new SolidBrush(color))
+                using(var fmt=new StringFormat(StringFormat.GenericTypographic)){
+                    fmt.LineAlignment=fmt.Alignment=StringAlignment.Center;
+                    fmt.FormatFlags|=StringFormatFlags.NoWrap;
+                    fmt.Trimming=StringTrimming.EllipsisCharacter;
+                    g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+                    float side=(float)Math.Round(36*factor);
+                    g.DrawString("形",font,ink,new RectangleF(cx-side*.5f,cy-side*.5f,side,side),fmt);
+                }
+                g.Restore(state);return;
+            }
             g.TranslateTransform(cx,cy);g.ScaleTransform(factor,factor);
             if(key=="Number" || key=="ocr" || key=="Repair" || IsClearButton(key)){
                 using(var pen=new Pen(color,1.4f))
@@ -165,10 +184,6 @@ namespace DefuSnap
                     if(key=="Number")g.DrawEllipse(pen,-10,-10,20,20);
                     else if(key=="ocr" || key=="Repair")g.DrawRectangle(pen,-9,-9,18,18);
                     g.DrawString(key=="Number"?"序":key=="ocr"?"文":key=="Repair"?"修":"清",font,ink,PointF.Empty,fmt);
-                }
-            }else if(key=="ratio"){
-                using(var pen=new Pen(color,1.5f)){
-                    g.DrawRectangle(pen,-9,-8,13,13);g.DrawEllipse(pen,-4,-3,13,13);
                 }
             }else IconShape(g,key,color);
             g.Restore(state);
@@ -203,8 +218,13 @@ namespace DefuSnap
                         using(var dot=new SolidBrush(c==dark?dim:c))
                             for (int y=-5;y<=5;y+=5) for (int x=-2;x<=2;x+=4)
                                 g.FillEllipse(dot,x-1.15f,y-1.15f,2.3f,2.3f); break;
-                    case "Box": case "shape0":
+                    case "Box": case "shape0": case "repairRect":
                         using(var box=Rounded(new RectangleF(-8,-7,16,14),2))g.DrawPath(p,box);
+                        break;
+                    case "repairLasso":
+                        g.DrawEllipse(p,-9,-8,18,12);
+                        g.DrawEllipse(p,-7,1,5,5);
+                        g.DrawBezier(p,-4,6,-3,10,3,10,4,7);
                         break;
                     case "Oval": case "shape1": g.DrawEllipse(p,-8,-7,16,14); break;
                     case "Arrow": g.DrawLine(p,-7,7,7,-7); g.DrawLine(p,7,-7,7,1); g.DrawLine(p,7,-7,-1,-7); break;
@@ -275,6 +295,9 @@ namespace DefuSnap
         }
         void PaintPanorama(Graphics g,Rectangle r)
         {
+            if(mode==Mode.Repair && scale>1){
+                ResetPreview();PaintRepairPixels(g,selection);return;
+            }
             // Reuse the downsampled image on large pages when only controls or overlays change.
             bool cache=scale<.7f && (long)selection.Width*selection.Height>4000000 &&
                        (long)r.Width*r.Height<=6000000 && Math.Max(r.Width,r.Height)<24000;
@@ -329,13 +352,15 @@ namespace DefuSnap
             PaintCaptureGuides(e.Graphics);
             if(!panoramic && whole.Contains(mouse))PaintPointer(e.Graphics);
             else lastPointerBox=Rectangle.Empty;
+            if(repairHint!=null)PaintRepairHint(e.Graphics);
         }
         void DrawCanvas(Graphics g)
         {
             Rectangle r=View(selection);
             Rectangle actual=drag==Drag.Crop?View(Rect(start,end)):r;
             g.SmoothingMode=SmoothingMode.None;
-            if (!panoramic) g.DrawImageUnscaled(source,0,0);
+            if (!panoramic && mode==Mode.Repair && scale>1) PaintRepairPixels(g,whole);
+            else if (!panoramic) g.DrawImageUnscaled(source,0,0);
             else
             {
                 g.Clear(Color.FromArgb(30,39,54));

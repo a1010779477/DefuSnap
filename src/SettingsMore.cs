@@ -71,14 +71,19 @@ namespace DefuSnap {
         void SelectHDR(int mode){hdr=Math.Max(0,Math.Min(2,mode));for(int i=0;i<3;i++)hdrChoices[i].Highlight(hdr==i);Changed();}
         void DoubleAction(bool edit){editDouble=edit;editPin.Highlight(edit);closePin.Highlight(!edit);Changed();}
         void CreateMore(Panel storage){
-            var screen=pages[1];Header(screen,"截图与识别");
+            var screen=pages[1];
+            Caption(screen,"截图与识别",2,3,276,36,u.Title,SnapUi.Ink);
+            const string hoverTitle="悬停蓝点显示识码结果";
+            Caption(screen,hoverTitle,287,3,229,36,u.Mid,SnapUi.Ink).TextAlign=ContentAlignment.MiddleRight;
+            hoverCodeToggle=Switch(screen,9,hoverTitle,false);
+            hoverCodeToggle.AccessibleDescription="关闭时点蓝点查看内容。开启后移到蓝点即可查看，点复制文本才会写入剪贴板。";
             Card(screen,44,354,106,168,230,292);
             const string detection="自动识别窗口和控件";
             const string description="开启后，指向窗口或控件，单击选中。关闭后只能手动拖选。";
             Row(screen,48,detection,description,528);
             detectToggle=Switch(screen,63,detection,true);
             detectToggle.AccessibleDescription=description;
-            const string quickNote="仅对截图快捷键生效。选好区域后直接复制，无需点「完成」。";
+            const string quickNote="仅对截图快捷键生效。选好区域后直接复制，无需点对勾。";
             Row(screen,110,"快速截图",quickNote,528);
             quickToggle=Switch(screen,125,"快速截图",false);
             quickToggle.AccessibleDescription=quickNote;
@@ -131,7 +136,7 @@ namespace DefuSnap {
         }
         // Reverse the native thumb, preserving the stored transparency and
         // accessibility value. Read its physical position for custom painting.
-        sealed class TransparencyTrack : TrackBar
+        internal sealed class TransparencyTrack : TrackBar
         {
             const int GetThumbRect=0x419,GetChannelRect=0x41a;
             [StructLayout(LayoutKind.Sequential)]
