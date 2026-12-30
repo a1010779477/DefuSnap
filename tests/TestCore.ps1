@@ -29,7 +29,7 @@ $test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs
     'TestQuickSetting240.cs','TestQuickCapture240.cs','TestHotkeyUi250.cs','TestRack250.cs','TestRepair250.cs','TestTextRepair250.cs',
     'TestArrow250.cs','TestArrowHistory250.cs','TestNumber250.cs','TestNumberHistory250.cs',
     'TestCodeDots250.cs','TestDistanceArrow250.cs','TestFineRotate250.cs','TestHotGestures250.cs','TestBall260.cs','TestOcr260.cs','TestEditor260.cs',
-    'TestRepairZoom260.cs','TestRepairLasso260.cs','TestTextRepair260.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    'TestRepairZoom260.cs','TestRepairLasso260.cs','TestTextRepair260.cs','TestEditor270.cs','TestMosaic270.cs','TestRepair270.cs','TestBarcode270.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
 if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
 

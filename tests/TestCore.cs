@@ -257,9 +257,12 @@ namespace DefuSnap
                 string arch = Environment.Is64BitProcess ? "x64" : "x86";
                 Check(args.Length == 1 && args[0] == arch, "Unexpected process architecture");
                 var version=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Program).Assembly.Location);
-                Check(version.ProductVersion=="2.6.0" && version.FileVersion=="2.6.0.0" &&
-                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.6.0 正式版","release metadata");
+                Check(version.ProductVersion=="2.7.0" && version.FileVersion=="2.7.0.0" &&
+                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.7.0 正式版","release metadata");
                 LocalCodeReader.Register();
+                checks+=EditorForm.TestEditor270();
+                checks+=EditorForm.TestMosaic270();
+                checks+=TestRepair270.Run();
                 checks+=EditorForm.TestCapture230();
                 TestTransforms230.Run();
                 checks+=TestMarkDialog230.Run();
@@ -270,6 +273,7 @@ namespace DefuSnap
                 checks+=TestTextRepair250.Run();
                 checks+=TestTextRepair260.Run();
                 checks+=EditorForm.TestCodeDots250();
+                checks+=BarcodeRegression270.Run();
                 checks+=EditorForm.TestRepair250();
                 checks+=EditorForm.TestRepairZoom260();
                 checks+=EditorForm.TestRepairLasso260();

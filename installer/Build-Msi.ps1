@@ -16,7 +16,7 @@ $app = Get-Item -LiteralPath $AppPath
 $versionInfo = $app.VersionInfo
 $version = '{0}.{1}.{2}' -f $versionInfo.FileMajorPart,$versionInfo.FileMinorPart,$versionInfo.FileBuildPart
 # Only an exact preview identity may select the independent test family.
-$preview = $version -in '2.1.0','2.3.0','2.4.0','2.5.0','2.6.0' -and $versionInfo.ProductVersion -eq "$version-preview"
+$preview = $version -in '2.1.0','2.3.0','2.4.0','2.5.0','2.6.0','2.7.0' -and $versionInfo.ProductVersion -eq "$version-preview"
 if ([version]$version -lt [version]'2.0.0' -or $versionInfo.ProductName -ne '一得截图工具' -or
     (!$preview -and ($versionInfo.IsPreRelease -or $versionInfo.ProductVersion -ne $version))) {
     throw '请选择已编译的一得截图工具正式版或支持的试用版。'
@@ -59,7 +59,23 @@ if ($isX86) {
     $shortcut = 'DefuSnap'
 }
 $startupName = 'DefuSnap'
-if ($preview -and $version -eq '2.6.0') {
+if ($preview -and $version -eq '2.7.0') {
+    $startupName = 'DefuSnapPreview270'
+    $title += " $version 测试版"
+    $registryKey = 'Software\DefuSnap\InstallerPreview270'
+    if ($isX86) {
+        $upgrade = '{11643BC5-CDEB-4724-A3E4-9DEB28C9E427}'
+        $component = '{13706322-659F-4D0B-9D69-CDEBDB484DC6}'
+        $registryKey += '-x86'
+        $shortcut = 'DF27X86'
+        $appDirectory = 'DF27X86|DefuSnapPreview270-x86'
+    } else {
+        $upgrade = '{B4D71661-47D2-45AE-B6F9-88208F93E6A5}'
+        $component = '{F3902D2B-2C83-43B0-AFB9-8B21D38CC749}'
+        $shortcut = 'DF27X64'
+        $appDirectory = 'DF27X64|DefuSnapPreview270'
+    }
+} elseif ($preview -and $version -eq '2.6.0') {
     $startupName = 'DefuSnapPreview260'
     $title += " $version 试用版"
     $registryKey = 'Software\DefuSnap\InstallerPreview260'

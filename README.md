@@ -5,20 +5,20 @@
 <h1 align="center">一得截图工具</h1>
 
 <p align="center">
-  <strong>Windows · 2.6.0 正式版</strong><br>
+  <strong>Windows · 2.7.0 正式版</strong><br>
   放大截图，圈住几个字就能改。也能直接在原图上选字，把表格按行列粘进 Excel。<br>
   支持长截图、标注、钉图、拼图和水印。识字、识码和改字都在本机完成。
 </p>
 
 <p align="center">
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-2.6.0-x64-Setup.exe"><strong>下载 64 位安装包</strong></a>　·
-  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-2.6.0-x86-Setup.exe"><strong>下载 32 位安装包</strong></a>　·
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-2.7.0-x64-Setup.exe"><strong>下载 64 位安装包</strong></a>　·
+  <a href="https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-2.7.0-x86-Setup.exe"><strong>下载 32 位安装包</strong></a>　·
   <a href="#下载与升级">单文件与便携版</a>　·
-  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v2.6.0">全部文件</a>
+  <a href="https://github.com/a1010779477/DefuSnap/releases/tag/v2.7.0">全部文件</a>
 </p>
 
 <p align="center">
-  <a href="docs/一得截图工具-2.6.0-更新内容介绍.txt">新版变化</a> ·
+  <a href="docs/一得截图工具-2.7.0-更新内容介绍.txt">新版变化</a> ·
   <a href="src/Guide.txt">使用说明书</a> ·
   <a href="#一张截图的三种用法">快速上手</a> ·
   <a href="#常用快捷键">快捷键</a> ·
@@ -27,25 +27,20 @@
 
 > **第一次用**　按 `Ctrl + Alt + F8`，拖出范围，按 `Enter` 复制。复制一段文字或图片后，按 `F3` 钉到桌面。
 >
-> **从 2.5.0 正式版升级**　右键点托盘图标，选「退出一得截图工具」。安装版请运行同位数的新版安装包，沿用原安装位置。用过独立试用版或便携版的用户请先看[下载与升级](#下载与升级)。
+> **从 2.6.0 正式版升级**　右键点托盘图标，选「退出一得截图工具」。安装版请运行同位数的新版安装包，沿用原安装位置。用过独立试用版或便携版的用户请先看[下载与升级](#下载与升级)。
 >
 > **快速截图默认关闭**　在「截图与识别」打开「快速截图」后，用截图快捷键拖选，松手即复制。开启「自动水印」时，复制的图片也带水印。要改字、标注、识码或调整水印，点主窗口「开始截图」或左键点托盘图标，进入普通截图。
 
-## 2.6.0 的 11 项更新
+## 2.7.0 的 6 项优化
 
 | 功能 | 现在怎么用 |
 | --- | --- |
-| 01 [离线改字](#离线改字) | 点「修」，最多放大 8 倍，用矩形或套索选字。替换相同字数的汉字时，尽量沿用原来的字号和间距 |
-| 02 [Excel 表格](#把截图中的表格粘进-excel) | 框全表头和网格，识别后复制全部。规则表格可按行列粘贴，尽量保留空单元格和编号开头的零 |
-| 03 [原图选字](#离线文字识别) | 在左侧原图上拖选，右侧同步选中。遇到 `I`、`l`、`1` 等易混字符，可右键核对 |
-| 04 [两行工具栏](#自定义工具栏) | 点「…」选「两行」，勾选常用工具，拖动图标排序、换行 |
-| 05 [悬浮球](#悬浮球) | 重启后回到原处。贴边松手只露出约四分之一，鼠标移入时展开 |
-| 06 [小码识别](#离线识码) | 增强小码、低对比度码的识别，减少把文字误判为条形码的情况 |
-| 07 [蓝点悬停](#离线识码) | 开启悬停后，指向不同蓝点就能切换结果。默认仍需点击查看 |
-| 08 [自动水印](#时间与水印) | 开启后，普通截图框好范围就能预览。可在图下改文字、位置和样式 |
-| 09 [晾衣架](#从晾衣架拖出图片) | 默认拖出生成桌面 PNG 文件。打开「拖动钉图」后，拖出就钉到桌面 |
-| 10 [历史截图](#历史与批量保存) | 选图后直接点「文字识别」。历史窗口打开时来到前面，切到 Word 后可被文档覆盖 |
-| 11 [Esc 取消截图](#精准框选) | 刚启动、正在框选或选好范围时都能取消。正在输入或展开菜单时，先取消当前操作 |
+| 01 [离线改字](#离线改字) | 点「修」框选或圈选文字。自动字号下尽量保留小字的清晰度，还能比对更多本机字体 |
+| 02 [纯色打码](#标注与打码) | 按 `M` 选「纯色」，可自选颜色或从画面取色。填好后能移动、拉伸、旋转，拖一个圆角点调整矩形的四个角 |
+| 03 [快速完成](#标注与打码) | 画好标记后，双击选区内的空白处，完成截图并复制 |
+| 04 [方框圆框](#标注与打码) | 拖边上的方点单独调宽或高，拖角上的方点同时改宽高。方框可调圆角 |
+| 05 [线条编辑](#标注与打码) | 画好直线或虚线后拖动任一端点，画好折线后可逐个调整折点 |
+| 06 [扫码识别](#离线识码) | 普通截图框全二维码，软件会对模糊、反色或明暗不均的码尝试增强识别 |
 
 ## 下载与升级
 
@@ -53,8 +48,8 @@
 
 | Windows | 安装包，创建快捷方式 | 单文件，直接运行 | 便携版 ZIP，数据随目录移动 |
 | --- | --- | --- | --- |
-| 64 位 Windows 10 / 11 | [DefuSnap-2.6.0-x64-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-2.6.0-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap.exe) | [DefuSnap.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap.zip) |
-| 32 位 Windows 10 | [DefuSnap-2.6.0-x86-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-2.6.0-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-x86.exe) | [DefuSnap-x86.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-x86.zip) |
+| 64 位 Windows 10 / 11 | [DefuSnap-2.7.0-x64-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-2.7.0-x64-Setup.exe) | [DefuSnap.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap.exe) | [DefuSnap.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap.zip) |
+| 32 位 Windows 10 | [DefuSnap-2.7.0-x86-Setup.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-2.7.0-x86-Setup.exe) | [DefuSnap-x86.exe](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-x86.exe) | [DefuSnap-x86.zip](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-x86.zip) |
 
 - **安装包**　运行 `-Setup.exe`，选择安装文件夹。只为当前 Windows 账户安装，并创建桌面和开始菜单快捷方式。默认位置为 `%LOCALAPPDATA%\Programs\DefuSnap`，32 位版的文件夹名为 `DefuSnap-x86`。
 - **单文件**　下载 EXE 后直接运行，沿用本机正式版的设置、历史和自定义贴画。原来就用单文件的用户，退出旧版后替换 EXE 即可。
@@ -64,15 +59,15 @@
 - **从试用版切换**　先从托盘退出试用版，避免快捷键冲突。请在原正式版位置或新的独立目录安装。安装版和单文件 EXE 沿用本机原有的正式版数据，试用版的设置、历史和水印图片不会自动导入。请保留试用版目录并另存需要的图片。
 - **运行环境**　需要 .NET Framework 4.8 或更高的 4.x 版本。若 OCR 提示运行库缺失，请安装与软件位数一致的 Microsoft Visual C++ v14 运行库。32 位版处理大图时可用内存较少。
 
-三种下载方式都含离线识别模型。可单独下载 [2.6.0 更新内容介绍 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-2.6.0-Changes.txt) 和 [使用说明书 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/DefuSnap-2.6.0-Guide.txt)。
+三种下载方式都含离线识别模型。可单独下载 [2.7.0 更新内容介绍 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-2.7.0-Changes.txt) 和 [使用说明书 TXT](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/DefuSnap-2.7.0-Guide.txt)。
 
 <details>
 <summary>核对 SHA-256、处理早期安装版与卸载</summary>
 
-程序未数字签名。从本次发布下载 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v2.6.0/SHA256SUMS.txt)，在下载文件夹打开 PowerShell，核对计算结果与同名文件的记录。以下命令用于核对 64 位安装包。
+程序未数字签名。从本次发布下载 [SHA256SUMS.txt](https://github.com/a1010779477/DefuSnap/releases/download/v2.7.0/SHA256SUMS.txt)，在下载文件夹打开 PowerShell，核对计算结果与同名文件的记录。以下命令用于核对 64 位安装包。
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.6.0-x64-Setup.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.7.0-x64-Setup.exe
 ```
 
 早期安装版若遇到卸载错误 2228，请先退出软件，运行同位数的 EXE 安装包。安装程序内含早期版本的兼容处理。免安装版不会替换系统中登记的安装版。
@@ -145,6 +140,8 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.6.0-x64-Setup.exe
 3. **对照预览替换。** 松手后在本机识别原文。可直接输入新文字，或等原文填入后只改其中几个字。中文、英文、数字和标点都能改。只想去掉原字时，勾选「仅擦除」。
 4. 点「应用替换」或按 `Enter`，继续改下一处。点「退出改字」或按 `Esc` 回到选择状态，再点对勾复制成图。
 
+**让小字更接近原图**　字号留空时，软件会参考原图笔画的深浅，减少小字边缘的模糊。常用字体不够相似，且选区中有至少两个不同、足够大且清晰的样字时，软件会再比对最多 48 种本机字体。应用前可按原始尺寸查看预览。
+
 **把「今天」改成「明天」**　框住两个完整的字，等原文出现后只把「今」改成「明」。字号留空，字距用「自动字距」。横排汉字分隔清楚、新旧字数相同时，软件会核对字形轮廓、行高和间距，减少把偏旁当成单字的情况。保持自动样式时，会尽量保留「天」的原始像素。
 
 **斜拍的招牌**　尽量圈住同一行的几个完整字，避开边框和反光。软件会参考原字的倾角、笔画粗细、颜色和边缘清晰度，尝试用本机已安装的字体匹配。可手动切换横竖排、调字体、字号、字色和字距。手写字、复杂底纹或阴影处可能有差异，请先看预览。
@@ -152,6 +149,12 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.6.0-x64-Setup.exe
 改字后可按 `Ctrl + Z` 撤销。存入历史时改字会合并到底图，之后想再改可重新框选。找不到「修」时，点工具栏右侧的「…」勾选「离线改字」。
 
 ## 标注与打码
+
+**双击空白处完成**　画完序号、箭头等标记后，直接在选区里没有标记的地方双击左键，完成截图并复制。双击已有的序号、箭头或文字仍能编辑内容。画折线时，先双击结束折线，再双击空白处完成截图。
+
+**画好后改宽高和圆角**　按 `R` 画方框，按 `E` 画圆框。拖左右边上的方点改宽度，拖上下边上的方点改高度。方框右上方有一个圆角点，往里拖让四角一起变圆，往外拖恢复直角。
+
+**调整线段和折点**　按 `L` 画直线，按 `D` 画虚线。画好后可拖动任一端点。按 `B` 画折线，双击收尾，再拖动任一折点。点「放好」后，单击标记还能继续调整。
 
 **旋转与镜像**　点「旋转与镜像」，可向左或向右旋转 90°，也可水平或垂直翻转。点「完成并复制」，标注和水印随图一起变换。
 
@@ -172,7 +175,9 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.6.0-x64-Setup.exe
 ![文字标注中的字体、字号、颜色和样式](pictures/2-text.png)
 
 - 按 `X` 选整笔、痕迹、矩形或圆形擦除。要重新讲一遍，点主工具栏或橡皮擦面板的「清」，也可按 `Ctrl + Delete`。底图和选区保留，按 `Ctrl + Z` 整批撤回。
-- 按 `M` 选择矩形、圆形或画笔打码。遮挡姓名、账号等敏感信息时建议用全黑，放大确认边缘没有漏字。
+- 按 `M` 选择矩形、圆形或涂抹打码。选「纯色」默认用黑色。点色块自选颜色，或点「取色器」从画面取色。
+- 纯色矩形和圆形填好后自动选中。拖色块移动，拖方点调整宽高，拖上方手柄旋转。点「放好」后，完成截图前仍可单击色块继续编辑。
+- 纯色矩形右上方只有一个圆角点，拖它或「圆角」滑杆可同时调四角。下次会沿用颜色和圆角。圆角外仍会露出原图，遮挡姓名、账号时请多留一点边，放大检查四角。
 - 马赛克和遮挡贴画在确认后合并到成图。**打码前的旧记录、另存文件及系统剪贴板副本仍可能保留原内容**，分享前请检查。
 
 <details>
@@ -287,7 +292,7 @@ Get-FileHash -Algorithm SHA256 -LiteralPath .\DefuSnap-2.6.0-x64-Setup.exe
 
 **一张图里有多个码**　在「设置 → 截图与识别」打开「悬停蓝点显示识码结果」。指向一个蓝点查看内容，移到下一个即可切换。默认关闭，仍可单击蓝点。
 
-**小码与低对比度码**　软件会在本机尝试增强识别。条形码还会核对多条扫描线的内容和条纹，减少把普通文字当成条形码的情况。模糊、残缺或被遮挡的码可能仍无法识别。
+**小码与模糊二维码**　遇到模糊、反色或明暗不均的二维码，软件会对未读出的区域尝试放大、增强边缘和分区识别。条形码还会核对多条扫描线的内容和条纹，减少把普通文字当成条形码的情况。模糊、残缺或被遮挡的码可能仍无法识别。
 
 **没有蓝点时**　先退出标注工具，回到选择状态。可缩小选区、放大原图后重试。开启快速截图时，从主窗口或托盘进入普通截图即可，识码会自动进行。
 

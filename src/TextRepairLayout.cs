@@ -27,6 +27,7 @@ namespace DefuSnap
             readonly float stem,bar;
             internal readonly bool Vertical;
             internal readonly float Softness;
+            internal readonly int SmallInkContrast;
             string original,matched;
             FontStyle matchedStyle;
             float matchedDensity=1;
@@ -75,6 +76,20 @@ namespace DefuSnap
                 // capped by the thinner stroke so counters stay open.
                 if(contrast>0 && contrast<.38f && Math.Min(stem,bar)>=5)
                     Softness=Math.Max(1,Math.Min(Math.Min(stem,bar)*.25f,Math.Min(10,.51f/contrast)));
+                // With one- or two-pixel strokes the two edges overlap. Their
+                // small gradient is often just antialiasing, not optical blur.
+                // Measure mean opacity weighted by ink, ignoring empty margins.
+                if(heading==null && (plane==null || plane.IsLevel) &&
+                    (Vertical?ink.Width:ink.Height)<=26 && Math.Min(stem,bar)<=2.5f) {
+                    long mass=0,energy=0;
+                    var sample=Rectangle.Intersect(new Rectangle(0,0,w,h),Rectangle.Inflate(ink,1,1));
+                    for(int y=sample.Top;y<sample.Bottom;y++)for(int x=sample.Left;x<sample.Right;x++) {
+                        int a=mask[y*w+x];
+                        if(a<8)continue;
+                        mass+=a;energy+=a*a;
+                    }
+                    if(mass>0)SmallInkContrast=(int)(energy/mass);
+                }
             }
 
             bool Dense(Rectangle box)

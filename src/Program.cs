@@ -9,11 +9,11 @@ using System.Threading;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("一得截图工具")]
-[assembly:AssemblyInformationalVersion("2.6.0")]
-[assembly:AssemblyDescription("一得截图工具 2.6.0 正式版")]
+[assembly:AssemblyInformationalVersion("2.7.0")]
+[assembly:AssemblyDescription("一得截图工具 2.7.0 正式版")]
 [assembly:AssemblyProduct("一得截图工具")]
-[assembly:AssemblyVersion("2.6.0.0")]
-[assembly:AssemblyFileVersion("2.6.0.0")]
+[assembly:AssemblyVersion("2.7.0.0")]
+[assembly:AssemblyFileVersion("2.7.0.0")]
 
 namespace DefuSnap
 {

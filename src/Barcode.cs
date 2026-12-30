@@ -88,8 +88,9 @@ namespace DefuSnap
             ScanBars(source,false,results,stop);
             stop.ThrowIfCancellationRequested();
             ScanBars(source.rotateCounterClockwise(),true,results,stop);
-            RemainingLabels(source,results,stop);
+            var boxes=RemainingLabels(source,results,stop);
             SmallQr(source,results,stop);
+            BlurredQr(source,boxes,results,stop);
             return results;
         }
 
@@ -180,22 +181,102 @@ namespace DefuSnap
                     int p=(t+y/2)*w+l;
                     int q=y==0 || y==height*2-1?p:p+((y&1)==0?-w:w);
                     for(int x=0;x<width*2;x++){
-                        int a=x/2,b=x==0 || x==width*2-1?a:a+((x&1)==0?-1:1);
-                        int value=9*pixels[p+a]+3*pixels[p+b]+3*pixels[q+a]+pixels[q+b];
+                        int value=EnlargedQrPixel(pixels,p,q,x,width);
                         if(value<(patch.Level+bias)*16)bits[x+border,y+border]=true;
                     }
                 }
-                var found=new ZXing.QrCode.Internal.Detector(bits).detect(hints);
-                if(found==null)continue;
-                var result=decoder.decode(found.Bits,hints);
-                if(result==null || String.IsNullOrWhiteSpace(result.Text) || result.Text.IndexOf('\0')>=0 ||
-                    !HasArea(found.Points))continue;
-                var pts=found.Points;
-                var center=new Point(l+(int)Math.Round((pts[0].X+pts[2].X-2*border)/4),
-                    t+(int)Math.Round((pts[0].Y+pts[2].Y-2*border)/4));
-                if(center.X<0 || center.X>=w || center.Y<0 || center.Y>=h ||
-                    results.Exists(r=>Math.Abs(r.Center.X-center.X)<8 && Math.Abs(r.Center.Y-center.Y)<8))continue;
+                DecodeQrPatch(bits,decoder,hints,new Rectangle(l,t,width,height),border,.5,results);
+            }
+        }
+
+        // Bilinear interpolation at 2x resolution, with four fractional bits.
+        static int EnlargedQrPixel(byte[] pixels,int p,int q,int x,int width)
+        {
+            int a=x/2,b=x==0 || x==width*2-1?a:a+((x&1)==0?-1:1);
+            return 9*pixels[p+a]+3*pixels[p+b]+3*pixels[q+a]+pixels[q+b];
+        }
+
+        static bool DecodeQrPatch(BitMatrix bits,ZXing.QrCode.Internal.Decoder decoder,
+            IDictionary<DecodeHintType,object> hints,Rectangle box,int border,double scale,List<Hit> results)
+        {
+            var found=new ZXing.QrCode.Internal.Detector(bits).detect(hints);
+            if(found==null || !HasArea(found.Points))return false;
+            var result=decoder.decode(found.Bits,hints);
+            if(result==null || String.IsNullOrWhiteSpace(result.Text) || result.Text.IndexOf('\0')>=0)return false;
+            var pts=found.Points;
+            var center=new Point(box.Left+(int)Math.Round((pts[0].X+pts[2].X-2*border)*scale/2),
+                box.Top+(int)Math.Round((pts[0].Y+pts[2].Y-2*border)*scale/2));
+            if(!box.Contains(center))return false;
+            if(!results.Exists(r=>Math.Abs(r.Center.X-center.X)<8 && Math.Abs(r.Center.Y-center.Y)<8))
                 results.Add(new Hit{Value=result.Text,Center=center,Format="QR CODE"});
+            return true;
+        }
+
+        static double QrMean(int[] sum,int stride,int height,int x,int y,int radius)
+        {
+            int l=Math.Max(0,x-radius),r=Math.Min(stride-1,x+radius+1);
+            int t=Math.Max(0,y-radius),b=Math.Min(height,y+radius+1);
+            int total=sum[b*stride+r]-sum[b*stride+l]-sum[t*stride+r]+sum[t*stride+l];
+            return (double)total/((r-l)*(b-t));
+        }
+
+        // Retry only unresolved labels. Cap the total sample count, including
+        // interpolation, so a full monitor cannot trigger full-size retries.
+        static void BlurredQr(LuminanceSource source,List<Rectangle> boxes,List<Hit> results,CancellationToken stop)
+        {
+            const int limit=640,border=12;
+            int budget=limit*limit;
+            if(boxes.Count==0)boxes.Add(new Rectangle(0,0,source.Width,source.Height));
+            var hints=new Dictionary<DecodeHintType,object>{{DecodeHintType.TRY_HARDER,true}};
+            var decoder=new ZXing.QrCode.Internal.Decoder();
+            var data=source.Matrix;
+            foreach(var box in boxes){
+                stop.ThrowIfCancellationRequested();
+                int small=Math.Min(box.Width,box.Height),large=Math.Max(box.Width,box.Height);
+                if(small<21 || large>small*4 || results.Exists(r=>box.Contains(r.Center)))continue;
+                int step=(large+limit-1)/limit,zoom=large<=200 && 4*box.Width*box.Height<=budget?2:1;
+                int w=box.Width*zoom/step,h=box.Height*zoom/step,stride=w+1;
+                if(w*h>budget)continue;
+                budget-=w*h;
+                var sum=new int[stride*(h+1)];
+                var pixels=new byte[w*h];
+                int min=255,max=0;
+                for(int y=0;y<h;y++){
+                    stop.ThrowIfCancellationRequested();
+                    int p=(box.Y+y*step/zoom)*source.Width+box.X;
+                    int q=y==0 || y==h-1?p:p+((y&1)==0?-source.Width:source.Width);
+                    int row=0;
+                    for(int x=0;x<w;x++){
+                        int value=zoom==1?data[p+x*step]:(EnlargedQrPixel(data,p,q,x,box.Width)+8)/16;
+                        pixels[y*w+x]=(byte)value;
+                        row+=value;
+                        sum[(y+1)*stride+x+1]=row+sum[y*stride+x+1];
+                        min=Math.Min(min,value);max=Math.Max(max,value);
+                    }
+                }
+                if(max-min<8)continue;
+                int lastRadius=0;
+                foreach(int modules in new[]{40,56,120}){
+                    // Sharpen at the estimated module pitch, then threshold
+                    // against a wider local mean to tolerate light gradients.
+                    int radius=Math.Max(1,(int)Math.Round((double)Math.Min(w,h)/modules));
+                    if(radius==lastRadius)continue;
+                    lastRadius=radius;
+                    var dark=new BitMatrix(w+2*border,h+2*border);
+                    var light=new BitMatrix(w+2*border,h+2*border);
+                    for(int y=0;y<h;y++){
+                        stop.ThrowIfCancellationRequested();
+                        for(int x=0;x<w;x++){
+                            double mid=radius<5?pixels[y*w+x]:QrMean(sum,stride,h,x,y,radius/5);
+                            double v=3*mid-2*QrMean(sum,stride,h,x,y,radius)-QrMean(sum,stride,h,x,y,4*radius);
+                            if(v<0)dark[x+border,y+border]=true;
+                            if(v>0)light[x+border,y+border]=true;
+                        }
+                    }
+                    double scale=(double)step/zoom;
+                    if(DecodeQrPatch(dark,decoder,hints,box,border,scale,results) ||
+                       DecodeQrPatch(light,decoder,hints,box,border,scale,results))break;
+                }
             }
         }
 
@@ -243,7 +324,7 @@ namespace DefuSnap
             LabelAreas(pixels,stride,box,depth+1,areas);
             LabelAreas(pixels,stride,second,depth+1,areas);
         }
-        static void RemainingLabels(LuminanceSource source,List<Hit> results,CancellationToken stop)
+        static List<Rectangle> RemainingLabels(LuminanceSource source,List<Hit> results,CancellationToken stop)
         {
             var whole=new Rectangle(0,0,source.Width,source.Height);
             var areas=new List<Rectangle>();
@@ -279,6 +360,7 @@ namespace DefuSnap
                 center.Offset(box.Location);
                 if(box.Contains(center))results.Add(new Hit{Value=item.Text,Center=center,Format=item.BarcodeFormat.ToString().Replace('_',' ')});
             }
+            return areas;
         }
         static Point CenterOf(Result code,Size size)
         {

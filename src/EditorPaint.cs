@@ -456,6 +456,8 @@ namespace DefuSnap
             if(!string.IsNullOrEmpty(DirectAction) && !selection.IsEmpty && drag==Drag.None){PaintEditorExtras(g);return;}
             if(ShowingDetail)PaintDetail(g);
             if ((drag==Drag.None || drag==Drag.Panel || drag==Drag.Pan || drag==Drag.Slider) && (input==null || EditingNumberNote) && !PickingColor) {
+                if(drag==Drag.ShapeNode && shapeHandle==CornerRadiusHandle && CanRound(decals[active]))
+                    Badge(g,"圆角 "+BoxRadius(decals[active])+"%",new Point(mouse.X+U(14),mouse.Y+U(12)));
                 if(mode==Mode.Polyline && bends.Count>0)Badge(g,"继续点选折点 · 双击或回车结束 · Esc 取消",new Point(monitor.Left+U(20),panoramic?canvas.Top+U(10):monitor.Top+U(10)));
                 if (mode==Mode.Crop) Badge(g,"拖动框选保留范围，松开应用裁剪    Esc 取消",
                     new Point(monitor.Left+(monitor.Width-U(287))/2,panoramic?canvas.Top+U(8):monitor.Top+U(8)));

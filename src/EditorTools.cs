@@ -149,12 +149,12 @@ namespace DefuSnap
         ButtonItem MainTool(string key)
         {
             switch(key){
-                case "Box": return Tool(key,34,"","方框  R",mode==Mode.Box);
-                case "Oval": return Tool(key,34,"","圆框  E",mode==Mode.Oval);
+                case "Box": return Tool(key,34,"","方框  R    拖方点调宽高，拖小圆点调圆角",mode==Mode.Box);
+                case "Oval": return Tool(key,34,"","圆框  E    拖动边角方点调宽高",mode==Mode.Oval);
                 case "Arrow": return Tool(key,34,"","箭头  A",mode==Mode.Arrow);
                 case "Line": return Tool(key,34,"","直线  L    按住 Shift 画水平或竖直线",mode==Mode.Line);
                 case "Dash": return Tool(key,34,"","虚线  D",mode==Mode.Dash);
-                case "Polyline": return Tool(key,34,"","多段折线  B    逐点单击，双击结束",mode==Mode.Polyline);
+                case "Polyline": return Tool(key,34,"","多段折线  B    逐点单击，双击结束后可拖动折点",mode==Mode.Polyline);
                 case "Pen": return Tool(key,34,"","画笔  P",mode==Mode.Pen);
                 case "Text": return Tool(key,34,"","文字  T    单击添加，双击文字重新编辑",mode==Mode.Text);
                 case "Number": return Tool(key,34,"","逐个标序号  J",mode==Mode.Number);
@@ -244,8 +244,16 @@ namespace DefuSnap
                 secondary.Add(Tool("shape2",65,"涂抹","用画笔涂抹",shape==2));
                 if (shape==2) for (int i=0;i<3;i++) secondary.Add(Tool("diam"+i,28,"","画笔直径 "+brushes[i]+" 像素",diameter==i));
                 secondary.Add(Divider());
-                string[] labels={"小格","大格","模糊","波点","晶体","砖纹","全黑"};
-                for (int i=0;i<labels.Length;i++) secondary.Add(Tool("style"+i,51,labels[i],i==6?"使用纯黑完全遮盖":labels[i]+"马赛克",style==i));
+                string[] labels={"小格","大格","模糊","波点","晶体","砖纹","纯色"};
+                for (int i=0;i<labels.Length;i++) secondary.Add(Tool("style"+i,style==6?37:51,labels[i],i==6?"用不透明纯色遮盖，默认黑色":labels[i]+"马赛克",style==i));
+                if(style==6){
+                    secondary.Add(Tool("more",34,"","点击色块自选遮盖颜色",true));
+                    secondary.Add(Tool("uiPick",60,"取色器","点选图片中的颜色作为遮盖色"));
+                    if(shape==0){
+                        secondary.Add(Divider());
+                        secondary.Add(Tool("uiSlider",184,"","拖动调整圆角半径，按矩形短边的 0–50% 计算"));
+                    }
+                }
                 secondary.Add(Divider());
                 secondary.Add(Tool("pick",74,"贴画","添加贴画，可移动、缩放、旋转或复制"));
                 LayerOptions();

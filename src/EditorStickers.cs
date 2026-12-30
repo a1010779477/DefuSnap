@@ -46,7 +46,7 @@ namespace DefuSnap
         readonly List<Bitmap> assets=new List<Bitmap>();
         Decal decalStart;
         bool dragLensSource;
-        bool IsDecalDrag { get { return drag==Drag.Sticker || drag==Drag.Rotate || drag==Drag.Scale || drag==Drag.ArrowBend; } }
+        bool IsDecalDrag { get { return drag==Drag.Sticker || drag==Drag.Rotate || drag==Drag.Scale || drag==Drag.ArrowBend || drag==Drag.ShapeNode; } }
 
         void PruneAssets()
         {
@@ -168,6 +168,9 @@ namespace DefuSnap
         SizeF FrameReach(Decal d)
         {
             if(d.Kind==Mode.Arrow)return ArrowFrameReach(d);
+            // Leave room for both a line's endpoints and the original scale grips.
+            if(EditableShape(d) && !FrameShape(d))
+                return new SizeF(d.Width*scale*.5f+U(12),d.Height*scale*.5f+U(12));
             return new SizeF(d.Width*scale*.5f+U(3),d.Height*scale*.5f+U(3));
         }
         Drag DecalControl(Point p)
@@ -176,24 +179,29 @@ namespace DefuSnap
             Decal d=decals[active];
             if(d.Kind==Mode.Number)return NumberControl(d,p);
             PointF rel=RelativeToDecal(d,p);
+            if(EditableShape(d) && ShapeHandleAt(d,rel)>=0)return Drag.ShapeNode;
             if(d.Kind==Mode.Arrow && ArrowHandleAt(d,rel)>=0)
                 return MoveWholeArrow(d,p,ModifierKeys) ? Drag.Sticker : Drag.ArrowBend;
             var reach=FrameReach(d);
             float w=reach.Width,h=reach.Height;
             if (!d.Guided && Math.Abs(rel.X)<U(10) && Math.Abs(rel.Y+h+U(23))<U(10)) return Drag.Rotate;
+            if(FrameShape(d))return Drag.None;
             if (Math.Abs(Math.Abs(rel.X)-w)<U(8) && Math.Abs(Math.Abs(rel.Y)-h)<U(8)) return Drag.Scale;
             return Drag.None;
         }
-        int DecalHit(Point p)
+        int DecalHit(Point p,bool allTools=false)
         {
             if (!View(selection).Contains(p)) return -1;
             for (int i=decals.Count-1;i>=0;i--)
             {
                 Decal d=decals[i];
                 if(d.Kind==Mode.Repair)continue; // Repairs stay aligned with the underlying pixels.
-                if(mode==Mode.Arrow && d.Kind!=Mode.Arrow)continue;
-                if(mode!=Mode.Select && d.IsMark && mode!=d.Kind)continue;
-                if(mode==Mode.Number && d.Kind!=Mode.Number)continue;
+                if(!allTools){
+                    if(mode==Mode.Arrow && d.Kind!=Mode.Arrow)continue;
+                    if(mode!=Mode.Select && d.IsMark && mode!=d.Kind)continue;
+                    if(mode==Mode.Number && d.Kind!=Mode.Number)continue;
+                    if(mode==Mode.Mask && style==6 && shape!=2 && !SolidFill(d))continue;
+                }
                 PointF rel=RelativeToDecal(d,p);
                 rel.X/=scale;rel.Y/=scale;
                 if(d.Kind==Mode.Number && !String.IsNullOrEmpty(d.NumberNote) &&
@@ -222,6 +230,7 @@ namespace DefuSnap
                 if (decals[i].IsText) textLook=decals[i].Look;
             }
             decalStart=decals[active];
+            if(drag==Drag.ShapeNode)shapeHandle=ShapeHandleAt(decalStart,RelativeToDecal(decalStart,mouse));
             if(ArrowDrag)BeginArrowDrag(ModifierKeys);
             dragLensSource=decalStart.Guided && drag==Drag.Sticker && OnLensSource(decalStart,mouse);
             return true;
@@ -229,6 +238,11 @@ namespace DefuSnap
         void AdjustDecal()
         {
             Decal d=decalStart;
+            if(drag==Drag.ShapeNode){
+                decals[active]=AdjustShape(d);
+                if(SolidFill(d) && shapeHandle==CornerRadiusHandle)maskRadius=decals[active].Value;
+                return;
+            }
             if(drag==Drag.ArrowBend){decals[active]=BendArrow(d);return;}
             PointF c=DecalCenter(d);
             double x=mouse.X-c.X,y=mouse.Y-c.Y,x0=down.X-c.X,y0=down.Y-c.Y;
@@ -256,6 +270,7 @@ namespace DefuSnap
             Decal obj=decals[active];
             if(!MovingLensView(obj) && !SampleMark(ref obj,active)){decals[active]=decalStart;return;}
             decals[active]=obj;
+            if(SolidFill(obj) && obj.Value!=decalStart.Value)SaveToolValue("Radius",obj.Value);
             if(obj.Kind==Mode.Number && obj.Size!=decalStart.Size){
                 numberSize=(int)Math.Round(obj.Size);SaveToolSize();
             }
@@ -333,9 +348,15 @@ namespace DefuSnap
                     using(var guide=new Pen(Color.FromArgb(115,accent),dpi){DashStyle=DashStyle.Dash})
                         g.DrawRectangle(guide,-w,-h,2*w,2*h);
                     ArrowHandles(g,d,p);
-                }else g.DrawRectangle(p,-w,-h,2*w,2*h);
+                }else if(EditableShape(d)){
+                    if(!FrameShape(d))
+                        using(var guide=new Pen(Color.FromArgb(115,accent),dpi){DashStyle=DashStyle.Dash})
+                            g.DrawRectangle(guide,-w,-h,2*w,2*h);
+                    DrawShapeHandles(g,d,p);
+                }
+                else g.DrawRectangle(p,-w,-h,2*w,2*h);
                 if(!d.Guided)g.DrawLine(p,0,-h,0,-h-U(22));
-                for (int i=0;i<4;i++) {
+                if(!FrameShape(d))for (int i=0;i<4;i++) {
                     float x=(i%2==0?w:-w)-U(4), y=(i<2?h:-h)-U(4);
                     g.FillEllipse(Brushes.White,x,y,U(8),U(8));
                     g.DrawEllipse(p,x,y,U(8),U(8));

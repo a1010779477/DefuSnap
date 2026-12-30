@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -25,6 +26,48 @@ namespace DefuSnap
         };
 
         const int MatchGrid=28;
+
+        [StructLayout(LayoutKind.Sequential,CharSet=CharSet.Unicode)]
+        struct LogFont
+        {
+            public int Height,Width,Escapement,Orientation,Weight;
+            public byte Italic,Underline,StrikeOut,Charset,OutPrecision,ClipPrecision,Quality,Pitch;
+            [MarshalAs(UnmanagedType.ByValTStr,SizeConst=32)] public string Name;
+        }
+
+        delegate int VisitFont([In] ref LogFont face,IntPtr metrics,int type,IntPtr data);
+        [DllImport("gdi32.dll",CharSet=CharSet.Unicode)]
+        static extern int EnumFontFamiliesEx(IntPtr dc,ref LogFont filter,VisitFont visit,IntPtr data,uint flags);
+
+        // GDI can enumerate families by script without loading every installed
+        // face on the UI thread. Skip vertical aliases and non-outline faces.
+        static List<string> InstalledFaces(Bitmap canvas,string[] common,bool chinese)
+        {
+            var names=new HashSet<string>(common,StringComparer.OrdinalIgnoreCase);
+            var preferred=new List<string>();
+            var other=new List<string>();
+            using(var g=Graphics.FromImage(canvas)) {
+                var dc=g.GetHdc();
+                try {
+                    // GB2312_CHARSET / ANSI_CHARSET.
+                    var filter=new LogFont {Charset=(byte)(chinese?134:0),Name=""};
+                    EnumFontFamiliesEx(dc,ref filter,delegate(ref LogFont face,IntPtr metrics,int type,IntPtr data){
+                        var name=face.Name;
+                        if((type&4)==0 || String.IsNullOrEmpty(name) || name[0]=='@' || !names.Add(name))return 1;
+                        bool cjk=false;
+                        foreach(char c in name)if(c>='\u3400' && c<='\u9fff'){cjk=true;break;}
+                        (cjk==chinese?preferred:other).Add(name);
+                        return 1;
+                    },IntPtr.Zero,0);
+                } finally {g.ReleaseHdc(dc);}
+            }
+            // Keep recognition bounded even on machines with thousands of fonts.
+            preferred.Sort(StringComparer.OrdinalIgnoreCase);
+            other.Sort(StringComparer.OrdinalIgnoreCase);
+            preferred.AddRange(other);
+            if(preferred.Count>48)preferred.RemoveRange(48,preferred.Count-48);
+            return preferred;
+        }
 
         static byte[] SampleInk(byte[] ink,int stride,Rectangle box)
         {
@@ -123,28 +166,42 @@ namespace DefuSnap
             var rgba=new byte[MatchGrid*MatchGrid*4];
             using(var canvas=new Bitmap(MatchGrid,MatchGrid,PixelFormat.Format32bppArgb))
             using(var format=StringFormat.GenericTypographic) {
-                foreach(string name in chinese?ChineseFaces:WesternFaces) {
-                    try {
-                        using(var face=new FontFamily(name)) {
-                            foreach(var weight in new[]{FontStyle.Regular,FontStyle.Bold}) {
-                                if(!face.IsStyleAvailable(weight))continue;
-                                double error=0,raw=0,mass=0;
-                                for(int i=0;i<n && error<score;i++) {
-                                    double ratio;
-                                    double e=GlyphDifference(samples[i],boxes[i],letters[i],face,weight,canvas,rgba,format,out ratio);
-                                    raw+=e;
-                                    mass+=Math.Min(1.25,Math.Max(.75,ratio));
-                                    // With several Chinese characters, an OCR mistake or a
-                                    // clipped radical should not outweigh all the other fits.
-                                    if(chinese && n>=3 && e>.21 && e<1)e=.21+.35*(e-.21);
-                                    error+=e;
-                                }
-                                if(raw<.36*n && error<score){
-                                    score=error;best=name;style=weight;density=(float)(mass/n);
+                var common=chinese?ChineseFaces:WesternFaces;
+                for(int pass=0;pass<2;pass++) {
+                    IEnumerable<string> candidates=common;
+                    if(pass!=0) {
+                        // Keep confident matches. At least two distinct, legible
+                        // glyphs must support a materially better installed face.
+                        int large=0;
+                        for(int i=0;i<n;i++)if(boxes[i].Height>=16)large++;
+                        if(large<2 || score<(chinese?.23:.15)*n)break;
+                        score=Math.Min(.225*n,.82*score);
+                        format.FormatFlags|=StringFormatFlags.NoFontFallback;
+                        candidates=InstalledFaces(canvas,common,chinese);
+                    }
+                    foreach(string name in candidates) {
+                        try {
+                            using(var face=new FontFamily(name)) {
+                                foreach(var weight in new[]{FontStyle.Regular,FontStyle.Bold}) {
+                                    if(!face.IsStyleAvailable(weight))continue;
+                                    double error=0,raw=0,mass=0;
+                                    for(int i=0;i<n && error<score;i++) {
+                                        double ratio;
+                                        double e=GlyphDifference(samples[i],boxes[i],letters[i],face,weight,canvas,rgba,format,out ratio);
+                                        raw+=e;
+                                        mass+=Math.Min(1.25,Math.Max(.75,ratio));
+                                        // With several Chinese characters, an OCR mistake or a
+                                        // clipped radical should not outweigh all the other fits.
+                                        if(chinese && n>=3 && e>.21 && e<1)e=.21+.35*(e-.21);
+                                        error+=e;
+                                    }
+                                    if(raw<.36*n && error<score){
+                                        score=error;best=name;style=weight;density=(float)(mass/n);
+                                    }
                                 }
                             }
-                        }
-                    } catch(ArgumentException) { /* unavailable family or glyph */ }
+                        } catch(ArgumentException) { /* unavailable family or glyph */ }
+                    }
                 }
             }
             return best;

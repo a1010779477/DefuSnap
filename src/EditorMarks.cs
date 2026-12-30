@@ -84,7 +84,7 @@ namespace DefuSnap
             }
             var previous=Snapshot();
             decals.Add(d);Remember(new Change{Overlay=previous});
-            if(mode==Mode.Lens || mode==Mode.Arrow) active=decals.Count-1;
+            if(mode==Mode.Lens || mode==Mode.Arrow || EditableShape(d)) active=decals.Count-1;
             AppLog.Write("添加标记 "+mode);
         }
         Decal NewVector(Point[] coords)
@@ -98,6 +98,7 @@ namespace DefuSnap
             float w=Math.Max(1,r-l),h=Math.Max(1,b-t);
             if(mode==Mode.Mask) {
                 d.Line=brushes[diameter];
+                d.Value=maskRadius;
                 if(shape==2){w+=d.Line+2;h+=d.Line+2;}
             }
             if(mode==Mode.Lens)d.Shape=lensShape;
@@ -174,6 +175,10 @@ namespace DefuSnap
         static GraphicsPath PathOf(Decal d,bool areaOnly,float extra)
         {
             if(d.Kind==Mode.Arrow)return ArrowArea(d,areaOnly?extra:0);
+            if(d.Kind==Mode.Mask && d.Style==6 && d.Shape==0 && d.Value>0){
+                var box=NodeBox(d);
+                if(box.Width>0 && box.Height>0)return Rounded(box,Math.Min(box.Width,box.Height)*d.Value/100f);
+            }
             var path=new GraphicsPath(FillMode.Winding);
             bool filled=true;
             if(!d.IsMark || d.Kind==Mode.Number){
@@ -192,7 +197,9 @@ namespace DefuSnap
                 path.AddEllipse(-width/2,-width/2,width,width);
             } else {
                 filled=false;
-                if(d.Kind==Mode.Box) path.AddRectangle(r);
+                if(d.Kind==Mode.Box && BoxRadius(d)>0){
+                    using(var round=Rounded(r,Math.Min(r.Width,r.Height)*BoxRadius(d)/100))path.AddPath(round,false);
+                }else if(d.Kind==Mode.Box) path.AddRectangle(r);
                 else if(d.Kind==Mode.Oval)path.AddEllipse(r);
                 else path.AddLines(d.Nodes);
             }
@@ -217,7 +224,9 @@ namespace DefuSnap
                         g.DrawImage(d.Image,-d.Extent.Width/2,-d.Extent.Height/2,d.Extent.Width,d.Extent.Height);
                         g.Restore(s);
                     } else if(d.Kind==Mode.Mask){
-                        if(d.Style==6)g.FillPath(Brushes.Black,clip);
+                        if(d.Style==6){
+                            using(var fill=new SolidBrush(Color.FromArgb(255,d.Tint)))g.FillPath(fill,clip);
+                        }
                         else using(var hatch=new HatchBrush(HatchStyle.LargeCheckerBoard,Color.FromArgb(197,annotationInk),Color.FromArgb(161,Color.White)))
                             g.FillPath(hatch,clip);
                     }

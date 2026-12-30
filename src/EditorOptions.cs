@@ -9,17 +9,20 @@ namespace DefuSnap
         ButtonItem slider;
         int initialValue;
         Decal initialMark;
-        int SliderMin {get{return mode==Mode.Number?14:mode==Mode.Eraser?4:1;}}
-        int SliderMax {get{return mode==Mode.Number?240:mode==Mode.Eraser?180:32;}}
-        int SliderValue {get{return mode==Mode.Number?numberSize:mode==Mode.Eraser?eraseSize:stroke;}}
+        int SliderMin {get{return mode==Mode.Mask?0:mode==Mode.Number?14:mode==Mode.Eraser?4:1;}}
+        int SliderMax {get{return mode==Mode.Mask?50:mode==Mode.Number?240:mode==Mode.Eraser?180:32;}}
+        int SliderValue {get{return mode==Mode.Mask?maskRadius:mode==Mode.Number?numberSize:mode==Mode.Eraser?eraseSize:stroke;}}
+        int SliderInset {get{return U(mode==Mode.Mask?47:12);}}
         void SetSliderValue(int n)
         {
             if(mode==Mode.Number)numberSize=n;
+            else if(mode==Mode.Mask)maskRadius=n;
             else if(mode==Mode.Eraser)eraseSize=n;
             else stroke=n;
             if(MarkSelected){
                 var d=decals[active];
                 if(d.Kind==Mode.Number)d.Size=n;
+                else if(d.Kind==Mode.Mask)d.Value=n;
                 else d.Line=n;
                 decals[active]=d;
             }
@@ -33,7 +36,7 @@ namespace DefuSnap
         }
         void UpdateSlider()
         {
-            int left=slider.R.X+U(12),right=slider.R.Right-U(54);
+            int left=slider.R.X+SliderInset,right=slider.R.Right-U(54);
             double f=Bound(mouse.X-left,0,right-left)/(double)Math.Max(1,right-left);
             SetSliderValue(SliderMin+(int)Math.Round((SliderMax-SliderMin)*f));Invalidate();
         }
@@ -46,12 +49,14 @@ namespace DefuSnap
                     var prev=Snapshot();prev[active]=initialMark;Remember(new Change{Overlay=prev});
                 }
             }
-            if(commit)SaveToolSize();
+            if(commit && mode==Mode.Mask)SaveToolValue("Radius",maskRadius);
+            else if(commit)SaveToolSize();
             slider=null;
         }
         void PaintSlider(Graphics g,Rectangle r,float hover)
         {
-            float a=r.X+U(12),b=r.Right-U(54);
+            if(mode==Mode.Mask)Label(g,"圆角",new Rectangle(r.X,r.Y,U(36),r.Height),dark,13);
+            float a=r.X+SliderInset,b=r.Right-U(54);
             float y=r.Top+r.Height*.5f;
             float x=a+(b-a)*(Bound(SliderValue,SliderMin,SliderMax)-SliderMin)/(SliderMax-SliderMin);
             using(var pen=new Pen(edge,Math.Max(2,U(5))){StartCap=LineCap.Round,EndCap=LineCap.Round}){
@@ -64,7 +69,7 @@ namespace DefuSnap
             }
             g.FillEllipse(Brushes.White,x-radius,y-radius,radius*2,radius*2);
             using(var pen=new Pen(accent,Math.Max(1,U(2))))g.DrawEllipse(pen,x-radius,y-radius,radius*2,radius*2);
-            Label(g,SliderValue+" px",new Rectangle(r.Right-U(49),r.Y,U(47),r.Height),dark,12,true);
+            Label(g,SliderValue+(mode==Mode.Mask?"%":" px"),new Rectangle(r.Right-U(49),r.Y,U(47),r.Height),dark,12,true);
         }
         void AddPalette()
         {

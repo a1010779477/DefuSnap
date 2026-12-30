@@ -9,6 +9,7 @@ namespace DefuSnap
     internal sealed partial class EditorForm
     {
         int stroke=4,lensZoom=1,lensShape=1;
+        int maskRadius;
         bool guidedLens;
         int numberNext=1,numberSize=42,numberFormat;
         static readonly string[] numberStyles={"实心圆","圆圈","(1)","a b c","A B C","1 2 3"};
@@ -149,6 +150,9 @@ namespace DefuSnap
             else if(tool==Mode.Mask){
                 int index=Array.IndexOf(brushes,size);diameter=index<0?1:index;
                 shape=Preference("Mask.Shape",0,2);style=Preference("Mask.Style",0,6);
+                // Old masks were solid black, independent of the annotation pen.
+                ink=toolDefaults.ContainsKey("Mask.Ink") && ink.A==255?ink:Color.Black;
+                maskRadius=Preference("Mask.Radius",0,50);
             }
             else stroke=size>=1 && size<=32?size:preferredStroke;
             if(tool==Mode.Arrow)arrowStyle=preferredArrow;
@@ -202,8 +206,8 @@ namespace DefuSnap
                 if(key=="txtOutline")next.Outline=color;
                 SetLook(next,key);
             }else{
-                ink=color;
-                SaveToolValue("Ink",color.ToArgb());
+                ink=mode==Mode.Mask?Color.FromArgb(255,color):color;
+                SaveToolValue("Ink",ink.ToArgb());
                 if(MarkSelected) {
                     Decal d=decals[active];d.Tint=ink;ModifyMark(d);
                 }
@@ -213,7 +217,7 @@ namespace DefuSnap
         void LoadMarkStyle(Decal d)
         {
             ink=d.Tint;
-            if(d.Kind==Mode.Mask){style=d.Style;shape=d.Shape;diameter=Math.Max(0,Array.IndexOf(brushes,d.Line));}
+            if(d.Kind==Mode.Mask){style=d.Style;shape=d.Shape;maskRadius=d.Value;diameter=Math.Max(0,Array.IndexOf(brushes,d.Line));}
             else if(d.Kind==Mode.Number){numberSize=Bound((int)Math.Round(d.Size),14,240);numberFormat=d.Style;}
             else if(d.Kind==Mode.Lens){lensShape=d.Shape;lensZoom=d.Value;stroke=d.Line;guidedLens=d.Guided;}
             else if(d.Kind==Mode.Arrow){arrowStyle=ArrowStyle(d);stroke=d.Line;}

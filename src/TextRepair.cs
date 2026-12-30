@@ -571,7 +571,8 @@ namespace DefuSnap
                             mask.SmoothingMode=SmoothingMode.AntiAlias;
                             FillLetters(mask,path,Color.White,extra);
                         }
-                        Soften(layer,palette==null?layout.Softness:Math.Max(.22f,layout.Softness),color,palette);
+                        Soften(layer,palette==null?layout.Softness:Math.Max(.22f,layout.Softness),color,palette,
+                            pixels==0?layout.SmallInkContrast:0);
                         g.DrawImageUnscaled(layer,0,0);
                     }
                 } else FillLetters(g,path,color,extra);
@@ -607,7 +608,7 @@ namespace DefuSnap
         }
 
         // Only diffuse the new coverage, never the photograph behind it.
-        static void Soften(Bitmap layer,float amount,Color ink,int[] palette)
+        static void Soften(Bitmap layer,float amount,Color ink,int[] palette,int smallInkContrast)
         {
             int w=layer.Width,h=layer.Height,k=(int)(amount*80);
             var r=new Rectangle(0,0,w,h);
@@ -627,6 +628,17 @@ namespace DefuSnap
                     data[i]=palette!=null?palette[alpha[i]]:rgb|(((alpha[i]*ink.A+127)/255)<<24);
                 Copy(layer,r,data,false);
                 return;
+            }
+            if(smallInkContrast>0) {
+                // The antialiased path already has soft edges. Limit the second
+                // filter to the excess contrast of this particular replacement.
+                long mass=0,energy=0;
+                foreach(int pixel in data) {
+                    int a=(int)((uint)pixel>>24);
+                    if(a<8)continue;
+                    mass+=a;energy+=a*a;
+                }
+                if(mass>0)k=Math.Min(k,Math.Max(0,((int)(energy/mass)-smallInkContrast)/2));
             }
             for(int i=0;i<data.Length;i++) {
                 int a=i%w==0?0:(int)((uint)data[i-1]>>24);

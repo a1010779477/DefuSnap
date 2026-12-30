@@ -32,7 +32,8 @@ namespace DefuSnap
         PointF inputAnchor;
         int editing=-1,inputSize;
         bool TextSelected { get { return active>=0 && decals[active].IsText; } }
-        bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Arrow || mode==Mode.Sticker || mode==Mode.Text || mode==Mode.Number || (active>=0 && decals[active].IsMark); } }
+        bool CanSelectObject { get { return mode==Mode.Select || mode==Mode.Arrow || (EditableShape(mode) && bends.Count==0) ||
+            (mode==Mode.Mask && style==6 && shape!=2) || mode==Mode.Sticker || mode==Mode.Text || mode==Mode.Number || (active>=0 && decals[active].IsMark); } }
 
         static Font CaptionFont(TextLook look,float px)
         {
@@ -104,6 +105,7 @@ namespace DefuSnap
             RestoreToolStyle(Mode.Text);
             inputAnchor=start;
             OpenInput("");
+            input.MouseDown+=EmptyCaptionDown;
         }
         void EditCaption()
         {
