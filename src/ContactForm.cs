@@ -24,7 +24,7 @@ namespace DefuSnap
         {
             group=joinGroup;
             subject=group?"群聊":"一得";
-            caption=group?"群号":"抖音号";
+            caption=group?"群号（抖音）":"抖音号";
             ActionText="一键复制"+caption;
             Id=group?"621808125040":"152366112";
             Text = group?"加入群聊":"联系作者";
