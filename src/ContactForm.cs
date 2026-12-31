@@ -35,7 +35,7 @@ namespace DefuSnap
             BackColor = SnapUi.Surface;
             DoubleBuffered = true;
             ClientSize = u.R(0,0,606,370).Size;
-            AccessibleDescription = (group?"群号":"作者抖音号")+Id+"。"+(group?Invitation:Note);
+            AccessibleDescription = (group?"群号（抖音）":"作者抖音号")+Id+"。"+(group?Invitation:Note);
             source=typeof(ContactForm).Assembly.GetManifestResourceStream(group?"Defu.Group.jpg":"Defu.Author.jpg");
             if(source!=null)card=Image.FromStream(source);
             copy=u.Button(this,ActionText,"copy","primary",u.R(334,281,244,46),CopyNumber);
@@ -45,7 +45,7 @@ namespace DefuSnap
             number=new TextBox {
                 ReadOnly=true, Text=Id, BackColor=SnapUi.Surface, ForeColor=SnapUi.Ink,
                 BorderStyle=BorderStyle.None, Font=u.Title, Width=u.P(215), Left=u.P(334),
-                AccessibleName=group?"群号":"作者抖音号", ShortcutsEnabled=true
+                AccessibleName=group?"群号（抖音）":"作者抖音号", ShortcutsEnabled=true
             };
             number.Top=u.P(241)-number.Height/2;
             Controls.Add(number);
@@ -121,7 +121,7 @@ namespace DefuSnap
             for(int i=0;i<lines.Length;i++)
                 u.Text(g,lines[i]+(i+1<lines.Length?"，":""),u.Normal,SnapUi.Ink,u.R(334,(group?96:108)+i*25,254,25));
             using(var line=new Pen(SnapUi.Line))g.DrawLine(line,u.P(334),u.P(180),u.P(578),u.P(180));
-            u.Text(g,group?"群号":"作者抖音号",u.Mid,SnapUi.Muted,u.R(334,195,228,24));
+            u.Text(g,group?"群号（抖音）":"作者抖音号",u.Mid,SnapUi.Muted,u.R(334,195,228,24));
         }
 
         protected override void Dispose(bool disposing) {
