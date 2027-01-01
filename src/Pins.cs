@@ -12,6 +12,7 @@ namespace DefuSnap
         public event Action<int,Bitmap> EditRequested;
         public event Action HideHintsRequested;
         internal event Action DragLinkRequested;
+        internal event Func<bool,bool> HoldRequested;
         internal bool LinkDrag;
         internal readonly List<PinnedPage> Pages = new List<PinnedPage>();
         readonly Dictionary<int,PinWindow> windows = new Dictionary<int,PinWindow>();
@@ -21,7 +22,7 @@ namespace DefuSnap
         readonly ContextMenuStrip menu = new ContextMenuStrip { ShowImageMargin = false };
         bool suspended, disposed, reveal, dragging, beforeSuspend, resume;
         int nextId, style;
-        bool showHints = true, capturing, rackEnabled;
+        bool showHints = true, capturing, rackEnabled, allowEmptyRack;
         bool topmost = true, pinToRack;
         internal bool ShowShadow=true;
         internal PinBorder Border=new PinBorder();
@@ -63,7 +64,8 @@ namespace DefuSnap
                     reveal=resume=beforeSuspend=false;
                     // The settings preview may still be borrowing the rack pages.
                     ClosePreview();
-                    strip.Dismiss();
+                    strip.Held=false;
+                    strip.Collapse();
                     Pages.RemoveAll(page=>{
                         if(Floating(page))return false;
                         strip.Forget(page);
@@ -76,6 +78,23 @@ namespace DefuSnap
                 }
                 RefreshVisibility();
             }
+        }
+        // The desktop app may be started in the tray with no pages. An enabled
+        // rack must still accept the hot edge and shortcut. No images are restored.
+        internal void EnableEmptyRack(bool enabled,bool? restoreHold=null)
+        {
+            if(disposed || PreviewOnly || (enabled==allowEmptyRack && !restoreHold.HasValue))return;
+            allowEmptyRack=enabled;
+            if(!enabled || !RackEnabled)strip.Held=false;
+            else if(restoreHold.HasValue)strip.Held=restoreHold.Value;
+            RefreshVisibility();
+        }
+        internal bool RackHeld {get{return strip.Held;}}
+        internal bool RequestHold(bool value)
+        {
+            if(!Active || !RackEnabled || capturing || PreviewOnly)return false;
+            var handler=HoldRequested;
+            return handler==null || handler(value);
         }
         public bool ShowHints {
             get { return showHints; }
@@ -123,7 +142,8 @@ namespace DefuSnap
                 RefreshVisibility();
             }
         }
-        internal bool Active { get { return !disposed && !suspended && !dragging && previewShelf == null && Pages.Count > 0; } }
+        internal bool Active { get { return !disposed && !suspended && !dragging && previewShelf == null &&
+            (Pages.Count>0 || (allowEmptyRack && RackEnabled)); } }
         public int Style {
             get { return style; }
             set {
@@ -151,7 +171,7 @@ namespace DefuSnap
             strip = new PinStrip(this);
             if (demo) clock.Interval = 32;
             else strip.VisibleChanged += delegate {
-                if (!disposed) clock.Interval = strip.Visible ? 50 : 16;
+                if (!disposed) SetPollInterval();
             };
             clock.Tick += delegate {
                 if (!Active || !RackEnabled || menu.Visible || capturing) return;
@@ -160,6 +180,7 @@ namespace DefuSnap
             };
             menu.Closed += delegate { if (Active) strip.Delay(700); };
         }
+        void SetPollInterval(){clock.Interval=strip.Visible?50:Pages.Count==0?100:16;}
         void RefreshVisibility()
         {
             if (disposed) return;
@@ -174,8 +195,9 @@ namespace DefuSnap
                     pendingFront=0;
                 }
                 if (!RackEnabled) { clock.Stop(); return; }
+                if(!PreviewOnly)SetPollInterval();
                 clock.Start();
-                if (reveal || resume) {
+                if (reveal || resume || (strip.Held && !strip.Visible)) {
                     bool first = reveal;
                     reveal = resume = false;
                     strip.Open(first);
@@ -390,7 +412,7 @@ namespace DefuSnap
             }
             strip.Forget(page);
             page.Dispose();
-            if (Pages.Count == 0) RefreshVisibility();
+            if (Pages.Count == 0) {strip.Collapse();RefreshVisibility();}
             else if (strip.Visible) strip.Draw();
         }
         internal void Menu(PinnedPage page, PinGlass sender, Point position)
@@ -509,11 +531,13 @@ namespace DefuSnap
             windows.Clear();
             if (!borrowed) foreach (var page in Pages) page.Dispose();
             Pages.Clear();
+            strip.Collapse();
             reveal = resume = beforeSuspend = false; RefreshVisibility();
         }
         public void Dispose()
         {
             if (disposed) return;
+            allowEmptyRack=false;
             ClearPages();
             disposed = true;
             clock.Dispose(); menu.Dispose(); strip.Dispose(); drops.Dispose();

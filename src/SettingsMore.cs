@@ -199,7 +199,7 @@ namespace DefuSnap {
             rackBox=GlobalRow(host,"晾衣架",168,defaults.Rack,out rackToggle);
             ocrBox=GlobalRow(host,"只识别文字，不存图",213,defaults.Ocr,out ocrToggle);
             savedAccess=Access.Encode();
-            Caption(host,"右侧开关可释放全局键。调出晾衣架前，请先在「钉图设置」开启并挂图。",9,251,540,27,u.Small,SnapUi.Muted);
+            Caption(host,"右侧开关可释放全局键。调出晾衣架前，请先在「钉图设置」打开「开启晾衣架」。",9,251,540,27,u.Small,SnapUi.Muted);
             Caption(host,"双击钉图",9,293,220,34,u.Strong,SnapUi.Ink);
             closePin=u.Button(host,"关闭钉图","","record",u.R(320,291,109,36),delegate{DoubleAction(false);});
             editPin=u.Button(host,"进入编辑","","normal",u.R(437,291,110,36),delegate{DoubleAction(true);});

@@ -9,11 +9,11 @@ using System.Threading;
 using Microsoft.Win32;
 using Timer = System.Windows.Forms.Timer;
 [assembly:AssemblyTitle("一得截图工具")]
-[assembly:AssemblyInformationalVersion("2.7.0")]
-[assembly:AssemblyDescription("一得截图工具 2.7.0 正式版")]
+[assembly:AssemblyInformationalVersion("2.8.0")]
+[assembly:AssemblyDescription("一得截图工具 2.8.0 正式版")]
 [assembly:AssemblyProduct("一得截图工具")]
-[assembly:AssemblyVersion("2.7.0.0")]
-[assembly:AssemblyFileVersion("2.7.0.0")]
+[assembly:AssemblyVersion("2.8.0.0")]
+[assembly:AssemblyFileVersion("2.8.0.0")]
 
 namespace DefuSnap
 {
@@ -29,11 +29,21 @@ namespace DefuSnap
             bool quiet = Array.Exists(args, a=>a=="--tray");
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
+            string[] files;bool fromShell;
+            try{files=ImageInbox.Parse(args,out fromShell);}
+            catch(ArgumentException e){Error(e.Message);return;}
+            bool direct=files!=null && ImageInbox.IsDropLaunch(args);
             bool primary;
             using(var gate=new Mutex(true,StoragePaths.Current.MutexName,out primary))
             using(var show=new EventWaitHandle(false, EventResetMode.AutoReset, StoragePaths.Current.ShowName))
             {
-                if(!primary) {if(!quiet)show.Set();return;}
+                if(!primary) {
+                    if(files!=null){
+                        if(!ImageInbox.Forward(StoragePaths.Current.RunName,files,fromShell,direct))
+                            Error("未能把图片交给正在运行的一得截图工具。请稍后重试，或先退出正在运行的版本。");
+                    }else if(!quiet)show.Set();
+                    return;
+                }
                 Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
                 AppLog.Start(Program.DataFolder);
                 AppTheme.SetDark(SnapContext.ReadNightMode(Path.Combine(DataFolder,"options.ini")));
@@ -41,9 +51,10 @@ namespace DefuSnap
                     AppLog.Fault("界面异常",e.Exception);Error(e.Exception.Message);
                 };
                 try{
+                    using(var inbox=new ImageInbox(StoragePaths.Current.RunName,files,fromShell,direct))
                     using(var session=new SessionWindow())
                     using(var monitor=new HealthMonitor())
-                    using(var app=new SnapContext(show,quiet)) Application.Run(app);
+                    using(var app=new SnapContext(show,quiet || files!=null,inbox)) Application.Run(app);
                     AppLog.End();
                 }catch(Exception ex){AppLog.Crash("主程序异常",ex);Error(ex.Message);}
             }
@@ -143,6 +154,8 @@ namespace DefuSnap
         readonly ContextMenuStrip menu=new ContextMenuStrip();
         readonly Icon mark=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         readonly Timer activate=new Timer();
+        readonly TaskbarImageDrop taskbarDrop;
+        readonly ImageInbox imageInbox;
         readonly Timer delay=new Timer();
         long captureAt;
         readonly Timer settle=new Timer{Interval=7000};
@@ -190,11 +203,12 @@ namespace DefuSnap
         }
         SettingsForm settings;
         EditorForm editor;
+        CollageForm droppedCollage;
         LongForm rolling;
         ToolStripMenuItem snap,clipboardPin;
         bool showingDialog,exiting,captureSession,committingSettings;
         string hint=null;
-        bool Busy {get{return committingSettings || restoringMenu || countdown!=null || delay.Enabled || editor!=null || rolling!=null;}}
+        bool Busy {get{return loadingImage || committingSettings || restoringMenu || countdown!=null || delay.Enabled || editor!=null || rolling!=null;}}
         string RunCommand {get{return "\""+Application.ExecutablePath+"\" --tray";}}
         bool Startup{
             get{using(var k=Registry.CurrentUser.OpenSubKey(StartupPath))return k!=null && string.Equals(k.GetValue(RunName) as string,RunCommand,StringComparison.OrdinalIgnoreCase);}
@@ -205,11 +219,12 @@ namespace DefuSnap
                 else k.DeleteValue(RunName,false);
             }
         }
-        public SnapContext(EventWaitHandle show,bool quiet)
+        public SnapContext(EventWaitHandle show,bool quiet,ImageInbox inbox)
         {
             string path=Program.DataFolder;
             Directory.CreateDirectory(path);
             optionsFile=Path.Combine(path,"options.ini");
+            bool rackHeld=false;
             if(!StoragePaths.Current.Portable)ReleasePreferences.ImportNewSettings(path,optionsFile);
             store=new HistoryStore(HistoryStore.InitialFolder(path));
             if(File.Exists(optionsFile)){
@@ -240,6 +255,7 @@ namespace DefuSnap
                         quickCapture=ReadQuickCapture(data);
                         pins.LinkDrag=ReadRackLink(data);
                         hoverCode=ReadHoverCode(data);
+                        rackHeld=ReadRackHold(data);
                         if(data.Length>18)watermark=TimeWatermark.Parse(data[18]);
                         if(data.Length>19)otherWatermark=CustomWatermark.Parse(data[19]);
                     }
@@ -254,8 +270,7 @@ namespace DefuSnap
             ball=new QuickBall(BallCommand,SaveButtons,quick.Slots,quick){Transparency=ballFade};
             pins.SetDefaults(pinTop,pinToRack);
             pins.Style=pinStyle;pins.SetLayout(pinOffset,pinPercent);
-            pins.HideHintsRequested+=delegate{SaveRackControls(true);};
-            pins.DragLinkRequested+=delegate{SaveRackControls(false);};
+            StartRack(rackHeld);
             pins.PlacementRequested+=SavePlacement;
             pins.EditRequested+=delegate(int id,Bitmap bitmap){
                 if(Busy || showingDialog || exiting){bitmap.Dispose();return;}
@@ -296,8 +311,15 @@ namespace DefuSnap
                 bool background=settings==null || !settings.Visible || settings.WindowState==FormWindowState.Minimized;
                 ThreadPool.QueueUserWorkItem(delegate{IdleMemory.AfterUse(background);});
             };
-            activate.Interval=500;
-            activate.Tick+=delegate{if(show.WaitOne(0))ShowSettings();};
+            imageInbox=inbox;
+            taskbarDrop=new TaskbarImageDrop(ReceiveDrop);
+            activate.Interval=inbox.Ready?15:500;
+            activate.Tick+=delegate{
+                activate.Interval=500;
+                if(show.WaitOne(0))ShowSettings();
+                WindowImageDrop.AttachOpenForms(ReceiveDrop);
+                if(inbox.Ready)OpenPendingImages(inbox);
+            };
             activate.Start();
             if(!quiet) ShowSettings();
             else if(shortcutWarning!=null || hint!=null)tray.ShowBalloonTip(5000,"一得截图工具",shortcutWarning??hint,ToolTipIcon.Warning);
@@ -374,14 +396,16 @@ namespace DefuSnap
         internal static bool ReadQuickCapture(string[] data){return data.Length>20 && data[20]=="1";}
         internal static bool ReadRackLink(string[] data){return data.Length>21 && data[21]=="1";}
         internal static bool ReadHoverCode(string[] data){return data.Length>22 && data[22]=="1";}
+        internal static bool ReadRackHold(string[] data){return data.Length>23 && data[23]=="1";}
         internal static bool ReadCaptureGuides(string[] data){return data.Length<=16 || data[16]!="0";}
         internal static bool ReadAutoDetect(string[] data){return data.Length<=15 || data[15]!="0";}
-        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null,bool? linkDrag=null,bool? hoverResult=null){
+        string[] Options(Keys key,int count,int quality,bool enabled,int style,int offset,int percent,bool hints,bool rack,bool copy,bool floating,string folder,string extra,PinPosition location=null,AccessKeys shortcuts=null,bool? detect=null,bool? guides=null,bool? night=null,TimeWatermark stamp=null,CustomWatermark other=null,bool? quickMode=null,bool? linkDrag=null,bool? hoverResult=null,bool? rackHeld=null){
             return new string[]{((int)key).ToString(),count.ToString(),quality.ToString(),enabled?"1":"0",
                 style.ToString(),offset.ToString(),percent.ToString(),hints?"1":"0",rack?"1":"0",copy?"1":"0",floating?"1":"0",
                 StoragePaths.Current.EncodeHistory(folder),extra,(location??pins.Landing).Encode(),(shortcuts??access).Encode(),(detect??autoDetect)?"1":"0",
                 (guides??captureGuides)?"1":"0",(night??AppTheme.Dark)?"1":"0",(stamp??watermark).Encode(),(other??otherWatermark).Encode(),
-                (quickMode??quickCapture)?"1":"0",(linkDrag??pins.LinkDrag)?"1":"0",(hoverResult??hoverCode)?"1":"0"};
+                (quickMode??quickCapture)?"1":"0",(linkDrag??pins.LinkDrag)?"1":"0",(hoverResult??hoverCode)?"1":"0",
+                enabled && rack && (rackHeld??pins.RackHeld)?"1":"0"};
         }
         void CommitSettings(string temp){
             if(File.Exists(optionsFile))File.Replace(temp,optionsFile,null);
@@ -404,21 +428,29 @@ namespace DefuSnap
             }
             return true;
         }
-        void SaveRackControls(bool hideHints){
-            if((hideHints && !pins.ShowHints) || showingDialog || Busy || committingSettings || exiting)return;
-            bool link=hideHints ? pins.LinkDrag : !pins.LinkDrag;
+        void StartRack(bool held){
+            pins.EnableEmptyRack(pinsEnabled,held);
+            pins.HideHintsRequested+=delegate{SaveRackControls(true);};
+            pins.DragLinkRequested+=delegate{SaveRackControls(false);};
+            pins.HoldRequested+=value=>SaveRackControls(false,value);
+        }
+        bool SaveRackControls(bool hideHints,bool? held=null){
+            if((hideHints && !pins.ShowHints) || showingDialog || Busy || committingSettings || exiting)return false;
+            bool link=hideHints || held.HasValue ? pins.LinkDrag : !pins.LinkDrag;
             string temp=optionsFile+".tmp";
             try{
                 // Write only the committed settings. Never persist unfinished form edits.
-                File.WriteAllLines(temp,Options(hotkey,limit,Exporter.Quality,pinsEnabled,pinStyle,pinOffset,pinPercent,!hideHints && pins.ShowHints,pins.RackEnabled,autoText,ballEnabled,store.Folder,committedExtra,linkDrag:link));
+                File.WriteAllLines(temp,Options(hotkey,limit,Exporter.Quality,pinsEnabled,pinStyle,pinOffset,pinPercent,!hideHints && pins.ShowHints,pins.RackEnabled,autoText,ballEnabled,store.Folder,committedExtra,linkDrag:link,rackHeld:held));
                 CommitSettings(temp);
                 if(hideHints){
                     pins.ShowHints=false;
                     if(settings!=null)settings.ReflectHiddenHints();
                 }else pins.LinkDrag=link;
+                return true;
             }catch(Exception ex){
                 try{File.Delete(temp);}catch{}
                 Program.Error("未能保存晾衣架设置。"+ex.Message);
+                return false;
             }
         }
         string Apply(Keys key,bool startup,int count,int quality,bool enabled,int style)
@@ -479,6 +511,7 @@ namespace DefuSnap
             LoadExtra(settings.Extra,key,enabled);ball.Transparency=ballFade;
             pins.RackEnabled=settings.Rack;pins.SetDefaults(pinTop,pinToRack);SyncShelf();AppLog.Write("保存设置"+(move?" · 切换历史目录":""));
             pinsEnabled=enabled;pinStyle=style;pins.ShowHints=settings.PinHints;
+            pins.EnableEmptyRack(enabled);
             pinOffset=settings.PinOffset;pinPercent=settings.PinPercent;
             pins.SetLayout(pinOffset,pinPercent);
             if(!enabled)pins.Clear();
@@ -528,6 +561,7 @@ namespace DefuSnap
             try{
                 using(f){
                     f.Icon=mark;
+                    if(f is SnapForm)WindowImageDrop.Attach(f,ReceiveDrop);
                     Form owner=(Form)editor??(Form)settings;
                     if(owner!=null && owner.Visible && owner.WindowState!=FormWindowState.Minimized){ f.TopMost=owner.TopMost;f.ShowDialog(owner);}
                     else f.ShowDialog();
@@ -547,23 +581,83 @@ namespace DefuSnap
             pins.Suspended=exiting || (captureSession ? desktopPins.HideDuringCapture : Busy || showingDialog);
             pins.Capturing=captureSession && !exiting;
         }
-        void Pictures(string[] files)
+        void PrepareCollage(CollageForm form){
+            form.PieceClock=watermark;
+            form.PieceMark=otherWatermark;
+        }
+        void ReceiveDrop(string[] files){
+            if(exiting || files==null || files.Length==0)return;
+            if(!imageInbox.Drop(files)){
+                tray.ShowBalloonTip(3000,"一得截图工具","未能接收图片，请稍后再试。",ToolTipIcon.Warning);
+                return;
+            }
+            // Return to OLE before opening any modal editor or collage.
+            if(Busy || showingDialog){
+                tray.ShowBalloonTip(3000,"已接收图片","结束当前操作后，将自动打开新图片。",ToolTipIcon.Info);
+            }
+            activate.Interval=15;
+        }
+        void Pictures(string[] files){
+            if(files==null)ShowPictures(null,false);
+            else ReceiveDrop(files);
+        }
+        void ShowPictures(string[] files,bool external)
         {
             if(showingDialog || Busy || exiting)return;
-            AppLog.Write(files==null?"打开图片功能":"拖入图片");
+            AppLog.Write(external?"打开多张图片":"打开图片功能");
             Bitmap image=null;string[] collage=null;
             var picker=files==null?new ImageImportForm():new ImageImportForm(files);
+            if(external){picker.ShowInTaskbar=true;picker.StartPosition=FormStartPosition.CenterScreen;}
             picker.EditRequested+=delegate(Bitmap b){image=b;};
             picker.CollageRequested+=delegate(string[] selection){collage=selection;};
             Modal(picker);
             if(image!=null)OpenPicture(image,null);
-            else if(collage!=null && collage.Length>=2){
-                var window=new CollageForm(collage);
-                Bitmap output=null;
-                Modal(window,delegate{output=window.TakeResult();});
-                if(output==null)return;
-                if(window.SavedDirectly)Publish(output,null,false,true);
-                else OpenPicture(output,null,true);
+            else if(collage!=null && collage.Length>=2)OpenCollage(collage,false);
+        }
+        void OpenCollage(string[] collage,bool direct){
+            var window=new CollageForm(collage);
+            PrepareCollage(window);
+            if(direct){
+                ShowDroppedCollage(window);
+                return;
+            }
+            Bitmap output=null;
+            Modal(window,delegate{output=window.TakeResult();});
+            if(output==null)return;
+            if(window.SavedDirectly)Publish(output,null,false,true);
+            else OpenPicture(output,null,true);
+        }
+        void ShowDroppedCollage(CollageForm window){
+            AppLog.Write("打开拖入拼图");
+            var parent=settings!=null && settings.Visible && settings.Enabled?settings:null;
+            droppedCollage=window;
+            showingDialog=true;
+            Action release=delegate{
+                if(droppedCollage!=window)return;
+                droppedCollage=null;
+                showingDialog=false;
+                if(parent!=null && !parent.IsDisposed && !exiting)parent.Enabled=true;
+                if(!exiting)SyncShelf();
+            };
+            try{
+                window.Icon=mark;
+                WindowImageDrop.Attach(window,ReceiveDrop);
+                window.FormClosed+=delegate{
+                    release();
+                    if(exiting || window.DialogResult!=DialogResult.OK)return;
+                    var output=window.TakeResult();
+                    if(window.SavedDirectly)Publish(output,null,false,true);
+                    else OpenPicture(output,null,true);
+                };
+                window.Disposed+=delegate{release();};
+                if(parent!=null)parent.Enabled=false;
+                SyncShelf();
+                window.ShowDropped();
+            }catch(Exception ex){
+                release();
+                window.Dispose();
+                AppLog.Fault("拖入拼图 · 打开窗口",ex);
+                if(!exiting)Program.Error("拼图窗口未能打开，请重新拖入图片。");
             }
         }
         HistoryForm historyWindow;
@@ -577,7 +671,7 @@ namespace DefuSnap
                 return;
             }
             Bitmap edit=null;string[] selected=null;
-            var dialog=new HistoryForm(store,Program.Copy){PinsEnabled=pinsEnabled,Icon=mark,DirectOcr=delegate{return autoText;}};
+            var dialog=new HistoryForm(store,Program.Copy){PinsEnabled=pinsEnabled,Icon=mark,PrepareCollage=PrepareCollage,DirectOcr=delegate{return autoText;}};
             dialog.Renamed+=delegate(string from,string to){
                 var names=new System.Collections.Generic.Dictionary<string,string>(StringComparer.OrdinalIgnoreCase){{from,to}};
                 foreach(var page in pins.Pages)page.RemapHistory(names);
@@ -600,6 +694,7 @@ namespace DefuSnap
             }
             // Only the picker opened inside a running editor needs a modal owner.
             historyWindow=dialog;
+            WindowImageDrop.Attach(dialog,ReceiveDrop);
             dialog.FormClosed+=delegate{historyWindow=null;finish();ScheduleCleanup();};
             try{dialog.ShowFront();}
             catch{historyWindow=null;dialog.Dispose();throw;}
@@ -689,7 +784,7 @@ namespace DefuSnap
             Rectangle requested=Rectangle.Empty;int direction=0;
             SyncShelf();
             Attach(editor,pin,label,collage);
-            if(isLong)editor.MakeImageWindow();
+            if(isLong){editor.MakeImageWindow();WindowImageDrop.Attach(editor,ReceiveDrop);}
             if(longRegion.HasValue){editor.TopMost=true;editor.LongCaptureRegion=longRegion;}
             if(editor.DirectAction==null && !string.IsNullOrEmpty(action))editor.SetInitialShape(action);
             editor.LongRequested+=delegate(Rectangle selected,int axis){requested=selected;direction=axis;};
@@ -787,6 +882,8 @@ namespace DefuSnap
             if(disposing){
                 exiting=true;
                 if(countdown!=null){countdown.Dispose();countdown=null;}
+                if(taskbarDrop!=null)taskbarDrop.Dispose();
+                if(droppedCollage!=null)droppedCollage.Dispose();
                 wordMenu.Dispose();settle.Dispose();activate.Dispose();delay.Dispose();keys.Dispose();pins.Dispose();ball.Dispose();
                 tray.Visible=false;tray.Dispose();menu.Dispose();mark.Dispose();
             }

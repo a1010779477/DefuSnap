@@ -152,21 +152,32 @@ namespace DefuSnap
             }
             finally{if(fastToken==cancel){fastToken=null;fastBusy=false;}cancel.Dispose();}
         }
+        bool CaptureOcr {get{return !panoramic || LongCaptureRegion.HasValue;}}
+        void EndRecognition(DialogResult result)
+        {
+            if(IsDisposed || disposing)return;
+            if(CaptureOcr && result==DialogResult.OK){
+                // The clipboard contains text. Do not publish the screenshot over it.
+                consumed=true;StopCaptureKeys();Hide();Close();return;
+            }
+            if(DirectAction=="ocr"){Close();return;}
+            Activate();RefreshHover();Invalidate();
+        }
         void RecognizeSelection()
         {
             if(selection.IsEmpty || consumed)return;
             tip=hovered=null;tipTimer.Stop();Invalidate();
             AppLog.Write(AutoText?"OCR 直接复制":"OCR 逐字选择");
             if(AutoText){CopyRecognition();return;}
+            var result=DialogResult.Cancel;
             try{
                 using(var image=FlattenSelection())
-                using(var dialog=new OcrForm(image)){
+                using(var dialog=new OcrForm(image,CaptureOcr)){
                     dialog.TopMost=TopMost;
-                    dialog.ShowDialog(this);
+                    result=dialog.ShowDialog(this);
                 }
             }catch(Exception ex){AppLog.Fault("OCR",ex);Program.Error("无法识别此选区。\r\n"+ex.Message);}
-            if(!IsDisposed && DirectAction=="ocr"){Close();return;}
-            if(!IsDisposed){Activate();RefreshHover();Invalidate();}
+            EndRecognition(result);
         }
     }
 }

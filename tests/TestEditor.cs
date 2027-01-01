@@ -224,7 +224,7 @@ namespace DefuSnap
                 Toolbar=new ToolbarLayout();
                 using(var form=new EditorForm(new Bitmap(1024,768))){
                     form.Configure(true,"",false);
-                    RequireEditor(form.primary.Count==30 && form.primary[1].Key=="Box" && form.primary[29].Key=="customize","default toolbar",ref count);
+                    RequireEditor(form.primary.Count==31 && form.primary[1].Key=="Box" && form.primary[30].Key=="customize","default toolbar",ref count);
                     foreach(float scale in new[]{.65f,1,1.25f,1.5f,1.75f,2,2.5f}){
                         form.dpi=scale;form.monitor=new Rectangle(0,0,(int)(scale*1010),768);form.LayoutTools();
                         var bounds=form.monitor;var row=form.bar;
@@ -238,7 +238,7 @@ namespace DefuSnap
                     }
                     form.Choose(Mode.Eraser);
                     var hideEraser=new ToolbarLayout(Toolbar);
-                    hideEraser.Toggle(10);
+                    hideEraser.Toggle(11);
                     form.ApplyToolbar(hideEraser);
                     RequireEditor(form.mode==Mode.Select && form.secondary.Count==0,"exit eraser when hidden",ref count);
                     form.ApplyToolbar(new ToolbarLayout());
@@ -263,7 +263,7 @@ namespace DefuSnap
                 }
                 File.WriteAllLines(file,new[]{"-Line","Line","scan","obsolete"});
                 var migrated=ToolbarLayout.Load(file);
-                RequireEditor(migrated.Count==27 && migrated.KeyAt(0)=="Line" && !migrated.IsVisible(0),"unknown and duplicate tools",ref count);
+                RequireEditor(migrated.Count==28 && migrated.KeyAt(0)=="Line" && !migrated.IsVisible(0),"unknown and duplicate tools",ref count);
             }finally{Toolbar=saved;if(File.Exists(file))File.Delete(file);}
         }
         static void TestClearAll(ref int count)

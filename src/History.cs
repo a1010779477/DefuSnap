@@ -182,6 +182,7 @@ namespace DefuSnap
         readonly SnapButton clear, copyButton, remove, save, minus, plus, fit, allButton, batch;
         readonly SnapButton edit, ocr, pin, pinBatch, collage, rename;
         internal Func<bool> DirectOcr;
+        internal Action<CollageForm> PrepareCollage;
         System.Threading.CancellationTokenSource recognizing;
         public event Action<Bitmap> EditRequested;
         internal string EditPath {get;private set;}
@@ -363,6 +364,7 @@ namespace DefuSnap
             if (list.Order.Count < 2 || EditRequested == null) return;
             try {
                 using (var dialog = new CollageForm(list.Order.ToArray()) { Icon=Icon, TopMost=TopMost }) {
+                    if(PrepareCollage!=null)PrepareCollage(dialog);
                     if (dialog.ShowDialog(this) == DialogResult.OK) {
                         EditPath=null;IsCollage=true;
                         SavedDirectly=dialog.SavedDirectly;

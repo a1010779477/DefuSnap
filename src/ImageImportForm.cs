@@ -127,13 +127,15 @@ namespace DefuSnap
             collage=u.Button(this,"拼图","","primary",u.R(669,552,146,41),Combine);
             AllowDrop=true;
             DragEnter+=delegate(object sender,DragEventArgs e){
-                drag=!busy && e.Data.GetDataPresent(DataFormats.FileDrop) && (e.AllowedEffect&DragDropEffects.Copy)!=0;
+                drag=!busy && WindowImageDrop.ReadFiles(e).Length>0;
                 e.Effect=drag?DragDropEffects.Copy:DragDropEffects.None; Invalidate();
             };
             DragLeave+=delegate{drag=false;Invalidate();};
             DragDrop+=delegate(object sender,DragEventArgs e){
                 drag=false;Invalidate();
-                if(!busy)Import(e.Data.GetData(DataFormats.FileDrop) as string[]);
+                var dropped=busy?null:WindowImageDrop.ReadFiles(e);
+                e.Effect=dropped!=null && dropped.Length>0?DragDropEffects.Copy:DragDropEffects.None;
+                if(e.Effect==DragDropEffects.Copy)ImportFiles(dropped,items.Count==0);
             };
             MouseClick+=delegate(object sender,MouseEventArgs e){if(e.Button==MouseButtons.Left && DropBox.Contains(e.Location))Browse();};
             MouseMove+=delegate(object sender,MouseEventArgs e){
@@ -179,7 +181,9 @@ namespace DefuSnap
             }
             u.Box(g,u.R(74,80,58,56),13,SnapUi.Mix(SnapUi.Mint,SnapUi.Primary,emphasis),Color.Empty);
             DrawPhoto(g,u.P(103),u.P(108),u.P(37),emphasis>.6f?Color.White:SnapUi.Dark);
-            u.Text(g,drag?"松开鼠标，添加图片":"将一张或多张图片拖到这里",u.Strong,SnapUi.Ink,u.R(153,77,430,31));
+            string hint=items.Count==0?"拖一张直接编辑，拖多张直接拼图":"将一张或多张图片拖到这里";
+            if(drag)hint=items.Count==0?"松开鼠标，单张编辑，多张拼图":"松开鼠标，添加图片";
+            u.Text(g,hint,u.Strong,SnapUi.Ink,u.R(153,77,430,31));
             u.Text(g,"PNG、JPG、BMP、GIF、TIFF    ·    动图和多页图片取首帧",u.Mid,SnapUi.Muted,u.R(153,107,434,29));
             u.Text(g,"图片列表",u.Strong,SnapUi.Ink,u.R(24,173,78,37));
             u.Text(g,"共 "+items.Count+" 张    ·    已选 "+selected+" 张",u.Mid,SnapUi.Dark,u.R(105,173,380,37));
@@ -247,13 +251,17 @@ namespace DefuSnap
             }
         }
 
+        internal static void ValidateSize(Size size)
+        {
+            if(size.Width>60000 || size.Height>60000 || (long)size.Width*size.Height>64000000)
+                throw new InvalidDataException("图片过大，请使用总像素不超过 6400 万且单边不超过 60000 的图片。");
+        }
         static Bitmap Decode(string path,int width,int height,out Size size)
         {
             using(var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete))
             using(var image=new Bitmap(stream))
             {
-                if(image.Width>60000 || image.Height>60000 || (long)image.Width*image.Height>64000000)
-                    throw new InvalidDataException("图片过大，请使用总像素不超过 6400 万且单边不超过 60000 的图片。");
+                ValidateSize(image.Size);
                 PictureIO.Orient(image);
                 size=image.Size;
                 float scale=width==0 ? 1f : Math.Min(1f,Math.Min((float)width/image.Width,(float)height/image.Height));
@@ -278,7 +286,8 @@ namespace DefuSnap
             if(value){warning=false;message=null;}
             RefreshActions();
         }
-        async void Import(string[] files)
+        void Import(string[] files){ImportFiles(files,false);}
+        async void ImportFiles(string[] files,bool openAfter)
         {
             if(busy || disposed || files==null || files.Length==0)return;
             SetBusy(true);
@@ -316,8 +325,18 @@ namespace DefuSnap
                     message=failed+" 项无法读取，请检查图片格式、文件状态或大小（最多 6400 万像素）。";
                 }
             }finally{if(!disposed)SetBusy(false);}
+            // Only a drop into an empty list is a shortcut. Browsing, opening
+            // via the shell and adding to a prepared selection stay in the list.
+            if(openAfter && !disposed && failed==0){
+                if(selected==1)EditOne();
+                else if(selected>1)Combine();
+            }
         }
         void EditOne(){if(selected==1)Open(items.Find(x=>x.Check.Checked));}
+        internal static Task<Bitmap> ReadForEdit(string path)
+        {
+            return Task.Run(delegate{Size size;return Decode(path,0,0,out size);});
+        }
         async void Open(Entry item)
         {
             if(busy || disposed || item==null || EditRequested==null)return;
@@ -326,7 +345,7 @@ namespace DefuSnap
             try{
                 string path=item.PathName;
                 long from=PreviewTrace.Now;
-                image=await Task.Run(delegate{Size size;return Decode(path,0,0,out size);});
+                image=await ReadForEdit(path);
                 AppLog.Stage("图片导入","加载原图",PreviewTrace.Now-from,image.Width,image.Height);
                 if(disposed)return;
                 EditRequested(image);image=null;DialogResult=DialogResult.OK;Close();

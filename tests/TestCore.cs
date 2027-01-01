@@ -255,11 +255,21 @@ namespace DefuSnap
         {
             try {
                 string arch = Environment.Is64BitProcess ? "x64" : "x86";
+                if(args.Length==2 && args[0]==arch && args[1]=="--tray-collage"){
+                    TestTrayCollage280.Run();
+                    return 0;
+                }
                 Check(args.Length == 1 && args[0] == arch, "Unexpected process architecture");
                 var version=System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Program).Assembly.Location);
-                Check(version.ProductVersion=="2.7.0" && version.FileVersion=="2.7.0.0" &&
-                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.7.0 正式版","release metadata");
+                Check(version.ProductVersion=="2.8.0" && version.FileVersion=="2.8.0.0" &&
+                    version.Comments==AppLog.Product && AppLog.Product=="一得截图工具 2.8.0 正式版","release metadata");
                 LocalCodeReader.Register();
+                checks+=TestOpen280.Run();
+                TestWindowImageDrop280.Run();
+                checks+=TestTaskbarDrop280.Run();
+                checks+=TestCollageEdit280.Run();
+                checks+=TestShelfOcr280.Run();
+                checks+=EditorForm.TestHighlighter280();
                 checks+=EditorForm.TestEditor270();
                 checks+=EditorForm.TestMosaic270();
                 checks+=TestRepair270.Run();

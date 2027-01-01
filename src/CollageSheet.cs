@@ -14,11 +14,72 @@ namespace DefuSnap
         public readonly string File;
         public readonly int Width, Height;
         public readonly Bitmap Preview;
-        CollageSource(string path, int width, int height, Bitmap preview) {
-            File = path; Width = width; Height = height; Preview = preview;
+        internal readonly int OriginalIndex;
+        readonly FileStream edited;
+        CollageSource(string path,int index,int width,int height,Bitmap preview,FileStream edit) {
+            File=path;OriginalIndex=index;Width=width;Height=height;Preview=preview;edited=edit;
         }
 
-        public static List<CollageSource> Load(string[] files, CancellationToken token)
+        static CollageSource Create(string file,int index,Bitmap image,int count,FileStream edit) {
+            int w=image.Width,h=image.Height;
+            double ratio=Math.Min(1,Math.Min(1920d/Math.Max(w,h),Math.Sqrt(16000000d/count/w/h)));
+            int tw=Math.Max(1,(int)Math.Round(w*ratio)),th=Math.Max(1,(int)Math.Round(h*ratio));
+            var preview=new Bitmap(tw,th,PixelFormat.Format32bppPArgb);
+            try {
+                using(var g=Graphics.FromImage(preview))
+                using(var attributes=new ImageAttributes()) {
+                    // A transparent file must preview the same underlying layers as export.
+                    g.Clear(Color.Transparent);
+                    g.InterpolationMode=InterpolationMode.HighQualityBilinear;
+                    g.PixelOffsetMode=PixelOffsetMode.Half;
+                    attributes.SetWrapMode(WrapMode.TileFlipXY);
+                    g.DrawImage(image,new Rectangle(0,0,tw,th),0,0,w,h,GraphicsUnit.Pixel,attributes);
+                }
+                return new CollageSource(file,index,w,h,preview,edit);
+            }catch{preview.Dispose();throw;}
+        }
+
+        // Each revision owns a private stream. The original file, history record
+        // and older undo snapshots remain untouched. Windows removes the copy
+        // when its last handle closes, also on abnormal process exit.
+        internal static CollageSource FromEdit(CollageSource previous,Bitmap image,int count) {
+            var path=Path.Combine(Path.GetTempPath(),"DefuSnap-"+Guid.NewGuid().ToString("N")+".tmp");
+            var stream=new FileStream(path,FileMode.CreateNew,FileAccess.ReadWrite,FileShare.None,65536,FileOptions.DeleteOnClose);
+            try {
+                image.Save(stream,ImageFormat.Png);
+                return Create(previous.File,previous.OriginalIndex,image,count,stream);
+            }catch{stream.Dispose();throw;}
+        }
+        internal void ReadPixels(Action<Bitmap> use) {
+            lock(this){
+                using(var original=edited==null?Open(File):null){
+                    var stream=edited??original;
+                    stream.Position=0;
+                    using(var image=new Bitmap(stream)){
+                        if(edited==null)PictureIO.Orient(image);
+                        if(image.Width!=Width || image.Height!=Height)
+                            throw new IOException("截图尺寸已变化，请重新选择。");
+                        use(image);
+                    }
+                }
+            }
+        }
+        internal Bitmap ReadForEdit() {
+            if(Width>60000 || Height>60000 || (long)Width*Height>64000000)
+                throw new InvalidDataException("单张编辑支持单边不超过 60000、总像素不超过 6400 万的图片。");
+            var pixels=new Bitmap(Width,Height,PixelFormat.Format32bppArgb);
+            try {
+                ReadPixels(delegate(Bitmap image){
+                    using(var g=Graphics.FromImage(pixels)){
+                        g.CompositingMode=CompositingMode.SourceCopy;
+                        g.DrawImageUnscaled(image,0,0);
+                    }
+                });
+                return pixels;
+            }catch{pixels.Dispose();throw;}
+        }
+
+        public static List<CollageSource> Load(string[] files, CancellationToken token, bool fromDrop=false)
         {
             if (files.Length<2) throw new InvalidDataException("请选择至少两张截图。");
             var result = new List<CollageSource>();
@@ -27,23 +88,9 @@ namespace DefuSnap
                     token.ThrowIfCancellationRequested();
                     using(var stream=Open(file))
                     using(var image=new Bitmap(stream)) {
+                        if(fromDrop)ImageImportForm.ValidateSize(image.Size);
                         PictureIO.Orient(image);
-                        int w=image.Width, h=image.Height;
-                        double ratio=Math.Min(1, Math.Min(1920d/Math.Max(w,h),
-                            Math.Sqrt(16000000d/files.Length/w/h)));
-                        int tw=Math.Max(1,(int)Math.Round(w*ratio)), th=Math.Max(1,(int)Math.Round(h*ratio));
-                        var preview=new Bitmap(tw,th,PixelFormat.Format32bppPArgb);
-                        result.Add(new CollageSource(file,w,h,preview));
-                        using(var g=Graphics.FromImage(preview)) {
-                            // A transparent file must preview the same underlying layers as export.
-                            g.Clear(Color.Transparent);
-                            g.InterpolationMode=InterpolationMode.HighQualityBilinear;
-                            g.PixelOffsetMode=PixelOffsetMode.Half;
-                            using(var attributes=new ImageAttributes()) {
-                                attributes.SetWrapMode(WrapMode.TileFlipXY);
-                                g.DrawImage(image,new Rectangle(0,0,tw,th),0,0,w,h,GraphicsUnit.Pixel,attributes);
-                            }
-                        }
+                        result.Add(Create(file,result.Count,image,files.Length,null));
                     }
                 }
                 return result;
@@ -57,7 +104,12 @@ namespace DefuSnap
         public static FileStream Open(string path) {
             return new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
         }
-        public void Dispose() { Preview.Dispose(); }
+        public void Dispose() {
+            lock(this){
+                if(edited!=null)edited.Dispose();
+                Preview.Dispose();
+            }
+        }
     }
 
     internal enum CollageMode { Horizontal, Vertical, Free }
@@ -287,13 +339,9 @@ namespace DefuSnap
                     foreach(var block in Blocks) {
                         token.ThrowIfCancellationRequested();
                         if(!block.Bounds.IntersectsWith(Area))continue;
-                        using(var stream=CollageSource.Open(block.Source.File))
-                        using(var image=new Bitmap(stream)) {
-                            PictureIO.Orient(image);
-                            if(image.Width!=block.Source.Width || image.Height!=block.Source.Height)
-                                throw new IOException("截图尺寸已变化，请重新选择。");
+                        block.Source.ReadPixels(delegate(Bitmap image){
                             block.Draw(g,image,attributes,Ratio,-Area.X*Ratio,-Area.Y*Ratio,true);
-                        }
+                        });
                     }
                     token.ThrowIfCancellationRequested();
                 }

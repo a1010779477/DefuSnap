@@ -29,7 +29,8 @@ $test = @('TestCore.cs','TestEditor.cs','TestToolPreferences.cs','TestHistory.cs
     'TestQuickSetting240.cs','TestQuickCapture240.cs','TestHotkeyUi250.cs','TestRack250.cs','TestRepair250.cs','TestTextRepair250.cs',
     'TestArrow250.cs','TestArrowHistory250.cs','TestNumber250.cs','TestNumberHistory250.cs',
     'TestCodeDots250.cs','TestDistanceArrow250.cs','TestFineRotate250.cs','TestHotGestures250.cs','TestBall260.cs','TestOcr260.cs','TestEditor260.cs',
-    'TestRepairZoom260.cs','TestRepairLasso260.cs','TestTextRepair260.cs','TestEditor270.cs','TestMosaic270.cs','TestRepair270.cs','TestBarcode270.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
+    'TestRepairZoom260.cs','TestRepairLasso260.cs','TestTextRepair260.cs','TestEditor270.cs','TestMosaic270.cs','TestRepair270.cs','TestBarcode270.cs',
+    'TestOpen280.cs','TestShelfOcr280.cs','TestHighlighter280.cs','TestCollageEdit280.cs','TestWindowImageDrop280.cs','TestTaskbarDrop280.cs','TestTrayCollage280.cs') | ForEach-Object { Join-Path $PSScriptRoot $_ }
 $manifest = [IO.File]::ReadAllText((Join-Path $src 'DefuSnap.manifest'))
 if (!$manifest.Contains('processorArchitecture="amd64"')) { throw '应用清单架构不符合预期。' }
 
@@ -58,6 +59,9 @@ foreach ($arch in $platforms) {
         [IO.File]::WriteAllText($appManifest,$xml,[Text.UTF8Encoding]::new($false))
         & $compiler /nologo /codepage:65001 /define:TEST_LAYOUT /unsafe+ /optimize+ /target:exe /main:DefuSnap.TestCore "/platform:$arch" "/out:$exe" "/win32manifest:$appManifest" "/resource:$src\Brand.png,Defu.Brand.png" "/resource:$src\Author.jpg,Defu.Author.jpg" "/resource:$src\Group.jpg,Defu.Group.jpg" "/resource:$src\Guide.txt,Defu.Guide.txt" /reference:System.Security.dll @barcode @refs $sources @test
         if ($LASTEXITCODE) { throw "$arch 编译失败。" }
+        # Keep the private desktop test separate from previous UI and COM threads.
+        & $exe $arch --tray-collage
+        if ($LASTEXITCODE) { throw "$arch 任务栏多图窗口测试失败。" }
         & $exe $arch
         if ($LASTEXITCODE) { throw "$arch 测试失败。" }
     } finally {

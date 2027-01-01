@@ -27,31 +27,42 @@ namespace DefuSnap
         readonly Dictionary<string,PinStamp> styles=new Dictionary<string,PinStamp>();
         internal PinInkBook(string file){
             path=file;
-            foreach(string kind in new[]{"marker","wave","under","strike"})
-                styles.Add(kind,new PinStamp{Kind=kind,Size=kind=="marker"?5:2,Color=Palette[kind=="marker"?0:2]});
+            foreach(string kind in new[]{"marker","wave","under","strike","highlight"}){
+                var stamp=new PinStamp{Kind=kind,Size=kind=="marker"?5:2};
+                stamp.Color=Palette[stamp.IsHighlighter?0:2];
+                styles.Add(kind,stamp);
+            }
             try{
                 if(!File.Exists(file) || new FileInfo(file).Length>1024)return;
                 foreach(var line in File.ReadAllLines(file)){
                     var parts=line.Split(',');
                     int argb,width;
-                    if(parts.Length!=3 || !styles.ContainsKey(parts[0]) ||
+                    if((parts.Length!=3 && parts.Length!=4) || !styles.ContainsKey(parts[0]) ||
                        !int.TryParse(parts[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out argb) ||
                        !int.TryParse(parts[2],out width) || Array.IndexOf(Widths,width)<0)continue;
                     styles[parts[0]].Color=Color.FromArgb(255,Color.FromArgb(argb));
                     styles[parts[0]].Size=width;
+                    int transparency;
+                    if(parts.Length==4 && styles[parts[0]].IsHighlighter && int.TryParse(parts[3],out transparency) &&
+                        transparency>=HighlighterInk.Min && transparency<=HighlighterInk.Max)
+                        styles[parts[0]].Transparency=transparency;
                 }
             }catch(IOException){}catch(UnauthorizedAccessException){}
         }
+        internal Color HighlightColor {
+            get{return HighlighterInk.Blend(styles["highlight"].Color,styles["highlight"].Transparency);}
+        }
         internal PinStamp Create(string kind,Rectangle area){
             var style=styles[kind];
-            return new PinStamp{Kind=kind,Area=area,Size=style.Size,Color=style.Color};
+            return new PinStamp{Kind=kind,Area=area,Size=style.Size,Color=style.Color,Transparency=style.Transparency};
         }
         internal void Remember(PinStamp stamp){
-            var style=styles[stamp.Kind];style.Size=stamp.Size;style.Color=stamp.Color;
+            var style=styles[stamp.Kind];style.Size=stamp.Size;style.Color=stamp.Color;style.Transparency=stamp.Transparency;
             try{
                 var lines=new List<string>();
                 foreach(var s in styles.Values)
-                    lines.Add(string.Format(CultureInfo.InvariantCulture,"{0},{1},{2}",s.Kind,s.Color.ToArgb(),s.Size));
+                    lines.Add(string.Format(CultureInfo.InvariantCulture,"{0},{1},{2}",s.Kind,s.Color.ToArgb(),s.Size)+
+                        (s.IsHighlighter && s.Transparency!=HighlighterInk.Default?","+s.Transparency.ToString(CultureInfo.InvariantCulture):""));
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 File.WriteAllLines(path+".new",lines);
                 if(File.Exists(path))File.Replace(path+".new",path,null);
@@ -89,9 +100,11 @@ namespace DefuSnap
             }
             ShowTools();
         }
-        void Restyle(Color color,int width){
+        void Restyle(Color color,int width,int transparencyDelta=0){
             if(editingStamp==null)return;
-            var stamp=new PinStamp{Kind=editingStamp.Kind,Area=editingStamp.Area,Color=color,Size=width};
+            int next=Math.Max(HighlighterInk.Min,Math.Min(HighlighterInk.Max,editingStamp.Transparency+transparencyDelta));
+            if(transparencyDelta!=0 && next==editingStamp.Transparency)return;
+            var stamp=new PinStamp{Kind=editingStamp.Kind,Area=editingStamp.Area,Color=color,Size=width,Transparency=next};
             Change(stamp,true);
             Shelf.Inks.Remember(stamp);
         }

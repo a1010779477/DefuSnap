@@ -9,10 +9,11 @@ namespace DefuSnap
     internal sealed partial class EditorForm : SnapForm
     {
         public event Action<Bitmap> Confirmed;
+        internal Action<Bitmap> ApplyToCollage;
         public event Action<Rectangle, int> LongRequested;
         public event Action HistoryRequested;
 
-        enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker, Polyline, Number, Lens, Eraser, Repair }
+        enum Mode { Select, Box, Oval, Arrow, Line, Dash, Pen, Text, Mask, Crop, Long, Sticker, Polyline, Number, Lens, Eraser, Repair, Highlighter }
         enum Drag { None, New, Move, Resize, Mark, Crop, Pan, Panel, Sticker, Rotate, Scale, Slider, Radius, Trace, Vertex, Watermark, ArrowBend, ShapeNode, Confirm }
         readonly Bitmap source;
         readonly PreviewTrace firstFrame;
@@ -406,7 +407,7 @@ namespace DefuSnap
             }
             end = Clamp(Local(mouse), drag==Drag.Mark || drag==Drag.Crop ? selection : whole);
             bool shift = (ModifierKeys & Keys.Shift)!=0;
-            if (shift && (drag==Drag.New || drag==Drag.Crop || (drag==Drag.Mark && (mode==Mode.Box || mode==Mode.Oval || mode==Mode.Lens || (mode==Mode.Eraser && eraseType==3) || mode==Mode.Mask && shape!=2)))) {
+            if (shift && (drag==Drag.New || drag==Drag.Crop || (drag==Drag.Mark && (mode==Mode.Box || mode==Mode.Oval || mode==Mode.Highlighter || mode==Mode.Lens || (mode==Mode.Eraser && eraseType==3) || mode==Mode.Mask && shape!=2)))) {
                 int side = Math.Min(Math.Abs(end.X-start.X),Math.Abs(end.Y-start.Y));
                 end = new Point(start.X+Math.Sign(end.X-start.X)*side,start.Y+Math.Sign(end.Y-start.Y)*side);
             }
@@ -608,7 +609,7 @@ namespace DefuSnap
                 var timing=System.Diagnostics.Stopwatch.StartNew();
                 result=FlattenSelection(true);
                 AppLog.Stage("截图","选区合成完成",timing.ElapsedMilliseconds,result.Width,result.Height);
-                if (save && !Exporter.SaveAs(this,result,Lossless)) { result.Dispose(); return; }
+                if (save && ApplyToCollage==null && !Exporter.SaveAs(this,result,Lossless)) { result.Dispose(); return; }
             }
             catch (Exception ex)
             {
@@ -625,6 +626,19 @@ namespace DefuSnap
         }
         void PublishFinished(Bitmap result,bool pin)
         {
+            if(ApplyToCollage!=null){
+                // Only a successful replacement may close this editor. Keep the
+                // user's marks available if the private image cannot be written.
+                try{ApplyToCollage(result);}
+                catch(Exception ex){
+                    outputTransform=new ShotTransform();straightenedSize=Size.Empty;
+                    AppLog.Fault("拼图 · 应用单张编辑",ex);
+                    SnapPrompt.Show(this,"未能应用到拼图。请检查可用空间后重试。"+Environment.NewLine+ex.Message,"拼图");
+                    return;
+                }
+                finally{result.Dispose();}
+                consumed=true;Close();return;
+            }
             RememberCapture();
             consumed=true; StopCaptureKeys();Hide();
             try {

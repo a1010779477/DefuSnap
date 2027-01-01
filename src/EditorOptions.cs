@@ -9,20 +9,21 @@ namespace DefuSnap
         ButtonItem slider;
         int initialValue;
         Decal initialMark;
-        int SliderMin {get{return mode==Mode.Mask?0:mode==Mode.Number?14:mode==Mode.Eraser?4:1;}}
-        int SliderMax {get{return mode==Mode.Mask?50:mode==Mode.Number?240:mode==Mode.Eraser?180:32;}}
-        int SliderValue {get{return mode==Mode.Mask?maskRadius:mode==Mode.Number?numberSize:mode==Mode.Eraser?eraseSize:stroke;}}
-        int SliderInset {get{return U(mode==Mode.Mask?47:12);}}
+        int SliderMin {get{return mode==Mode.Highlighter?HighlighterInk.Min:mode==Mode.Mask?0:mode==Mode.Number?14:mode==Mode.Eraser?4:1;}}
+        int SliderMax {get{return mode==Mode.Highlighter?HighlighterInk.Max:mode==Mode.Mask?50:mode==Mode.Number?240:mode==Mode.Eraser?180:32;}}
+        int SliderValue {get{return mode==Mode.Highlighter?highlightTransparency:mode==Mode.Mask?maskRadius:mode==Mode.Number?numberSize:mode==Mode.Eraser?eraseSize:stroke;}}
+        int SliderInset {get{return U(mode==Mode.Highlighter?60:mode==Mode.Mask?47:12);}}
         void SetSliderValue(int n)
         {
             if(mode==Mode.Number)numberSize=n;
+            else if(mode==Mode.Highlighter)highlightTransparency=n;
             else if(mode==Mode.Mask)maskRadius=n;
             else if(mode==Mode.Eraser)eraseSize=n;
             else stroke=n;
             if(MarkSelected){
                 var d=decals[active];
                 if(d.Kind==Mode.Number)d.Size=n;
-                else if(d.Kind==Mode.Mask)d.Value=n;
+                else if(d.Kind==Mode.Mask || d.Kind==Mode.Highlighter)d.Value=n;
                 else d.Line=n;
                 decals[active]=d;
             }
@@ -50,11 +51,13 @@ namespace DefuSnap
                 }
             }
             if(commit && mode==Mode.Mask)SaveToolValue("Radius",maskRadius);
+            else if(commit && mode==Mode.Highlighter)SaveToolValue("Transparency",highlightTransparency);
             else if(commit)SaveToolSize();
             slider=null;
         }
         void PaintSlider(Graphics g,Rectangle r,float hover)
         {
+            if(mode==Mode.Highlighter)Label(g,"透明度",new Rectangle(r.X,r.Y,U(49),r.Height),dark,13);
             if(mode==Mode.Mask)Label(g,"圆角",new Rectangle(r.X,r.Y,U(36),r.Height),dark,13);
             float a=r.X+SliderInset,b=r.Right-U(54);
             float y=r.Top+r.Height*.5f;
@@ -69,7 +72,7 @@ namespace DefuSnap
             }
             g.FillEllipse(Brushes.White,x-radius,y-radius,radius*2,radius*2);
             using(var pen=new Pen(accent,Math.Max(1,U(2))))g.DrawEllipse(pen,x-radius,y-radius,radius*2,radius*2);
-            Label(g,SliderValue+(mode==Mode.Mask?"%":" px"),new Rectangle(r.Right-U(49),r.Y,U(47),r.Height),dark,12,true);
+            Label(g,SliderValue+(mode==Mode.Mask || mode==Mode.Highlighter?"%":" px"),new Rectangle(r.Right-U(49),r.Y,U(47),r.Height),dark,12,true);
         }
         void AddPalette()
         {
@@ -98,7 +101,9 @@ namespace DefuSnap
                 secondary.Add(Tool("uiClearAll",34,"清","清除所有可编辑标注、马赛克、改字和贴画  Ctrl+Delete",false,decals.Count==0));
                 return;
             }
-            if(mode==Mode.Number){
+            if(mode==Mode.Highlighter){
+                secondary.Add(Tool("uiSlider",252,"","拖动调整荧光笔透明度，数值越大颜色越淡"));
+            }else if(mode==Mode.Number){
                 int n=MarkSelected?decals[active].Value:numberNext;
                 secondary.Add(Tool("uiPrev",33,"−","减小序号"));
                 secondary.Add(Tool("uiIndex",53,SequenceText(n,numberFormat),"当前序号",true));

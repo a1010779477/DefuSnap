@@ -79,7 +79,7 @@ namespace DefuSnap
             savedOffset=PinOffset=offset;savedPercent=PinPercent=percent;
             this.warning = warning;
             savedKey = hotkey; savedAuto = startup; savedLimit = limit; savedQuality = this.quality = quality;
-            Text = "一得截图工具 · 2.7.0 正式版";
+            Text = "一得截图工具 · 2.8.0 正式版";
             AutoScaleMode=AutoScaleMode.None;Font=u.Normal;BackColor=SnapUi.Surface;
             StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedSingle;
             MaximizeBox=false;ClientSize=u.R(0,0,810,600).Size;DoubleBuffered=true;
@@ -89,7 +89,7 @@ namespace DefuSnap
                 e.Graphics.InterpolationMode=InterpolationMode.HighQualityBicubic;
                 e.Graphics.DrawImage(logo,u.R(14,20,44,44));
                 u.Text(e.Graphics,"一得截图工具",u.Strong,SnapUi.Ink,u.R(65,18,107,25));
-                u.Text(e.Graphics,"2.7.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
+                u.Text(e.Graphics,"2.8.0  正式版",u.Small,SnapUi.Muted,u.R(65,43,107,20));
                 using(var line=new Pen(SnapUi.Line,Math.Max(1,u.Scale))){
                     e.Graphics.DrawLine(line,rail.Width-1,0,rail.Width-1,rail.Height);
                     e.Graphics.DrawLine(line,u.P(19),u.P(382),u.P(157),u.P(382));
@@ -115,15 +115,16 @@ namespace DefuSnap
             u.Button(this,"管理贴画","sticker","secondary",u.R(674,21,110,48),delegate{if(StickersRequested!=null)StickersRequested();});
             AllowDrop=true;
             DragEnter+=delegate(object sender,DragEventArgs e){
-                bool files=e.Data.GetDataPresent(DataFormats.FileDrop);
+                bool files=WindowImageDrop.ReadFiles(e).Length>0;
                 e.Effect=files?DragDropEffects.Copy:DragDropEffects.None;
                 pictures.Highlight(files);
             };
             DragLeave+=delegate{pictures.Highlight(false);};
             DragDrop+=delegate(object sender,DragEventArgs e){
                 pictures.Highlight(false);
-                var files=e.Data.GetData(DataFormats.FileDrop) as string[];
-                if(files!=null && files.Length>0)BeginInvoke(new Action(delegate{Pictures(files);}));
+                var files=WindowImageDrop.ReadFiles(e);
+                e.Effect=files.Length>0?DragDropEffects.Copy:DragDropEffects.None;
+                if(files.Length>0)Pictures(files);
             };
 
             var general=pages[0];

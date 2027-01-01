@@ -74,6 +74,7 @@ namespace DefuSnap
             pins.ShowHints=dialog.ShowHints;
             pins.LinkDrag=dialog.LinkDrag;
             pins.RackEnabled=dialog.RackEnabled;
+            pins.EnableEmptyRack(pinsEnabled);
             pins.SetDefaults(pinTop,pinToRack);
             pins.SetLayout(pinOffset,pinPercent);
             pins.Style=pinStyle;

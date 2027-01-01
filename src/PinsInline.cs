@@ -13,7 +13,8 @@ namespace DefuSnap
     {
         internal string Kind, Text;
         internal Rectangle Area;
-        internal int Size;
+        internal int Size,Transparency=HighlighterInk.Default;
+        internal bool IsHighlighter {get{return Kind=="marker" || Kind=="highlight";}}
         internal Color Color;
 
         internal void DrawPreview(Graphics g,Rectangle frame,Size source){
@@ -44,9 +45,9 @@ namespace DefuSnap
                 }
                 return;
             }
-            if(Kind=="marker"){
-                float h=bounds.Height*(Size>0?.36f+.08f*Size:1f);
-                using(var brush=new SolidBrush(Color.FromArgb(102,Color.IsEmpty?Color.FromArgb(255,214,24):Color)))
+            if(IsHighlighter){
+                float h=bounds.Height*(Kind=="marker" && Size>0?.36f+.08f*Size:1f);
+                using(var brush=new SolidBrush(HighlighterInk.Blend(Color.IsEmpty?PinInkBook.Palette[0]:Color,Transparency)))
                     g.FillRectangle(brush,bounds.Left,bounds.Top+(bounds.Height-h)/2,bounds.Width,h);
                 return;
             }
@@ -72,7 +73,7 @@ namespace DefuSnap
 
     internal sealed partial class PinWindow
     {
-        enum PinMode { Move, Select, Type }
+        enum PinMode { Move, Select, Type, Highlighter }
         PinMode mode;
         bool picking;
         Rectangle selected;
@@ -122,8 +123,9 @@ namespace DefuSnap
         void SetMode(PinMode next){
             if(IsDisposed || !Shelf.Active || Shelf.Capturing)return;
             EndInline();mode=next;
+            if(next==PinMode.Highlighter)CancelProbe();
             Activate();
-            Cursor=Cursors.IBeam;
+            Cursor=next==PinMode.Highlighter?Cursors.Cross:Cursors.IBeam;
             ShowTools();if(tools!=null)tools.Open();
         }
         internal void SelectWords(){SetMode(PinMode.Select);}
@@ -201,6 +203,11 @@ namespace DefuSnap
         bool InlineDown(MouseEventArgs e)
         {
             if((ModifierKeys&Keys.Control)!=0){EndInline();return false;}
+            if(mode==PinMode.Highlighter){
+                selectionStart=e.Location;
+                picking=true;Capture=true;Cursor=Cursors.Cross;
+                return true;
+            }
             if(mode==PinMode.Type){
                 EndInline();
                 var pt=new Point(Math.Max(0,e.X-pad),Math.Max(0,e.Y-pad));
@@ -282,7 +289,7 @@ namespace DefuSnap
                     area.Offset(pad,pad);
                 }
             }
-            else if(area.Height<=Math.Max(P(5),textBand.Height/2)){
+            else if(mode!=PinMode.Highlighter && area.Height<=Math.Max(P(5),textBand.Height/2)){
                 area.Y=pad+textBand.Y;area.Height=textBand.Height;
             }
             area.Intersect(new Rectangle(new Point(pad,pad),image.Size));
@@ -291,7 +298,7 @@ namespace DefuSnap
             if(!HasSelection){if(highlight!=null)highlight.Hide();return;}
             if(highlight==null)highlight=new PinHighlight(Shelf){Owner=this,TopMost=TopMost};
             area.Offset(Location);
-            highlight.ShowArea(area);
+            highlight.ShowArea(area,mode==PinMode.Highlighter);
         }
         internal static Rectangle ToSource(Rectangle box,Size display,Size source){
             var result=Rectangle.FromLTRB(
@@ -390,10 +397,10 @@ namespace DefuSnap
             protected override CreateParams CreateParams{
                 get{var p=base.CreateParams;p.ExStyle|=0x20;return p;}
             }
-            internal void ShowArea(Rectangle bounds){
+            internal void ShowArea(Rectangle bounds,bool marking){
                 using(var canvas=new Bitmap(bounds.Width,bounds.Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb)){
-                    using(var g=Graphics.FromImage(canvas))g.Clear(Color.FromArgb(76,SnapUi.Accent));
-                    Display(canvas,bounds.Location);
+                    using(var g=Graphics.FromImage(canvas))g.Clear(marking?Shelf.Inks.HighlightColor:Color.FromArgb(76,SnapUi.Accent));
+                    Display(canvas,bounds.Location,marking?Shelf.PinAlpha:(byte)255);
                 }
             }
         }

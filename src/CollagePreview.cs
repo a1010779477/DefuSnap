@@ -14,6 +14,7 @@ namespace DefuSnap
         readonly Action<int> select;
         enum Drag { None, Move, Scale, Rotate, Crop }
         public event Action CropChanged;
+        internal event Action EditRequested;
         public bool Cropping { get; private set; }
         RectangleF cropBox;
         RectangleF VisibleArea { get { return Cropping?layout.Bounds:layout.Area; } }
@@ -167,6 +168,7 @@ namespace DefuSnap
                 int index=Hit(e.Location);
                 if(index<0)return;
                 select(index);
+                if(e.Clicks==2 && EditRequested!=null){EditRequested();return;}
                 if(!sheet.Free)return;
                 kind=Drag.Move;
             }
@@ -312,6 +314,7 @@ namespace DefuSnap
     internal sealed class CollageStrip : Control
     {
         readonly SnapUi u;
+        internal event Action EditRequested;
         readonly VScrollBar bar=new VScrollBar();
         readonly Action<int> select;
         readonly SnapHover hover;
@@ -363,7 +366,10 @@ namespace DefuSnap
             base.OnMouseDown(e);
             if(sheet==null || e.Button!=MouseButtons.Left)return;
             Focus(); int index=bar.Value+e.Y/Row;
-            if(index>=0 && index<sheet.Pieces.Count)select(index);
+            if(index>=0 && index<sheet.Pieces.Count){
+                select(index);
+                if(e.Clicks==2 && EditRequested!=null)EditRequested();
+            }
         }
         protected override void OnPaint(PaintEventArgs e) {
             base.OnPaint(e);

@@ -264,6 +264,7 @@ try {
         SecureCustomProperties='OLDERPRODUCTS;NEWERPRODUCTS;APPDIR;SAVEDINSTALLDIR'
         DefaultUIFont='NormalText'
     }
+    if ($version -eq '2.8.0') { $properties.SecureCustomProperties+=';EXISTINGIMAGEHANDLER' }
     foreach ($p in $properties.GetEnumerator()) { Add-MsiRow Property @($p.Key,$p.Value) }
     New-MsiTable Directory 'Directory:72* Directory_Parent:72 DefaultDir:l255!'
     Add-MsiRow Directory @('TARGETDIR',$null,'SourceDir')
@@ -290,6 +291,45 @@ try {
     Add-MsiRow RegLocator @('InstalledFolder',1,$registryKey,'InstallPath',$locatorType)
     New-MsiTable AppSearch 'Property:72* Signature_:72*'
     Add-MsiRow AppSearch @('SAVEDINSTALLDIR','InstalledFolder')
+    if ($version -eq '2.8.0') {
+        # Keep each edition's Open With entry independent. Neither association
+        # changes the extension default or Windows' protected UserChoice.
+        $classes='Software\Classes'
+        $progId="$startupName.$Platform.Image"
+        $application="$classes\Applications\DefuSnap.exe"
+        $command='"[#DefuSnap.exe]" --open-with "%1"'
+        $icon='"[#DefuSnap.exe]",0'
+        $verb='shell\open\command'
+        Add-MsiRow Registry @('ImageType',1,"$classes\$progId",$null,'一得截图工具图片','MainFiles')
+        Add-MsiRow Registry @('ImageName',1,"$classes\$progId\Application",'ApplicationName',$title,'MainFiles')
+        Add-MsiRow Registry @('ImageIcon',1,"$classes\$progId\DefaultIcon",$null,$icon,'MainFiles')
+        Add-MsiRow Registry @('ImageMulti',1,"$classes\$progId\shell\open",'MultiSelectModel','Player','MainFiles')
+        Add-MsiRow Registry @('ImageOpen',1,"$classes\$progId\$verb",$null,$command,'MainFiles')
+
+        # The EXE name is shared across architectures. If the user has already
+        # registered it, leave that command alone and use only our own ProgID.
+        $openComponent=if($isX86){'{EFED43EC-1A7A-4E70-9D84-C9C1629B6683}'}else{'{A194A9F7-B6AB-485F-BBC4-3A6BF9D2319F}'}
+        Add-MsiRow RegLocator @('ExistingImageCommand',1,"$application\$verb",$null,$locatorType)
+        Add-MsiRow AppSearch @('EXISTINGIMAGEHANDLER','ExistingImageCommand')
+        Add-MsiRow Component @('ImageHandler',$openComponent,'APPDIR',$componentFlags,'NOT EXISTINGIMAGEHANDLER','OpenCommand')
+        Add-MsiRow FeatureComponents @('Main','ImageHandler')
+        Add-MsiRow Registry @('OpenMulti',1,"$application\shell\open",'MultiSelectModel','Player','ImageHandler')
+        Add-MsiRow Registry @('OpenCommand',1,"$application\$verb",$null,$command,'ImageHandler')
+        Add-MsiRow Registry @('OpenName',1,$application,'FriendlyAppName',$title,'ImageHandler')
+        Add-MsiRow Registry @('OpenIcon',1,"$application\DefaultIcon",$null,$icon,'ImageHandler')
+        foreach($type in 'png','jpg','jpeg','bmp','gif','tif','tiff') {
+            # Explorer may hide Open With for a multi-selection. This independent
+            # verb is shared across the supported extensions and owned by this MSI.
+            $menu="$classes\SystemFileAssociations\.$type\shell\$progId"
+            Add-MsiRow Registry @("Menu_$type",1,$menu,'MUIVerb',"用${title}打开",'MainFiles')
+            Add-MsiRow Registry @("MenuIcon_$type",1,$menu,'Icon',$icon,'MainFiles')
+            Add-MsiRow Registry @("MenuMulti_$type",1,$menu,'MultiSelectModel','Player','MainFiles')
+            Add-MsiRow Registry @("MenuOpen_$type",1,"$menu\command",$null,$command,'MainFiles')
+            # An undefined private property formats to an empty REG_SZ.
+            Add-MsiRow Registry @("Supports_$type",1,"$application\SupportedTypes",".$type",'[DefuEmpty]','ImageHandler')
+            Add-MsiRow Registry @("Offer_$type",1,"$classes\.$type\OpenWithProgids",$progId,'[DefuEmpty]','MainFiles')
+        }
+    }
     New-MsiTable File 'File:72* Component_:72! FileName:l255! FileSize:j! Version:72 Language:20 Attributes:i Sequence:i!'
     Add-MsiRow File @('DefuSnap.exe','MainFiles','DefuSnap.exe',$app.Length,$fileVersion,$null,512,1)
     New-MsiTable Media 'DiskId:i* LastSequence:i! DiskPrompt:l64 Cabinet:255 VolumeLabel:32 Source:72'

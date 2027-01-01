@@ -133,7 +133,7 @@ namespace DefuSnap
             switch(key){
                 case "Box":return "方框"; case "Oval":return "圆框"; case "Arrow":return "箭头";
                 case "Line":return "直线"; case "Dash":return "虚线"; case "Polyline":return "多段折线";
-                case "Pen":return "画笔"; case "Text":return "文字"; case "Number":return "序号";
+                case "Pen":return "画笔"; case "Highlighter":return "荧光笔"; case "Text":return "文字"; case "Number":return "序号";
                 case "Lens":return "局部放大"; case "Eraser":return "橡皮擦"; case "Mask":return "马赛克贴画";
                 case "clearAll":return "一键清除";
                 case "Long":return "长截图"; case "ratio":return "比例与形状"; case "Crop":return "裁剪";
@@ -156,6 +156,7 @@ namespace DefuSnap
                 case "Dash": return Tool(key,34,"","虚线  D",mode==Mode.Dash);
                 case "Polyline": return Tool(key,34,"","多段折线  B    逐点单击，双击结束后可拖动折点",mode==Mode.Polyline);
                 case "Pen": return Tool(key,34,"","画笔  P",mode==Mode.Pen);
+                case "Highlighter": return Tool(key,34,"","荧光笔    拖动框选任意区域，可调整颜色和透明度",mode==Mode.Highlighter);
                 case "Text": return Tool(key,34,"","文字  T    单击添加，双击文字重新编辑",mode==Mode.Text);
                 case "Number": return Tool(key,34,"","逐个标序号  J",mode==Mode.Number);
                 case "Lens": return Tool(key,34,"","局部放大  G    拖动圈出放大范围",mode==Mode.Lens);
@@ -170,12 +171,13 @@ namespace DefuSnap
                 case "Repair": return Tool(key,36,"修","离线改字    框选或套索圈选原字后输入新内容",mode==Mode.Repair);
                 case "ocr": return Tool(key,36,"","文字识别  O");
                 case "pin": return PinEnabled?Tool(key,36,"","钉图  I"):null;
-                case "history": return Tool(key,34,"","历史截图、二次编辑与拼图");
+                case "history": return ApplyToCollage!=null?null:Tool(key,34,"","历史截图、二次编辑与拼图");
                 case "undo": return Tool(key,34,"","撤销  Ctrl+Z",false,undo.Count==0 && bends.Count==0);
                 case "redo": return Tool(key,34,"","重做  Ctrl+Y",false,redo.Count==0);
-                case "save": return Tool(key,34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S");
-                case "cancel": return Tool(key,34,"","取消截图  Esc");
-                case "confirm": return Tool(key,36,"",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":SaveHistory?"复制到剪贴板并保存到历史  Enter":"仅复制到剪贴板  Enter");
+                case "save": return ApplyToCollage!=null?null:Tool(key,34,"",Lossless?"另存为无损 PNG 并复制  Ctrl+S":"另存为图片并复制  Ctrl+S");
+                case "cancel": return Tool(key,34,"",ApplyToCollage!=null?"放弃本次编辑，返回拼图  Esc":"取消截图  Esc");
+                case "confirm": return ApplyToCollage!=null?Tool(key,118,"应用到拼图","仅替换拼图中选中的这一张，保留原图  Enter"):
+                    Tool(key,36,"",EditLabel=="钉图编辑"?"复制到剪贴板并更新钉图  Enter":SaveHistory?"复制到剪贴板并保存到历史  Enter":"仅复制到剪贴板  Enter");
                 default:return null;
             }
         }
@@ -195,6 +197,7 @@ namespace DefuSnap
                 if(divider){primary.Add(Divider());divider=false;}
                 primary.Add(item);
             }
+            if(ApplyToCollage!=null && Toolbar.IsHidden("confirm"))primary.Add(MainTool("confirm"));
             if(Toolbar.TwoRows && secondStart<0)secondStart=primary.Count;
             primary.Add(Tool("customize",34,"","自定义工具栏 · 一行或两行、排序和隐藏"));
             // Keep the full set usable at the editor's minimum logical width.
@@ -219,7 +222,7 @@ namespace DefuSnap
             MainTools();
             if (markTools) WatermarkTools();
             else if (mode==Mode.Text) TextTools();
-            else if ((mode>=Mode.Box && mode<=Mode.Pen) || mode==Mode.Number || mode==Mode.Eraser || mode==Mode.Lens || mode==Mode.Polyline)
+            else if ((mode>=Mode.Box && mode<=Mode.Pen) || mode==Mode.Number || mode==Mode.Eraser || mode==Mode.Lens || mode==Mode.Polyline || mode==Mode.Highlighter)
                 ExtraTools();
             else if (mode==Mode.Repair) {
                 secondary.Add(Tool("repairRect",70,"矩形","拖动框住原字，四周留一点背景",!repairLasso));

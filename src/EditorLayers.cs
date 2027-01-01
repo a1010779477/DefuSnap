@@ -173,15 +173,17 @@ namespace DefuSnap
                     d.Caption=ReadCaption(reader,32768);
                     d.Look=ReadLayerLook(reader);
                 }else{
-                    if(!(d.Kind>=Mode.Box && d.Kind<=Mode.Pen || d.Kind==Mode.Polyline || d.Kind==Mode.Number || d.Kind==Mode.Lens))
+                    if(!(d.Kind>=Mode.Box && d.Kind<=Mode.Pen || d.Kind==Mode.Polyline || d.Kind==Mode.Number || d.Kind==Mode.Lens || d.Kind==Mode.Highlighter))
                         throw new InvalidDataException("未知标注。");
                     d.Tint=Color.FromArgb(reader.ReadInt32());d.Line=TakeCount(reader,1,64);
                     d.Shape=TakeCount(reader,0,2);d.Style=TakeCount(reader,0,6);d.Value=TakeCount(reader,0,9999);
-                    int nodeLimit=d.Kind==Mode.Number?1:d.Kind==Mode.Arrow?MaxArrowNodes:MaxLayerPoints;
+                    int nodeLimit=d.Kind==Mode.Number?1:d.Kind==Mode.Highlighter?2:d.Kind==Mode.Arrow?MaxArrowNodes:MaxLayerPoints;
                     d.Nodes=ReadNodes(reader,ref budget,nodeLimit);
                     if(d.Kind==Mode.Number) {
                         if(d.Style>=numberStyles.Length || d.Value<1 || d.Size>240)throw new InvalidDataException();
                     }else if(d.Kind!=Mode.Pen && d.Nodes.Length<2)throw new InvalidDataException();
+                    if(d.Kind==Mode.Highlighter && (d.Shape!=0 || d.Style!=0 || d.Line!=1 ||
+                        d.Value<HighlighterInk.Min || d.Value>HighlighterInk.Max || d.Tint.A!=255))throw new InvalidDataException();
                     if(extended && d.Kind==Mode.Number){
                         byte side=reader.ReadByte();
                         if(side>1)throw new InvalidDataException("序号说明位置无效。");

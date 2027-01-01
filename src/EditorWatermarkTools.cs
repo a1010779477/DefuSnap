@@ -36,7 +36,7 @@ namespace DefuSnap
             secondary.Add(Tool("wmStyle",96,"调整样式","大小、颜色、不透明度和间距"));
             if(timeStyle.Enabled)secondary.Add(Tool("wmClock",96,"时间格式","设置时间格式和显示精度"));
             secondary.Add(Divider());
-            secondary.Add(Tool("wmAuto",112,timeStyle.Automatic?"自动水印 开":"自动水印 关","从下次截图起自动添加水印",timeStyle.Automatic));
+            if(ApplyToCollage==null)secondary.Add(Tool("wmAuto",112,timeStyle.Automatic?"自动水印 开":"自动水印 关","从下次截图起自动添加水印",timeStyle.Automatic));
             secondary.Add(Tool("wmRemove",78,"本次移除","仅移除这一次的水印"));
         }
         void CommitStamp(){

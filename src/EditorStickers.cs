@@ -198,6 +198,7 @@ namespace DefuSnap
                 if(d.Kind==Mode.Repair)continue; // Repairs stay aligned with the underlying pixels.
                 if(!allTools){
                     if(mode==Mode.Arrow && d.Kind!=Mode.Arrow)continue;
+                    if(mode==Mode.Highlighter && d.Kind!=Mode.Highlighter)continue;
                     if(mode!=Mode.Select && d.IsMark && mode!=d.Kind)continue;
                     if(mode==Mode.Number && d.Kind!=Mode.Number)continue;
                     if(mode==Mode.Mask && style==6 && shape!=2 && !SolidFill(d))continue;

@@ -10,6 +10,8 @@ namespace DefuSnap
     internal sealed class OcrForm : SnapForm
     {
         readonly Bitmap source; // Borrowed from the editor for the modal dialog only.
+        readonly bool fromCapture;
+        readonly Action<string> writeText;
         readonly Bitmap mark;
         readonly SnapUi ui=new SnapUi(820,510);
         readonly OcrPreview preview;
@@ -28,9 +30,11 @@ namespace DefuSnap
         bool error,disposed,editing;
         bool Ready {get{return grid.Model!=null;}}
 
-        internal OcrForm(Bitmap image)
+        internal OcrForm(Bitmap image,bool fromCapture=false,Action<string> writeText=null)
         {
             source=image;
+            this.fromCapture=fromCapture;
+            this.writeText=writeText??(text=>OcrClipboard.Copy(text));
             mark=Brand.DrawIcon(ui.P(40));
             Text="文字识别 · 一得截图工具";ShowIcon=false;
             AutoScaleMode=AutoScaleMode.None; StartPosition=FormStartPosition.Manual;
@@ -83,8 +87,8 @@ namespace DefuSnap
             all=Button("全选","","normal",delegate{SelectAll();});
             invert=Button("反选","","normal",delegate{grid.Model.Invert();RefreshSelection();});
             clear=Button("清空选择","","normal",ClearSelection);
-            copyPicked=Button("复制所选","copy","secondary",delegate{Copy(false);});
-            copyAll=Button("一键复制全部","copy","primary",delegate{Copy(true);});
+            copyPicked=Button("复制所选","copy","secondary",delegate{Copy(false,fromCapture);});
+            copyAll=Button("一键复制全部","copy","primary",delegate{Copy(!fromCapture || SelectedCount==0,fromCapture);});
             message=new Label{BackColor=SnapUi.Surface,ForeColor=SnapUi.Muted,Font=ui.Normal,
                 TextAlign=ContentAlignment.MiddleCenter,UseMnemonic=false,AutoEllipsis=true};
             Controls.Add(message);
@@ -234,10 +238,15 @@ namespace DefuSnap
             pick.Highlight(!editing); correct.Highlight(editing);
             all.Visible=clear.Visible=ready; invert.Visible=ready && !editing;
             clear.Left=(editing?all:invert).Right+ui.P(9);
-            int count=SelectedCount;
-            clear.Enabled=copyPicked.Enabled=count>0;
+            UpdateCopyChoice();
             copyAll.Enabled=all.Enabled=ready && (editing ? editor.TextLength>0 : grid.Model.Count>0);
             Invalidate();
+        }
+        void UpdateCopyChoice()
+        {
+            bool selected=SelectedCount>0;
+            clear.Enabled=copyPicked.Enabled=selected;
+            if(fromCapture)copyAll.Text=selected?"一键复制":"一键复制全部";
         }
         Rectangle StatusArea
         {
@@ -253,7 +262,7 @@ namespace DefuSnap
             notice=null;dismiss.Stop();
             if(lastModel!=grid.Model){UpdateButtons();return;}
             preview.Invalidate();
-            clear.Enabled=copyPicked.Enabled=SelectedCount>0;
+            UpdateCopyChoice();
             Invalidate(StatusArea);
         }
         void RefreshSelection()
@@ -275,14 +284,18 @@ namespace DefuSnap
             if(editing){editor.Focus();editor.SelectionLength=0;UpdateButtons();}
             else{grid.Model.SelectAll(false);RefreshSelection();}
         }
-        void Copy(bool whole)
+        void Copy(bool whole,bool finish=false)
         {
+            if(!Ready)return;
             string text=editing ? (whole?editor.Text:editor.SelectedText) :
                 (whole?grid.Model.Text:grid.Model.SelectedText());
             if(text.Length==0)return;
             try
             {
-                OcrClipboard.Copy(text);
+                writeText(text);
+                // Only a successful footer action may end a live capture.
+                // Keyboard/context copies remain available for repeated picks.
+                if(finish){DialogResult=DialogResult.OK;return;}
                 error=false;notice=whole?"已复制全部文字":"已复制选中文字";
             }
             catch(Exception ex){AppLog.Fault("文字识别 · 复制",ex);error=true;notice="剪贴板正忙，请再试一次";}

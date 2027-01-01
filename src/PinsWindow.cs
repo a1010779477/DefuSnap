@@ -264,7 +264,7 @@ namespace DefuSnap
             if(e.Button==MouseButtons.Right){EndInline();HideTools();Shelf.Menu(page,this,e.Location);return;}
             if(e.Button!=MouseButtons.Left)return;
             HideTools();
-            if(e.Clicks==2){
+            if(e.Clicks==2 && mode!=PinMode.Highlighter){
                 EndInline();
                 if(Shortcuts.DoubleClickEdit)Shelf.Edit(page);else Shelf.Remove(page);
                 return;
@@ -287,7 +287,7 @@ namespace DefuSnap
             if(samplingColor){Cursor=Cursors.Cross;return;}
             if(picking){SelectTo(e.Location);return;}
             if(mode!=PinMode.Move && !HasSelection){
-                Cursor=Cursors.IBeam;
+                Cursor=mode==PinMode.Highlighter?Cursors.Cross:Cursors.IBeam;
                 ShowTools();return;
             }
             Point current=PointToScreen(e.Location);
@@ -345,6 +345,7 @@ namespace DefuSnap
             if(picking && e.Button==MouseButtons.Left){
                 SelectTo(e.Location);picking=false;Capture=false;
                 if(selected.Width<2 || selected.Height<2)EndInline();
+                else if(mode==PinMode.Highlighter){MarkSelected("highlight");return;}
                 ShowTools();return;
             }
             if (Shelf.Capturing || e.Button!=MouseButtons.Left || !pressed)return;
@@ -422,12 +423,16 @@ namespace DefuSnap
                     case "rack":return "挂上晾衣架";
                     case "undo":return "撤销";
                     case "ocr":return pin.copying==null?"复制文字":"识别中…";
-                    case "marker":return "荧光笔";
+                    case "highlight":case "marker":return "荧光笔";
+                    case "alpha":return "透明度 "+pin.editingStamp.Transparency+"%";
+                    case "less":return "−";
+                    case "more":return "+";
                     case "wave":return "波浪线";
                     case "under":return "直线";
                     case "strike":return "删除线";
                     case "cancel":return "取消";
-                    case "hint":return pin.mode==PinMode.Type?"在图上点击文字起点":"划过文字即可复制或标记";
+                    case "hint":return pin.mode==PinMode.Highlighter?"拖动框选任意区域加荧光笔":
+                        pin.mode==PinMode.Type?"在图上点击文字起点":"划过文字即可复制或标记";
                     default:return "";
                 }
             }
@@ -442,7 +447,9 @@ namespace DefuSnap
                     case "rack":return 81;
                     case "close":return 28;
                     case "ocr":return 79;
-                    case "marker":case "wave":case "strike":return 55;
+                    case "alpha":return 77;
+                    case "less":case "more":return 28;
+                    case "highlight":case "marker":case "wave":case "strike":return 55;
                     default:return 43;
                 }
             }
@@ -451,8 +458,12 @@ namespace DefuSnap
                 if(pin.editingStamp!=null){
                     var list=new System.Collections.Generic.List<string>();
                     for(int i=0;i<PinInkBook.Palette.Length;i++)list.Add("ink"+i);
-                    list.Add("sample");list.Add("width");
-                    foreach(var width in PinInkBook.Widths)list.Add("pen"+width);
+                    list.Add("sample");
+                    if(pin.editingStamp.Kind!="highlight"){
+                        list.Add("width");
+                        foreach(var width in PinInkBook.Widths)list.Add("pen"+width);
+                    }
+                    if(pin.editingStamp.IsHighlighter)list.AddRange(new[]{"less","alpha","more"});
                     list.Add("done");
                     actions=list.ToArray();
                 }
@@ -461,7 +472,7 @@ namespace DefuSnap
                 else {
                     var list=new System.Collections.Generic.List<string>{"size"};
                     if(pin.page.HasStamps)list.Add("undo");
-                    list.AddRange(new[]{"edit","copy","save","top"});
+                    list.AddRange(new[]{"edit","highlight","copy","save","top"});
                     if(Shelf.RackEnabled)list.Add("rack");
                     list.Add("close");
                     actions=list.ToArray();
@@ -498,7 +509,7 @@ namespace DefuSnap
                             var r=areas[i];
                             bool swatch=id.StartsWith("ink",StringComparison.Ordinal);
                             bool stroke=id.StartsWith("pen",StringComparison.Ordinal);
-                            bool hot=id==hover && id!="hint" && id!="width";
+                            bool hot=id==hover && id!="hint" && id!="width" && id!="alpha";
                             bool chosen=(id=="top" && pin.page.OnTop) ||
                                 (swatch && pin.editingStamp.Color.ToArgb()==PinInkBook.Palette[id[3]-'0'].ToArgb()) ||
                                 (stroke && pin.editingStamp.Size==id[3]-'0');
@@ -530,7 +541,7 @@ namespace DefuSnap
                 string next=Hit(e.Location);
                 if(hover!=next){
                     hover=next;glow.Reset();
-                    if(next!=null && next!="hint" && next!="width")glow.Set(true);
+                    if(next!=null && next!="hint" && next!="width" && next!="alpha")glow.Set(true);
                     Open();
                 }
             }
@@ -558,6 +569,7 @@ namespace DefuSnap
                 if(pin.editingStamp!=null){
                     if(item.StartsWith("ink",StringComparison.Ordinal))pin.Restyle(PinInkBook.Palette[item[3]-'0'],pin.editingStamp.Size);
                     else if(item.StartsWith("pen",StringComparison.Ordinal))pin.Restyle(pin.editingStamp.Color,item[3]-'0');
+                    else if(item=="less" || item=="more")pin.Restyle(pin.editingStamp.Color,pin.editingStamp.Size,item=="less"?-5:5);
                     else if(item=="sample")pin.BeginInvoke((MethodInvoker)pin.BeginSample);
                     else if(item=="done"){pin.EndInline();Open();}
                     return;
@@ -565,6 +577,7 @@ namespace DefuSnap
                 switch(item){
                     case "size": pin.ResetSize();break;
                     case "undo":pin.UndoStamp();break;
+                    case "highlight":pin.SetMode(PinMode.Highlighter);break;
                     case "edit": pin.HideTools();Shelf.Edit(pin.page);return;
                     case "copy": if(Shelf.Copy(pin.page))Status(item,"已复制");break;
                     case "save": if(Shelf.Save(pin.page,pin))Status(item,"已存");break;

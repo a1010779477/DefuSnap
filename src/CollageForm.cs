@@ -13,10 +13,13 @@ namespace DefuSnap
         const int BaseWidth=1020, BaseHeight=674;
         readonly SnapUi u=new SnapUi(BaseWidth,BaseHeight);
         readonly string[] paths;
+        internal bool FromDrop;
+        internal TimeWatermark PieceClock;
+        internal CustomWatermark PieceMark;
         readonly CollagePreview preview;
         readonly CollageStrip strip;
         readonly SnapButton horizontal,vertical,free,undo,reset,before,after,finish,cancel,equal,trim;
-        readonly SnapButton quality,crop,restore,save;
+        readonly SnapButton quality,crop,restore,save,edit;
         public bool SavedDirectly { get; private set; }
         readonly Panel sidebar,linearTools,freeTools,borderTools;
         readonly SnapButton noBorder,whiteBorder,blackBorder,customBorder,applyBorder,thinner,thicker;
@@ -65,6 +68,9 @@ namespace DefuSnap
             sidebar.Paint+=PaintSidebar;
             strip=new CollageStrip(u,Choose) {Bounds=new Rectangle(u.P(10),u.P(42),u.P(212),3*u.P(49)), Anchor=AnchorStyles.Top|AnchorStyles.Left|AnchorStyles.Bottom};
             sidebar.Controls.Add(strip);
+            edit=u.Button(sidebar,"编辑单张","","normal",u.R(144,4,78,32),EditCurrent);
+            strip.EditRequested+=QueueEdit;
+            preview.EditRequested+=QueueEdit;
             before=u.Button(sidebar,"前移","","normal",u.R(10,198,101,33),delegate { Shift(-1); });
             after=u.Button(sidebar,"后移","","normal",u.R(120,198,102,33),delegate { Shift(1); });
             before.Anchor=after.Anchor=AnchorStyles.Left|AnchorStyles.Bottom;
@@ -137,16 +143,34 @@ namespace DefuSnap
             restore.Enabled=ready && layout.Cropped;
         }
 
+        // A drop is an independent open request. A modal loop here can pick
+        // up the transient taskbar window as an implicit native owner.
+        internal void ShowDropped(){
+            FromDrop=true;
+            ShowInTaskbar=true;
+            StartPosition=FormStartPosition.Manual;
+            var area=Screen.FromPoint(Cursor.Position).WorkingArea;
+            Location=new Point(area.Left+Math.Max(0,(area.Width-Width)/2),
+                area.Top+Math.Max(0,(area.Height-Height)/2));
+            Show();
+            if(!IsDisposed && Visible){
+                // Raise just once. Do not pin the collage above other apps.
+                TopMost=true;
+                try{BringToFront();Activate();}
+                finally{if(!IsDisposed)TopMost=false;}
+            }
+        }
         protected override async void OnShown(EventArgs e) {
             base.OnShown(e);
             AppLog.Stage("拼图预览","开始加载",-1,0,0);
             long start=PreviewTrace.Now;
             try {
                 var token=cancelWork.Token;
-                var loaded=await Task.Run(delegate{return CollageSource.Load(paths,token);});
+                var loaded=await Task.Run(delegate{return CollageSource.Load(paths,token,FromDrop);});
                 if(disposed){foreach(var source in loaded)source.Dispose();return;}
                 photos=loaded;
                 sheet=new CollageSheet(photos); RefreshPage(); preview.Focus();
+                if(FromDrop)AppLog.Runtime("拖入拼图 · 已就绪 "+sheet.Pieces.Count+" 张");
                 AppLog.Stage("拼图预览","加载并生成布局",PreviewTrace.Now-start,layout.Output.Width,layout.Output.Height);
             }
             catch(OperationCanceledException) {AppLog.Stage("拼图预览","取消加载",PreviewTrace.Now-start,0,0);}
@@ -163,6 +187,53 @@ namespace DefuSnap
             }
         }
 
+        void QueueEdit(){
+            // Leave the double-click handler before opening the modal image editor.
+            BeginInvoke((MethodInvoker)EditCurrent);
+        }
+        void EditCurrent(){
+            if(disposed || busy || sheet==null || preview.Cropping || layout.Cropped)return;
+            preview.EndDrag();
+            try{
+                using(var child=CreatePieceEditor())child.ShowDialog(this);
+            }catch(Exception ex){
+                AppLog.Fault("拼图 · 打开单张编辑",ex);
+                if(!disposed)SnapPrompt.Show(this,"无法编辑这张图片。"+Environment.NewLine+ex.Message,"拼图");
+            }
+        }
+        EditorForm CreatePieceEditor(){
+            var piece=sheet.Current;
+            var image=piece.Image.ReadForEdit();
+            EditorForm child=null;
+            try{
+                child=new EditorForm(image,Screen.FromControl(this).WorkingArea,true);
+                child.Icon=Icon;
+                child.MakeImageWindow();
+                child.TopMost=TopMost;
+                child.SaveHistory=false;
+                child.ApplyToCollage=delegate(Bitmap pixels){
+                    if(disposed || sheet.Current!=piece)throw new InvalidOperationException("拼图中的选中图片已改变。");
+                    var updated=CollageSource.FromEdit(piece.Image,pixels,paths.Length);
+                    try{
+                        Remember();
+                        photos.Add(updated);
+                        piece.Image=updated;
+                    }catch{updated.Dispose();throw;}
+                    RefreshPage();
+                    ReleaseUnusedPhotos();
+                };
+                // Offer the same manual watermark tools, never auto-stamp an
+                // existing photo or change the user's screenshot preferences.
+                var clock=PieceClock==null?new TimeWatermark():PieceClock.Copy();
+                clock.Automatic=false;
+                child.SetWatermarkPreset(clock,PieceMark??new CustomWatermark(),DateTime.Now);
+                child.Configure(false,"单张编辑",true);
+                return child;
+            }catch{
+                if(child!=null)child.Dispose();else image.Dispose();
+                throw;
+            }
+        }
         void Complete() { Export(false); }
         async void Export(bool savePng) {
             if (busy || sheet==null || preview.Cropping)return;
@@ -225,19 +296,41 @@ namespace DefuSnap
             preview.EndDrag(); Remember(); sheet.Mode=mode; sheet.EqualSize=true; sheet.Crop=RectangleF.Empty; RefreshPage();
         }
         void Remember() {
-            if(history.Count>=60)history.RemoveAt(0);
             history.Add(sheet.Copy()); undo.Enabled=true;
+            if(history.Count>60){history.RemoveAt(0);ReleaseUnusedPhotos();}
         }
         void Undo() {
             if(busy || history.Count==0)return;
             preview.EndDrag();
             int last=history.Count-1;
             sheet=history[last];history.RemoveAt(last);RefreshPage();
+            ReleaseUnusedPhotos();
+        }
+        void ReleaseUnusedPhotos(){
+            if(photos.Count==paths.Length)return;
+            var live=new HashSet<CollageSource>();
+            foreach(var p in sheet.Pieces)live.Add(p.Image);
+            // Layout changes share the same images. Bound the extra previews held
+            // for earlier revisions while always retaining the last undo.
+            long budget=Environment.Is64BitProcess?24000000:12000000;
+            for(int i=history.Count-1;i>=0;i--){
+                foreach(var p in history[i].Pieces)if(!live.Contains(p.Image))
+                    budget-=(long)p.Image.Preview.Width*p.Image.Preview.Height;
+                if(budget<0 && i<history.Count-1){history.RemoveRange(0,i+1);break;}
+                foreach(var p in history[i].Pieces)live.Add(p.Image);
+            }
+            photos.RemoveAll(delegate(CollageSource source){
+                if(live.Contains(source))return false;
+                source.Dispose();
+                return true;
+            });
         }
         void ResetLayout() {
             Remember();
             var mode=sheet.Mode;
-            sheet=new CollageSheet(photos){Mode=mode,HighDetail=sheet.HighDetail}; RefreshPage();
+            var current=sheet.Pieces.ConvertAll(p=>p.Image);
+            current.Sort((a,b)=>a.OriginalIndex.CompareTo(b.OriginalIndex));
+            sheet=new CollageSheet(current){Mode=mode,HighDetail=sheet.HighDetail}; RefreshPage();
         }
         void Shift(int direction) {
             int index=sheet.Free ? (direction>0?sheet.Pieces.Count-1:0) : sheet.Selected+direction;
@@ -359,11 +452,11 @@ namespace DefuSnap
 
         void PaintSidebar(object sender,PaintEventArgs e) {
             Graphics g=e.Graphics;
-            u.Text(g,sheet!=null && sheet.Free?"图片图层":"图片顺序",u.Strong,SnapUi.Ink,u.R(12,1,116,39));
+            u.Text(g,sheet!=null && sheet.Free?"图片图层":"图片顺序",u.Strong,SnapUi.Ink,u.R(10,1,72,39));
             if(sheet==null)return;
             string item=(sheet.Selected+1)+" / "+paths.Length;
             g.SmoothingMode=SmoothingMode.AntiAlias;
-            var counter=u.R(140,8,79,25);
+            var counter=u.R(80,8,61,25);
             u.Box(g,counter,10,SnapUi.Hover,Color.Empty);
             u.Text(g,item,u.Small,SnapUi.Dark,counter,ContentAlignment.MiddleCenter);
             using(var line=new Pen(SnapUi.Line)) {
@@ -428,13 +521,15 @@ namespace DefuSnap
                 new Rectangle(u.P(21),y,width,u.P(25)));
             string hint=preview.Cropping?"按住左键框选要保留的区域，松开完成裁剪。按 Esc 取消。":
                 layout.Cropped?"已裁剪。点「恢复画布」可接着排版，按 Ctrl + Z 可撤销。":
-                sheet.Free?"拖动移动，拉角或滚轮缩放，上方圆点旋转，方向键微调。按 Ctrl + Z 撤销。":
-                "单击图片，使用右侧的「前移」「后移」调整顺序。按 Ctrl + Z 撤销。";
+                sheet.Free?"双击编辑单张。拖动移动，拉角或滚轮缩放，上方圆点旋转，方向键微调。Ctrl + Z 撤销。":
+                "双击编辑单张，或选中后点右侧「编辑单张」。用「前移」「后移」调整顺序。Ctrl + Z 撤销。";
             u.Text(g,hint,u.Mid,SnapUi.Muted,new Rectangle(u.P(21),y+u.P(25),width,u.P(25)));
         }
 
         protected override void Dispose(bool disposing) {
             if(disposing && !disposed) {
+                if(FromDrop && sheet==null && !cancelWork.IsCancellationRequested)
+                    AppLog.Runtime("拖入拼图 · 预览就绪前窗口已释放");
                 disposed=true; cancelWork.Cancel();cancelWork.Dispose();
                 if(result!=null)result.Dispose();
                 if(photos!=null)foreach(var item in photos)item.Dispose();

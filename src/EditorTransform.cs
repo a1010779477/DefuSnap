@@ -110,7 +110,7 @@ namespace DefuSnap
             bool done=false,pin=false;
             try{
                 image=FlattenSelection(true);
-                using(var dialog=new TransformDialog(image,PinEnabled,Lossless)){
+                using(var dialog=new TransformDialog(image,PinEnabled,Lossless,ApplyToCollage!=null)){
                     var screen=Screen.FromRectangle(RectangleToScreen(anchor)).WorkingArea;
                     dialog.Location=new Point(screen.Left+(screen.Width-dialog.Width)/2,screen.Top+(screen.Height-dialog.Height)/2);
                     dialog.TopMost=TopMost;
@@ -167,7 +167,7 @@ namespace DefuSnap
     {
         readonly SnapUi u=new SnapUi(680,642);
         readonly Bitmap image;
-        readonly bool pinEnabled,lossless;
+        readonly bool pinEnabled,lossless,collagePiece;
         readonly SnapButton reset,saveButton,pinButton,copyButton;
         readonly TextBox angle;
         readonly AngleSlider slider;
@@ -178,9 +178,9 @@ namespace DefuSnap
         internal ShotTransform Orientation;
         internal bool Pin {get;private set;}
 
-        internal TransformDialog(Bitmap image,bool pinEnabled,bool lossless)
+        internal TransformDialog(Bitmap image,bool pinEnabled,bool lossless,bool collagePiece=false)
         {
-            this.image=image;this.pinEnabled=pinEnabled;this.lossless=lossless;
+            this.image=image;this.pinEnabled=pinEnabled;this.lossless=lossless;this.collagePiece=collagePiece;
             Text="旋转与镜像 · 一得截图工具";
             StartPosition=FormStartPosition.Manual;
             FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -218,7 +218,8 @@ namespace DefuSnap
             CancelButton=u.Button(this,"返回编辑","","normal",u.R(22,582,112,40),delegate{DialogResult=DialogResult.Cancel;});
             saveButton=u.Button(this,"另存为","","normal",u.R(pinEnabled?304:414,582,102,40),delegate{Complete(true,false);});
             if(pinEnabled)pinButton=u.Button(this,"钉图","","normal",u.R(416,582,100,40),delegate{Complete(false,true);});
-            AcceptButton=copyButton=u.Button(this,"完成并复制","","primary",u.R(526,582,132,40),delegate{Complete(false,false);});
+            if(collagePiece)saveButton.Visible=false;
+            AcceptButton=copyButton=u.Button(this,collagePiece?"应用到拼图":"完成并复制","","primary",u.R(526,582,132,40),delegate{Complete(false,false);});
         }
         // The preview, input and slider share one decimal angle. A partial
         // entry such as "-" keeps the thumb at the last valid position.
@@ -345,7 +346,7 @@ namespace DefuSnap
                     || keyData==Keys.Oemcomma || keyData==Keys.Back || keyData==Keys.Delete)return base.ProcessCmdKey(ref msg,keyData);
             }
             if(keyData==Keys.Enter || keyData==(Keys.Control|Keys.C)){Complete(false,false);return true;}
-            if(Shortcuts.Match(keyData,"save")){Complete(true,false);return true;}
+            if(Shortcuts.Match(keyData,"save")){Complete(!collagePiece,false);return true;}
             if(pinEnabled && Shortcuts.Match(keyData,"stick")){Complete(false,true);return true;}
             return base.ProcessCmdKey(ref msg,keyData);
         }

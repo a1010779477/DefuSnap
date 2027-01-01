@@ -6,10 +6,19 @@ using System.Windows.Forms;
 
 namespace DefuSnap
 {
+    // Both free rectangles and text highlighting use transparency percentages.
+    internal static class HighlighterInk
+    {
+        internal const int Default=60, Min=5, Max=95;
+        internal static Color Blend(Color ink,int transparency){
+            return Color.FromArgb(((100-transparency)*255+50)/100,ink);
+        }
+    }
+
     internal sealed partial class EditorForm
     {
         int stroke=4,lensZoom=1,lensShape=1;
-        int maskRadius;
+        int maskRadius,highlightTransparency=HighlighterInk.Default;
         bool guidedLens;
         int numberNext=1,numberSize=42,numberFormat;
         static readonly string[] numberStyles={"实心圆","圆圈","(1)","a b c","A B C","1 2 3"};
@@ -147,6 +156,10 @@ namespace DefuSnap
                 eraseSize=size>=4 && size<=180?size:32;
                 eraseType=Preference("Eraser.Type",0,3);
             }
+            else if(tool==Mode.Highlighter){
+                ink=toolDefaults.ContainsKey("Highlighter.Ink") && ink.A==255?ink:palette[2];
+                highlightTransparency=Preference("Highlighter.Transparency",HighlighterInk.Default,HighlighterInk.Max,HighlighterInk.Min);
+            }
             else if(tool==Mode.Mask){
                 int index=Array.IndexOf(brushes,size);diameter=index<0?1:index;
                 shape=Preference("Mask.Shape",0,2);style=Preference("Mask.Style",0,6);
@@ -206,7 +219,7 @@ namespace DefuSnap
                 if(key=="txtOutline")next.Outline=color;
                 SetLook(next,key);
             }else{
-                ink=mode==Mode.Mask?Color.FromArgb(255,color):color;
+                ink=mode==Mode.Mask || mode==Mode.Highlighter?Color.FromArgb(255,color):color;
                 SaveToolValue("Ink",ink.ToArgb());
                 if(MarkSelected) {
                     Decal d=decals[active];d.Tint=ink;ModifyMark(d);
@@ -218,6 +231,7 @@ namespace DefuSnap
         {
             ink=d.Tint;
             if(d.Kind==Mode.Mask){style=d.Style;shape=d.Shape;maskRadius=d.Value;diameter=Math.Max(0,Array.IndexOf(brushes,d.Line));}
+            else if(d.Kind==Mode.Highlighter)highlightTransparency=d.Value;
             else if(d.Kind==Mode.Number){numberSize=Bound((int)Math.Round(d.Size),14,240);numberFormat=d.Style;}
             else if(d.Kind==Mode.Lens){lensShape=d.Shape;lensZoom=d.Value;stroke=d.Line;guidedLens=d.Guided;}
             else if(d.Kind==Mode.Arrow){arrowStyle=ArrowStyle(d);stroke=d.Line;}

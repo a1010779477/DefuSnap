@@ -32,12 +32,18 @@ namespace DefuSnap
         long nextSample;
         PinnedPage large, focus;
         bool waiting, keepOpen, leaveEdge;
-        internal bool Held { get { return keepOpen; } }
+        internal bool Held { get { return keepOpen; } set { keepOpen=value; } }
         internal bool CanPrev { get { return start > 0; } }
         internal bool CanNext { get { return start + count < cards.Count; } }
         internal void Turn(int direction) { AppLog.Write("晾衣架 · 翻页"); Shift(direction*count); }
-        internal void ToggleHold() { keepOpen=!keepOpen; AppLog.Write(keepOpen?"晾衣架 · 常驻":"晾衣架 · 取消常驻"); Draw(); }
-        internal void Dismiss() { keepOpen=false; Collapse(); }
+        internal void ToggleHold() {
+            if(!Shelf.RequestHold(!keepOpen))return;
+            keepOpen=!keepOpen; AppLog.Write(keepOpen?"晾衣架 · 常驻":"晾衣架 · 取消常驻"); Draw();
+        }
+        internal void Dismiss() {
+            if(keepOpen && !Shelf.RequestHold(false))return;
+            keepOpen=false; Collapse();
+        }
         internal void UpdateHints()
         {
             sideControls=false;
@@ -103,7 +109,7 @@ namespace DefuSnap
         }
         public void Collapse()
         {
-            if (Shelf.Pages.Count==0) { keepOpen=false; focus=null; }
+            if (Shelf.Pages.Count==0) focus=null;
             hits.Clear(); ready.Clear(); cards.Clear();
             sideControls = false;
             hover = null;

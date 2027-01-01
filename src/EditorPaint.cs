@@ -239,6 +239,12 @@ namespace DefuSnap
                         g.DrawLine(p,-5,-2,3,6);g.DrawLine(p,-3,8,9,8);break;
                     case "Line": g.DrawLine(p,-7,7,7,-7); break;
                     case "Dash": p.DashPattern=new float[]{2.25f,1.4f}; g.DrawLine(p,-8,7,8,-7); break;
+                    case "Highlighter":
+                        using(var yellow=new SolidBrush(palette[2]))g.FillRectangle(yellow,-10,6,20,4);
+                        g.DrawPolygon(p,new[]{new Point(-7,1),new Point(3,-9),new Point(9,-3),new Point(-1,7),new Point(-6,6)});
+                        g.DrawLine(p,-4,-2,2,4);
+                        g.FillPolygon(fill,new[]{new Point(-7,2),new Point(-3,6),new Point(-9,6)});
+                        break;
                     case "Pen": case "shape2":
                         g.DrawPolygon(p,new Point[]{new Point(-8,8),new Point(-7,3),new Point(4,-8),new Point(8,-4),new Point(-3,7)});
                         g.DrawLine(p,1,-5,5,-1); break;

@@ -94,7 +94,7 @@ namespace DefuSnap
             if(Busy || showingDialog || exiting)return;
             if(!pinsEnabled || !pins.RackEnabled || !pins.RevealRack())
                 tray.ShowBalloonTip(3200,"晾衣架",!pinsEnabled || !pins.RackEnabled?
-                    "请先在「钉图设置」开启晾衣架。":"还没有挂图，请先把图片挂上晾衣架。",ToolTipIcon.Info);
+                    "请先在「钉图设置」开启晾衣架。":"晾衣架暂不可用，请稍后重试。",ToolTipIcon.Info);
         }
     }
 }

@@ -73,7 +73,7 @@ namespace DefuSnap
         {
             if(mode==Mode.Eraser){Erase();return;}
             Rectangle r=Rect(start,end);
-            if (!IsBrush && (start==end || ((mode==Mode.Mask || mode==Mode.Box || mode==Mode.Oval || mode==Mode.Lens) && (r.Width<2 || r.Height<2)))) return;
+            if (!IsBrush && (start==end || ((mode==Mode.Mask || mode==Mode.Box || mode==Mode.Oval || mode==Mode.Highlighter || mode==Mode.Lens) && (r.Width<2 || r.Height<2)))) return;
             CommitVector(IsBrush?points.ToArray():new Point[]{start,end});
         }
         void CommitVector(Point[] coords)
@@ -101,6 +101,7 @@ namespace DefuSnap
                 d.Value=maskRadius;
                 if(shape==2){w+=d.Line+2;h+=d.Line+2;}
             }
+            if(mode==Mode.Highlighter){d.Line=1;d.Style=d.Shape=0;d.Value=highlightTransparency;}
             if(mode==Mode.Lens)d.Shape=lensShape;
             if(mode==Mode.Arrow)d.Value=ArrowId+arrowStyle;
             if(mode==Mode.Number){ w=h=numberSize;d.Value=numberNext;d.Style=numberFormat; }
@@ -189,7 +190,7 @@ namespace DefuSnap
                 return path;
             }
             RectangleF r=NodeBox(d);
-            if(d.Kind==Mode.Mask && d.Shape!=2 || d.Kind==Mode.Lens){
+            if(d.Kind==Mode.Mask && d.Shape!=2 || d.Kind==Mode.Lens || d.Kind==Mode.Highlighter){
                 if(d.Shape==1)path.AddEllipse(r);else path.AddRectangle(r);
                 if(areaOnly && d.Guided)AddGuidedArea(path,d);
             } else if(d.Nodes.Length<2) {
@@ -213,6 +214,10 @@ namespace DefuSnap
         {
             if(d.Kind==Mode.Number){PaintNumber(g,d);DrawNumberNote(g,d);return;}
             g.ScaleTransform(d.VectorScale,d.VectorScale);
+            if(d.Kind==Mode.Highlighter){
+                using(var fill=new SolidBrush(HighlighterInk.Blend(d.Tint,d.Value)))g.FillRectangle(fill,NodeBox(d));
+                return;
+            }
             if(d.Kind==Mode.Mask || d.Kind==Mode.Lens){
                 if(d.Kind==Mode.Lens && d.Nodes[0]==d.Nodes[d.Nodes.Length-1])return;
                 if(d.Guided)DrawLightBeam(g,d);
@@ -245,7 +250,7 @@ namespace DefuSnap
         void DrawMark(Graphics g)
         {
             if(mode==Mode.Eraser){PaintErase(g);return;}
-            if(!IsBrush && (start==end || ((mode==Mode.Oval || mode==Mode.Box || mode==Mode.Mask || mode==Mode.Lens)
+            if(!IsBrush && (start==end || ((mode==Mode.Oval || mode==Mode.Box || mode==Mode.Highlighter || mode==Mode.Mask || mode==Mode.Lens)
                 && (start.X==end.X || start.Y==end.Y))))return;
             var d=NewVector(IsBrush?points.ToArray():new[]{start,end});
             if(mode==Mode.Lens){

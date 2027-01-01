@@ -18,10 +18,10 @@ namespace DefuSnap
             return d.Kind==Mode.Box && d.Value>BoxRadiusBase && d.Value<=BoxRadiusBase+50
                 ? d.Value-BoxRadiusBase : 0;
         }
-        static bool FrameShape(Decal d){return d.Kind==Mode.Box || d.Kind==Mode.Oval || SolidFill(d);}
+        static bool FrameShape(Decal d){return d.Kind==Mode.Box || d.Kind==Mode.Oval || d.Kind==Mode.Highlighter || SolidFill(d);}
         static bool EditableShape(Mode kind)
         {
-            return kind==Mode.Box || kind==Mode.Oval || kind==Mode.Line || kind==Mode.Dash || kind==Mode.Polyline;
+            return kind==Mode.Box || kind==Mode.Oval || kind==Mode.Highlighter || kind==Mode.Line || kind==Mode.Dash || kind==Mode.Polyline;
         }
         static bool EditableShape(Decal d){return EditableShape(d.Kind) || SolidFill(d);}
 
