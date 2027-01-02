@@ -13,6 +13,7 @@ namespace DefuSnap
     // Exercise the normal hit testing without enumerating desktop windows.
     internal sealed partial class WindowTargets
     {
+        internal void AddDesktop(Rectangle bounds){top.Insert(0,new Target{Box=bounds,Desktop=true});}
         internal void AddSyntheticWindow(Rectangle window,Rectangle control)
         {
             top.Add(new Target{Box=window,Children=new System.Collections.Generic.List<Rectangle>{control}});
@@ -190,7 +191,17 @@ namespace DefuSnap
                 CaptureGesture(f,new Point(point.X+10,point.Y),new Point(point.X+10,point.Y));
                 RequireEditor(f.selection==window,"click preserves the keyboard choice",ref count);
 
-                f.selection=Rectangle.Empty;f.LayoutTools();f.PrepareCapture(null,null,false);
+                f.selection=Rectangle.Empty;f.LayoutTools();
+                f.targets.AddDesktop(f.whole);
+                f.mouse=point;f.UpdateTarget(true);
+                RequireEditor(f.candidate==f.whole && f.candidates.Count==1,"ignore panel-like desktop wallpaper",ref count);
+                f.DrawEditor(args);
+                f.mouse=end;
+                using(var dirty=f.CaptureChanges(point,f.whole,f.whole)){
+                    RequireEditor(dirty.IsVisible(point) && dirty.IsVisible(end) && !dirty.IsVisible(940,700),
+                        "update both crosshairs without refreshing unrelated pixels",ref count);
+                }
+                f.PrepareCapture(null,null,false);
                 f.OnMouseMove(new MouseEventArgs(MouseButtons.None,0,point.X+10,point.Y,0));
                 string hint=f.SelectionHint();
                 RequireEditor(f.targets==null && f.candidate==Rectangle.Empty && f.downTarget==Rectangle.Empty &&
