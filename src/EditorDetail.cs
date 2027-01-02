@@ -19,12 +19,12 @@ namespace DefuSnap
         }
         // End is an edge in pixel coordinates. Right/bottom are exclusive,
         // so center the crosshair on the boundary, not a half-pixel past it.
-        void PaintDetail(Graphics g)
+        Rectangle DetailFrame()
         {
             Rectangle bounds=PointerMonitor();
-            int zoom=DetailScales[detailIndex], margin=U(10), gap=U(23);
+            int margin=U(10), gap=U(23);
             int side=Math.Min(Math.Min(bounds.Width,bounds.Height-U(63))-2*margin,U(200));
-            if(side<90)return;
+            if(side<90)return Rectangle.Empty;
             side-=side%2;
             int width=side+U(8),height=width+U(45);
             int x=mouse.X+gap,y=mouse.Y+gap;
@@ -32,8 +32,14 @@ namespace DefuSnap
             if(y+height+margin>bounds.Bottom)y=mouse.Y-gap-height;
             x=Bound(x,bounds.Left+margin,bounds.Right-width-margin);
             y=PreviewTop(bounds,x,y,width,height,margin);
-            Rectangle frame=new Rectangle(x,y,width,height);
+            return new Rectangle(x,y,width,height);
+        }
+        void PaintDetail(Graphics g)
+        {
+            Rectangle frame=DetailFrame();
+            if(frame.IsEmpty)return;
             pointerObstacles.Add(frame);
+            int x=frame.X,y=frame.Y,width=frame.Width,side=width-U(8),zoom=DetailScales[detailIndex];
             Rectangle glass=new Rectangle(x+U(4),y+U(4),side,side);
             int cx=glass.Left+side/2,cy=glass.Top+side/2;
             FillRound(g,Expanded(frame,U(2)),U(11),Color.FromArgb(65,0,0,0));

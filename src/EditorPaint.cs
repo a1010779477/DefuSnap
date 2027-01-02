@@ -40,13 +40,18 @@ namespace DefuSnap
                 g.DrawString(text,font,inkBrush,r,fmt);
             }
         }
-        void Badge(Graphics g,string text,Point at)
+        Rectangle BadgeBounds(string text,Point at)
         {
             Size sz;
             using (Font font=new Font("Microsoft YaHei UI",13*dpi,GraphicsUnit.Pixel)) sz=TextRenderer.MeasureText(text,font);
             Rectangle r=new Rectangle(at.X,at.Y,sz.Width+U(16),U(29));
             r.X=Bound(r.X,monitor.Left+U(5),monitor.Right-r.Width-U(5));
             r.Y=Bound(r.Y,monitor.Top+U(5),monitor.Bottom-r.Height-U(5));
+            return r;
+        }
+        void Badge(Graphics g,string text,Point at)
+        {
+            var r=BadgeBounds(text,at);
             pointerObstacles.Add(r);
             FillRound(g,r,U(6),badgeInk);
             Label(g,text,r,Color.White,13);
@@ -333,6 +338,7 @@ namespace DefuSnap
         {
             long now=PreviewTrace.Now;
             try{
+                if(captureClip!=null)e.Graphics.SetClip(captureClip,CombineMode.Intersect);
                 DrawEditor(e);
                 if(firstFrame!=null)firstFrame.Painted(now,Width,Height);
             }catch{
@@ -366,7 +372,7 @@ namespace DefuSnap
             Rectangle actual=drag==Drag.Crop?View(Rect(start,end)):r;
             g.SmoothingMode=SmoothingMode.None;
             if (!panoramic && mode==Mode.Repair && scale>1) PaintRepairPixels(g,whole);
-            else if (!panoramic) g.DrawImageUnscaled(source,0,0);
+            else if (!panoramic) DrawFrozen(g,whole);
             else
             {
                 g.Clear(Color.FromArgb(30,39,54));
@@ -401,7 +407,7 @@ namespace DefuSnap
             if (!panoramic || drag==Drag.Crop) {
                 GraphicsState a=g.Save(); g.SetClip(canvas,CombineMode.Intersect);
                 if(IsShaped && actual.Width>0 && actual.Height>0)using(var path=OutlineAt(actual))g.SetClip(path,CombineMode.Exclude);
-                else g.ExcludeClip(actual);
+                else g.ExcludeClip(RectangularCandidate?InsideRatio(candidate,ratio):actual);
                 using (Brush b=new SolidBrush(shade)) g.FillRectangle(b,canvas);
                 g.Restore(a);
             }
@@ -410,10 +416,7 @@ namespace DefuSnap
                 if(trace.Count>0){PaintTrace(g);return;}
                 PaintCandidate(g);
                 if(OverProfiles(mouse)){if(status!=null)PaintEditorExtras(g);return;}
-                int px=mouse.X+U(22),py=mouse.Y+U(26);
-                if (px+U(385)>monitor.Right) px=mouse.X-U(400);
-                if (py+U(32)>monitor.Bottom) py=mouse.Y-U(44);
-                Badge(g,SelectionHint(),new Point(px,py));
+                Badge(g,SelectionHint(),HintPosition());
                 if(status!=null)PaintEditorExtras(g);
                 return;
             }

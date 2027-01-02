@@ -83,6 +83,7 @@ namespace DefuSnap
         }
         protected override void OnLoad(EventArgs e)
         {
+            ReuseCaptureBuffer();
             base.OnLoad(e);
             // Window detection can take long enough for the pointer to move
             // between freezing the desktop and the first visible frame.
@@ -116,6 +117,8 @@ namespace DefuSnap
                 foreach (Bitmap img in assets) img.Dispose();
                 if (input != null) input.Font.Dispose();
                 if (textPopup!=null) textPopup.Dispose();
+                ReleaseCaptureBuffer();
+                if(frozenPreview!=null)frozenPreview.Dispose();
                 source.Dispose();
             }
             base.Dispose(managed);
@@ -305,13 +308,19 @@ namespace DefuSnap
         {
             if(shortcutClick.Active && shortcutClick.LocalMove(e.Location,
                 press=>BeginPointer(press,shortcutPressModifiers)))return;
+            Point previousMouse=mouse;
             bool moved=mouse!=e.Location;
             mouse = e.Location;
             if(!repairHintBox.IsEmpty && Expanded(repairHintBox,U(20)).Contains(mouse))HideRepairHint();
-            if (drag != Drag.None) UpdateDrag();
+            if (drag != Drag.None) UpdateDrag(previousMouse);
             else if (selection.IsEmpty) {
+                bool local=PartialCapturePaint && monitor.Contains(mouse) && monitor.Contains(previousMouse)
+                    && !OverProfiles(previousMouse) && !OverProfiles(mouse);
                 if (!monitor.Contains(mouse))PickMonitor(mouse);
-                UpdateTarget(false);Invalidate();
+                Rectangle old=candidate;
+                UpdateTarget(false);
+                if(local)InvalidateCapture(previousMouse,old,candidate);
+                else Invalidate();
             }
             else if (ratios || outline==Outline.Round || outline==Outline.Triangle || (mode==Mode.Mask && shape==2) || ExtraHover) Invalidate();
             else if(moved && !panoramic)RefreshPointer();
@@ -387,7 +396,7 @@ namespace DefuSnap
             if(IsHandleCreated && (relay==null||!relay.Routing))Capture=true;
             RefreshHover(); Invalidate();
         }
-        void UpdateDrag()
+        void UpdateDrag(Point? previousMouse=null)
         {
             if(drag==Drag.Confirm)return;
             if(blankClick!=null && !SameClickPoint(mouse,blankClick.Location))blankClick=null;
@@ -405,6 +414,7 @@ namespace DefuSnap
                 origin=new PointF(oldOrigin.X+mouse.X-down.X, oldOrigin.Y+mouse.Y-down.Y);
                 ClampPan(); Invalidate(); return;
             }
+            Rectangle oldSelection=selection;
             end = Clamp(Local(mouse), drag==Drag.Mark || drag==Drag.Crop ? selection : whole);
             bool shift = (ModifierKeys & Keys.Shift)!=0;
             if (shift && (drag==Drag.New || drag==Drag.Crop || (drag==Drag.Mark && (mode==Mode.Box || mode==Mode.Oval || mode==Mode.Highlighter || mode==Mode.Lens || (mode==Mode.Eraser && eraseType==3) || mode==Mode.Mask && shape!=2)))) {
@@ -428,7 +438,9 @@ namespace DefuSnap
                 selection=Rect(new Point((handle&1)!=0?end.X:before.Left,(handle&4)!=0?end.Y:before.Top),
                                new Point((handle&2)!=0?end.X:before.Right,(handle&8)!=0?end.Y:before.Bottom));
             EnforceRatio();
-            Invalidate();
+            if(previousMouse.HasValue && PartialCapturePaint && drag!=Drag.None)
+                InvalidateCapture(previousMouse.Value,oldSelection,selection);
+            else Invalidate();
         }
         protected override void OnMouseUp(MouseEventArgs e)
         {
