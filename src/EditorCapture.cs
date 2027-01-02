@@ -153,6 +153,7 @@ namespace DefuSnap {
             AppLog.Write("工具 "+key);
         }
         protected override void WndProc(ref Message m){
+            if(m.Msg==0x0F && PartialCapturePaint && PaintCaptureRegion(ref m))return;
             if(protecting && m.Msg==0x21){m.Result=(IntPtr)3;return;}
             if(protecting && m.Msg==0x312){
                 int i=m.WParam.ToInt32()-FirstShortcut;
@@ -169,7 +170,8 @@ namespace DefuSnap {
         }
         void UpdateTarget(bool force){
             if(targets==null||panoramic||drag!=Drag.None||!selection.IsEmpty||NeedsTrace||OverProfiles(mouse))return;
-            if(!force && Math.Abs(mouse.X-lastSample.X)<4 && Math.Abs(mouse.Y-lastSample.Y)<4 && candidate.Contains(mouse))return;
+            if(!force && candidate.Contains(mouse) && (mouse==lastSample ||
+                currentTarget!=0 && Math.Abs(mouse.X-lastSample.X)<4 && Math.Abs(mouse.Y-lastSample.Y)<4))return;
             lastSample=mouse;
             // Tab selects a candidate at the current point. Moving to another
             // control must resume hit testing, even inside a full-monitor choice.
@@ -185,7 +187,7 @@ namespace DefuSnap {
             }
             if(candidates.Count==0)return;
             var first=candidates[0];
-            var panel=targets.PanelAt(mouse,first);
+            var panel=targets.OnDesktop?Rectangle.Empty:targets.PanelAt(mouse,first);
             if(!panel.IsEmpty && !candidates.Contains(panel)){
                 int inner=(panel.Left>first.Left+2?1:0)+(panel.Top>first.Top+2?1:0)+(panel.Right<first.Right-2?1:0)+(panel.Bottom<first.Bottom-2?1:0);
                 candidates.Insert(inner>=3 && panel.Width>=110 && panel.Height>=65?0:1,panel);
@@ -198,18 +200,25 @@ namespace DefuSnap {
             currentTarget=(currentTarget+((key&Keys.Shift)!=0?-1:1)+candidates.Count)%candidates.Count;
             candidate=candidates[currentTarget];Invalidate();return true;
         }
+        string CandidateLabel(Rectangle c){return c.Width+" × "+c.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:"");}
+        bool RectangularCandidate {
+            get{return !panoramic && selection.IsEmpty && drag==Drag.None && !IsShaped &&
+                targets!=null && !candidate.IsEmpty && !OverProfiles(mouse);}
+        }
         void PaintCandidate(Graphics g){
             if(panoramic)return;
             if(targets!=null && !NeedsTrace && candidate.Width>0 && candidate.Height>0 && !OverProfiles(mouse)){
                 var c=InsideRatio(candidate,ratio);
                 if(c.Width>0 && c.Height>0)using(var path=OutlineAt(c)){
-                    var previous=g.Save();
-                    g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);
-                    g.DrawImage(source,c,c,GraphicsUnit.Pixel);g.Restore(previous);
+                    if(!RectangularCandidate){
+                        var previous=g.Save();
+                        g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);
+                        DrawFrozen(g,c);g.Restore(previous);
+                    }
                     using(var p=new Pen(accent,Math.Max(2,U(2))))g.DrawPath(p,path);
                 }
                 var visible=Rectangle.Intersect(c,monitor);
-                Badge(g,c.Width+" × "+c.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:""),
+                Badge(g,CandidateLabel(c),
                     new Point(visible.Left+U(8),visible.Top+U(8)));
             }
             PaintRatios(g);
