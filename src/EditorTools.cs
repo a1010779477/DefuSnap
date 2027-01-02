@@ -26,11 +26,13 @@ namespace DefuSnap
         void Choose(Mode next)
         {
             if(next==Mode.Repair && mode!=Mode.Repair)repairLasso=false;
+            if(next!=Mode.Repair && mode==Mode.Repair)CancelRepairLineScan();
             markTools=false;
             CommitPolyline();
             if (next!=Mode.Sticker) active=-1;
             RestoreToolStyle(next);
             mode=next; LayoutTools(); RefreshHover(); Invalidate();
+            if(mode==Mode.Repair)StartRepairLineScan();
         }
         void InvokeTool(string key)
         {

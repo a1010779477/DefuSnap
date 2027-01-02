@@ -324,7 +324,11 @@ namespace DefuSnap
                 float upright=measured?stem*cross/plane.MeanWidth:stem;
                 float weight=(upright*.55f+bar*.45f)/cross;
                 bool serif=bar>0 && bar<upright*.64f && cross>=16;
-                bool heavy=weight>(wide?.101f:.152f) && cross>=10;
+                // On small screen text (10-21px), even Regular strokes are at least ~1.1px wide,
+                // so a fixed 0.101 ratio falsely classifies tiny regular text (e.g. "11分钟前") as Bold.
+                float wideHeavy=cross<22f?Math.Max(.101f,1.38f/cross+.022f):.101f;
+                float narrowHeavy=cross<22f?Math.Max(.152f,1.55f/cross+.035f):.152f;
+                bool heavy=weight>(wide?wideHeavy:narrowHeavy) && cross>=10;
                 bool auto=String.IsNullOrEmpty(family);
                 bool similar=matched!=null && HasWide(original)==wide;
                 if(heading!=null && wide && weight>.12f && !serif && !bold.HasValue && auto) {
@@ -339,14 +343,14 @@ namespace DefuSnap
                 if(String.IsNullOrEmpty(family)) {
                     if(wide) {
                         family=serif?"SimSun":"Microsoft YaHei UI";
-                        if(!bold.HasValue && !serif && weight>=.119f && cross>=14) {
+                        if(!bold.HasValue && !serif && weight>=.119f && cross>=34) {
                             using(var test=new Font("Noto Sans SC Black",100,GraphicsUnit.Pixel))
                                 if(test.Name=="Noto Sans SC Black") {family=test.Name;style=FontStyle.Regular;}
                         }
                     } else family=serif?"Times New Roman":"Segoe UI";
                 }
                 var font=new Font(family,100,style,GraphicsUnit.Pixel);
-                if(auto && !bold.HasValue && cross>=14 && !serif && ink.Width>=cross*.45f) {
+                if(auto && !bold.HasValue && cross>=34 && !serif && ink.Width>=cross*.45f) {
                     // Compensate for a missing heavy face without filling the
                     // counters. A substituted GDI font may only have two weights.
                     float native=wide?(font.Name=="Noto Sans SC Black"?.14f:font.Bold?.112f:.074f):
@@ -412,8 +416,13 @@ namespace DefuSnap
                     // coordinates, so centre the path between the covered pixels.
                     centerY=(top+bottom-1)*.5f;
                 }
+                bool latin=!HasWide(text);
+                bool sameScript=string.IsNullOrWhiteSpace(original) || HasWide(original)==!latin;
+                // When replacing Latin text (e.g. "IndexedDB") with CJK characters,
+                // Latin cap-height is ~18% shorter than CJK full-body height at the same font size.
+                if(!sameScript && !latin && !column) cross*=1.18f;
                 float body=cross;
-                bool align=column==Vertical && cells.Length>1;
+                bool align=sameScript && column==Vertical && cells.Length>1;
                 float advance=cross*1.06f;
                 if(align) {
                     int[] lengths=new int[boxes.Length];
@@ -421,13 +430,30 @@ namespace DefuSnap
                     Array.Sort(lengths);
                     body=lengths[lengths.Length/2];
                     advance=(Center(boxes[boxes.Length-1],column)-Center(boxes[0],column))/(boxes.Length-1);
-                    if((plane==null && body<cross*.58f) || body>cross*1.6f) {align=false;body=cross;advance=cross*1.06f;}
+                    // Guard against fragmented CJK radicals or narrow Latin boxes shrinking replacement glyphs
+                    float minBody=latin?cross*.45f:cross*.72f;
+                    float maxBody=cross*1.45f;
+                    if(body<minBody || body>maxBody || (!latin && (advance<cross*.82f || advance>cross*2.4f))) {
+                        align=false;body=cross;advance=cross*1.06f;
+                    }
                 }
                 bool fit=align && n==cells.Length;
-                bool latin=!HasWide(text);
-                RectangleF refBox=Extent(font,format,latin?"H":"哈");
+                string refChar=latin?"H":"哈";
+                if(!latin && !string.IsNullOrWhiteSpace(original) && original.Length<=4 && HasWide(original)) {
+                    // Use the actual recognized original character(s) as the reference height
+                    // so replacing a tall glyph (e.g. "蓝") with a shorter one (e.g. "红") keeps exact font size
+                    RectangleF origBox=Extent(font,format,original);
+                    if(origBox.Height>20) refChar=original;
+                }
+                RectangleF refBox=Extent(font,format,refChar);
                 float sx=(column?cross:body)/Math.Max(1,refBox.Width);
                 float sy=(column?body:cross)/Math.Max(1,refBox.Height);
+                if(!latin && refChar==original && original.Length>1) {
+                    // Multi-char original width is wider than one glyph; keep square aspect from height
+                    sx=sy;
+                }
+                if(!latin && sx<sy*.78f) sx=sy;
+                if(!latin && sx>sy*1.15f) sx=sy;
                 if(pixels>0) {
                     if(!align)advance=pixels;
                     sx=sy=pixels/100f;
@@ -539,7 +565,7 @@ namespace DefuSnap
                 if(square && pixels==0 && !column && heading==null && plane!=null &&
                     plane.IsLevel && text.Length==cells.Length && ink.Width>ink.Height*.55f) {
                     row=LevelOutlines;
-                    foreach(char c in text)if(!Char.IsLetter(c)){row=null;break;}
+                    foreach(char c in text)if(!Char.IsLetter(c) && !FullWidth(c)){row=null;break;}
                 }
                 using(var font=FindFace(wide,family,bold,out extra))
                 using(var format=new StringFormat(StringFormat.GenericTypographic)) {

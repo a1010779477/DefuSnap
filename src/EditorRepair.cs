@@ -96,6 +96,14 @@ namespace DefuSnap
             Rectangle box=Rect(start,end);
             var polygon=repairLasso?RepairPolygon(out box):null;
             points.Clear();
+            if(!repairLasso && Math.Abs(end.X-start.X)<5 && Math.Abs(end.Y-start.Y)<5){
+                int hit=RepairLineAt(start);
+                if(hit>=0){
+                    var line=repairLines[hit];
+                    OpenRepair(line.Box,null,line.Text);
+                    return;
+                }
+            }
             if(repairLasso && polygon==null){BadgeNote("按住左键圈住原字，松手自动闭合");return;}
             OpenRepair(box,polygon);
         }
@@ -117,9 +125,9 @@ namespace DefuSnap
             } catch { sample.Dispose();throw; }
         }
 
-        void OpenRepair(Rectangle box,Point[] polygon=null)
+        void OpenRepair(Rectangle box,Point[] polygon=null,string presetText=null)
         {
-            if(box.Width<6 || box.Height<6){BadgeNote(polygon==null?"按住左键拖动，框住要改的字":"范围太小，请重新圈选文字");return;}
+            if(box.Width<6 || box.Height<6){BadgeNote(polygon==null?"单击文字框或拖动框住要改的字":"范围太小，请重新圈选文字");return;}
             if(box.Width>8192 || box.Height>8192 || (long)box.Width*box.Height>4194304) {
                 BadgeNote("范围太大，请一次框选一行文字");return;
             }
@@ -128,7 +136,7 @@ namespace DefuSnap
             try {
                 if(polygon!=null && !CheckRepairLasso(box,polygon))return;
                 using(var sample=RepairSample(box))
-                using(var dialog=new RepairDialog(sample,polygon)) {
+                using(var dialog=new RepairDialog(sample,polygon,presetText)) {
                     dialog.TopMost=TopMost;
                     if(!ShowEditorDialog(dialog,mouse) || IsDisposed || consumed)return;
                     ApplyRepair(box,dialog.TakeResult(),polygon);
@@ -149,6 +157,7 @@ namespace DefuSnap
             Remember(new Change{Overlay=previous});
             active=-1;
             AppLog.Write("离线改字 · 应用");
+            if(mode==Mode.Repair)StartRepairLineScan(true);
         }
     }
 }

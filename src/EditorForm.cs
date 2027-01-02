@@ -117,6 +117,7 @@ namespace DefuSnap
                 foreach (Bitmap img in assets) img.Dispose();
                 if (input != null) input.Font.Dispose();
                 if (textPopup!=null) textPopup.Dispose();
+                CancelRepairLineScan();
                 DisposeFastBuffers();
                 source.Dispose();
             }
@@ -274,6 +275,7 @@ namespace DefuSnap
             else if (b != null) c = b.Off ? Cursors.Default : b.Key=="grip" ? Cursors.SizeAll : Cursors.Hand;
             else if (OverTool(mouse)) c = Cursors.Default;
             else if (mode==Mode.Repair && drag==Drag.None && RepairPanAt(mouse,ModifierKeys)) c=Cursors.Hand;
+            else if (mode==Mode.Repair && drag==Drag.None && !repairLasso && hoveredRepairLine>=0 && !OverTool(mouse)) c=Cursors.Hand;
             else if (HoverCodeAt(mouse)) c=Cursors.Hand;
             else if (EditingNumberNote) c=OverNumberText(mouse)?Cursors.IBeam:Cursors.Cross;
             else if (mode==Mode.Number && MarkSelected && drag==Drag.None && NumberButtonAt(decals[active],mouse)>=0)
@@ -322,6 +324,7 @@ namespace DefuSnap
             }
             else if (ratios || outline==Outline.Round || outline==Outline.Triangle || (mode==Mode.Mask && shape==2) || ExtraHover) Invalidate();
             else if(moved && !panoramic)RefreshPointer();
+            if(mode==Mode.Repair && drag==Drag.None)UpdateRepairLineHover();
             if(drag==Drag.None)RefreshHover();
         }
         internal bool PinAtOrigin {get;private set;}

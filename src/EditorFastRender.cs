@@ -20,6 +20,114 @@ namespace DefuSnap
         long lastMoveTick;
         static readonly long MoveFrameTicks = Stopwatch.Frequency / 120; // ~8.3ms cap to prevent 1000Hz mouse starving WM_PAINT
 
+        // Smooth candidate box transition + hover dwell to eliminate eye-straining flicker
+        RectangleF animCandidate;
+        bool animHasCandidate;
+        Rectangle pendingCandidate;
+        long pendingCandidateTick;
+        System.Windows.Forms.Timer candAnimTimer;
+        static readonly long CandidateDwellTicks = Stopwatch.Frequency * 45 / 1000; // 45ms dwell avoids flashing past transient controls
+
+        void EnsureCandAnimTimer()
+        {
+            if (candAnimTimer != null) return;
+            candAnimTimer = new System.Windows.Forms.Timer { Interval = 15 };
+            candAnimTimer.Tick += OnCandAnimTick;
+        }
+
+        void OnCandAnimTick(object sender, EventArgs e)
+        {
+            if (disposing || IsDisposed || panoramic || !selection.IsEmpty || drag != Drag.None)
+            {
+                if (candAnimTimer != null) candAnimTimer.Stop();
+                return;
+            }
+            bool needRepaint = false;
+            if (!pendingCandidate.IsEmpty && pendingCandidate != candidate)
+            {
+                if (Stopwatch.GetTimestamp() - pendingCandidateTick >= CandidateDwellTicks)
+                {
+                    candidate = pendingCandidate;
+                    pendingCandidate = Rectangle.Empty;
+                    needRepaint = true;
+                }
+            }
+            if (!candidate.IsEmpty)
+            {
+                if (!animHasCandidate || animCandidate.Width < 1 || animCandidate.Height < 1)
+                {
+                    animCandidate = candidate;
+                    animHasCandidate = true;
+                    needRepaint = true;
+                }
+                else
+                {
+                    const float alpha = 0.36f;
+                    float l = animCandidate.Left + (candidate.Left - animCandidate.Left) * alpha;
+                    float t = animCandidate.Top + (candidate.Top - animCandidate.Top) * alpha;
+                    float r = animCandidate.Right + (candidate.Right - animCandidate.Right) * alpha;
+                    float b = animCandidate.Bottom + (candidate.Bottom - animCandidate.Bottom) * alpha;
+                    if (Math.Abs(l - candidate.Left) < 1.2f && Math.Abs(t - candidate.Top) < 1.2f &&
+                        Math.Abs(r - candidate.Right) < 1.2f && Math.Abs(b - candidate.Bottom) < 1.2f)
+                    {
+                        animCandidate = candidate;
+                        needRepaint = true;
+                        if (pendingCandidate.IsEmpty) candAnimTimer.Stop();
+                    }
+                    else
+                    {
+                        animCandidate = RectangleF.FromLTRB(l, t, r, b);
+                        needRepaint = true;
+                    }
+                }
+            }
+            else if (pendingCandidate.IsEmpty)
+            {
+                candAnimTimer.Stop();
+            }
+            if (needRepaint) Invalidate();
+        }
+
+        void QueueCandidate(Rectangle next, bool instant)
+        {
+            if (next.IsEmpty) return;
+            if (instant || !animHasCandidate || candidate.IsEmpty)
+            {
+                candidate = next;
+                pendingCandidate = Rectangle.Empty;
+                if (!animHasCandidate)
+                {
+                    animCandidate = next;
+                    animHasCandidate = true;
+                }
+                else
+                {
+                    EnsureCandAnimTimer();
+                    candAnimTimer.Start();
+                }
+                return;
+            }
+            if (next == candidate)
+            {
+                pendingCandidate = Rectangle.Empty;
+                return;
+            }
+            if (next != pendingCandidate)
+            {
+                pendingCandidate = next;
+                pendingCandidateTick = Stopwatch.GetTimestamp();
+            }
+            EnsureCandAnimTimer();
+            candAnimTimer.Start();
+        }
+
+        Rectangle DisplayCandidateBox()
+        {
+            if (animHasCandidate && animCandidate.Width >= 1 && animCandidate.Height >= 1)
+                return Rectangle.Round(animCandidate);
+            return candidate;
+        }
+
         static readonly Dictionary<int, Font> cachedFonts = new Dictionary<int, Font>();
         static readonly Dictionary<string, Size> cachedBadgeSizes = new Dictionary<string, Size>();
 
@@ -78,9 +186,10 @@ namespace DefuSnap
                 byte* dmBase = (byte*)dstDimData.Scan0;
                 int dmStride = dstDimData.Stride;
                 int stride = fastStride;
-                const uint shadeB = 41u * 128u;
-                const uint shadeG = 20u * 128u;
-                const uint shadeR = 8u * 128u;
+                // Softer dark veil (~39% opacity instead of harsh 50%) reduces eye strain during region transitions
+                const uint shadeB = 41u * 100u;
+                const uint shadeG = 20u * 100u;
+                const uint shadeR = 8u * 100u;
 
                 fixed (byte* pixBase = fastPixels)
                 {
@@ -96,9 +205,9 @@ namespace DefuSnap
                             uint px = s32[x] | 0xFF000000u;
                             d32[x] = px;
                             p32[x] = px;
-                            uint b = (((px & 0xFFu) * 127u) + shadeB) >> 8;
-                            uint g = ((((px >> 8) & 0xFFu) * 127u) + shadeG) >> 8;
-                            uint r = ((((px >> 16) & 0xFFu) * 127u) + shadeR) >> 8;
+                            uint b = (((px & 0xFFu) * 156u) + shadeB) >> 8;
+                            uint g = ((((px >> 8) & 0xFFu) * 156u) + shadeG) >> 8;
+                            uint r = ((((px >> 16) & 0xFFu) * 156u) + shadeR) >> 8;
                             m32[x] = 0xFF000000u | (r << 16) | (g << 8) | b;
                         }
                     });
@@ -116,6 +225,7 @@ namespace DefuSnap
         void DisposeFastBuffers()
         {
             fastReady = false;
+            if (candAnimTimer != null) { candAnimTimer.Stop(); candAnimTimer.Dispose(); candAnimTimer = null; }
             if (fastSource != null) { fastSource.Dispose(); fastSource = null; }
             if (fastDimmed != null) { fastDimmed.Dispose(); fastDimmed = null; }
             if (ratioCache != null) { ratioCache.Dispose(); ratioCache = null; }

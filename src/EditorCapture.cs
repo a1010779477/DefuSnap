@@ -169,7 +169,7 @@ namespace DefuSnap {
         }
         void UpdateTarget(bool force){
             if(targets==null||panoramic||drag!=Drag.None||!selection.IsEmpty||NeedsTrace||OverProfiles(mouse))return;
-            if(!force && Math.Abs(mouse.X-lastSample.X)<4 && Math.Abs(mouse.Y-lastSample.Y)<4 && candidate.Contains(mouse))return;
+            if(!force && Math.Abs(mouse.X-lastSample.X)<12 && Math.Abs(mouse.Y-lastSample.Y)<12 && candidate.Contains(mouse))return;
             lastSample=mouse;
             // Tab selects a candidate at the current point. Moving to another
             // control must resume hit testing, even inside a full-monitor choice.
@@ -180,7 +180,7 @@ namespace DefuSnap {
                 if(rect.Width>0 && rect.Height>0){
                     rect.Offset(-area.X,-area.Y);
                     candidates.Remove(rect);candidates.Insert(0,rect);
-                    currentTarget=0;candidate=rect;return;
+                    currentTarget=0;QueueCandidate(rect,force);return;
                 }
             }
             if(candidates.Count==0)return;
@@ -190,18 +190,19 @@ namespace DefuSnap {
                 int inner=(panel.Left>first.Left+2?1:0)+(panel.Top>first.Top+2?1:0)+(panel.Right<first.Right-2?1:0)+(panel.Bottom<first.Bottom-2?1:0);
                 candidates.Insert(inner>=3 && panel.Width>=110 && panel.Height>=65?0:1,panel);
             }
-            currentTarget=0;candidate=candidates[0];
+            currentTarget=0;QueueCandidate(candidates[0],force);
         }
         bool CycleTarget(Keys key){
             if(targets==null||(key&Keys.KeyCode)!=Keys.Tab||!selection.IsEmpty||drag!=Drag.None||candidates.Count<1)return false;
             lastSample=mouse;
             currentTarget=(currentTarget+((key&Keys.Shift)!=0?-1:1)+candidates.Count)%candidates.Count;
-            candidate=candidates[currentTarget];Invalidate();return true;
+            QueueCandidate(candidates[currentTarget],true);Invalidate();return true;
         }
         void PaintCandidate(Graphics g,Rectangle clip){
             if(panoramic)return;
-            if(targets!=null && !NeedsTrace && candidate.Width>0 && candidate.Height>0 && !OverProfiles(mouse)){
-                var c=InsideRatio(candidate,ratio);
+            Rectangle shown=DisplayCandidateBox();
+            if(targets!=null && !NeedsTrace && shown.Width>0 && shown.Height>0 && !OverProfiles(mouse)){
+                var c=InsideRatio(shown,ratio);
                 if(c.Width>0 && c.Height>0){
                     if(fastReady && !IsShaped){
                         DrawFastRect(g,fastSource,Rectangle.Intersect(c,clip));
@@ -214,7 +215,8 @@ namespace DefuSnap {
                     }
                 }
                 var visible=Rectangle.Intersect(c,monitor);
-                lastCandBadgeBox=Badge(g,c.Width+" × "+c.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:""),
+                var real=InsideRatio(candidate.IsEmpty?shown:candidate,ratio);
+                lastCandBadgeBox=Badge(g,real.Width+" × "+real.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:""),
                     new Point(visible.Left+U(8),visible.Top+U(8)));
             }
             if(clip.IntersectsWith(Expanded(RatioBox(),U(12))) || profileMenu)PaintRatios(g);

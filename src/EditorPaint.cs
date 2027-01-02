@@ -404,6 +404,7 @@ namespace DefuSnap
                     }else RenderDecals(g,EditingNumberNote);
                 }
                 if(mode==Mode.Number)PaintNumberPreview(g);
+                if(mode==Mode.Repair && drag!=Drag.Mark)PaintRepairLines(g);
                 if (drag==Drag.Mark && mode==Mode.Repair) DrawRepairBox(g);
                 else if (drag==Drag.Mark) DrawMark(g);
                 if (bends.Count>0) PaintBends(g);

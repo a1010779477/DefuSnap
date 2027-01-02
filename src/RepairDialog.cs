@@ -14,6 +14,7 @@ namespace DefuSnap
             readonly SnapUi u=new SnapUi(584,456);
             readonly Bitmap original;
             readonly Point[] contour;
+            readonly string presetOriginal;
             readonly CaptionBox field;
             readonly ComboBox family,weight,direction,spacing;
             const int MaxSpacing=8;
@@ -37,10 +38,11 @@ namespace DefuSnap
             int revision;
             string message;
 
-            internal RepairDialog(Bitmap sample,Point[] polygon=null)
+            internal RepairDialog(Bitmap sample,Point[] polygon=null,string presetText=null)
             {
                 original=sample;
                 contour=polygon==null?null:(Point[])polygon.Clone();
+                presetOriginal=string.IsNullOrWhiteSpace(presetText)?null:presetText.Trim();
                 Text="离线改字 · 一得截图工具";
                 AutoScaleMode=AutoScaleMode.None;
                 FormBorderStyle=FormBorderStyle.FixedDialog;
@@ -130,8 +132,15 @@ namespace DefuSnap
                     template=ready;
                     bool untouched=revision==0;
                     direction.Items[0]=template.Vertical?"自动方向 · 竖排":"自动方向 · 横排";
-                    Changed();
-                    if(untouched)ReadOriginal();
+                    if(untouched && !string.IsNullOrEmpty(presetOriginal) && presetOriginal.Length<=field.MaxLength){
+                        template.SetOriginalText(presetOriginal);
+                        field.Text=presetOriginal;
+                        field.SelectAll();
+                        Changed();
+                    } else {
+                        Changed();
+                        if(untouched)ReadOriginal();
+                    }
                 } catch(Exception ex) {
                     if(!closed){AppLog.Fault("改字背景",ex);message="无法处理背景，请取消后缩小框选范围。";Invalidate();}
                 }
