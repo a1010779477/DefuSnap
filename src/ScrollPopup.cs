@@ -178,11 +178,11 @@ namespace DefuSnap
         IntPtr Observe(int code,IntPtr w,IntPtr l){
             int msg=w.ToInt32();
             // In particular WM_MOUSEMOVE must ALWAYS reach CallNextHookEx.
-            if(code==0 && (msg==0x201 || msg==0x202 || msg==0x204 || msg==0x205 || msg==0x20a) && Alive){
+            if(code==0 && (msg==0x201 || msg==0x202 || msg==0x204 || msg==0x205 || msg==0x207 || msg==0x208 || msg==0x20a) && Alive){
                 try{
                     var data=(MouseData)Marshal.PtrToStructure(l,typeof(MouseData));
-                    bool release=msg==0x202 || msg==0x205;
-                    MouseButtons key=msg==0x204 || msg==0x205?MouseButtons.Right:MouseButtons.Left;
+                    bool release=msg==0x202 || msg==0x205 || msg==0x208;
+                    MouseButtons key=msg==0x204 || msg==0x205?MouseButtons.Right:(msg==0x207 || msg==0x208?MouseButtons.Middle:MouseButtons.Left);
                     // A press intercepted for the overlay always gets its release,
                     // even if the pop-up has since gone away or the pointer left it.
                     bool route=release ? (held & key)!=0 :
@@ -195,9 +195,9 @@ namespace DefuSnap
         bool Route(int msg,MouseData data){
             Action<MouseEventArgs> send;
             var pt=owner.PointToClient(data.point);
-            var key=(msg==0x204 || msg==0x205)?MouseButtons.Right:MouseButtons.Left;
+            var key=(msg==0x204 || msg==0x205)?MouseButtons.Right:((msg==0x207 || msg==0x208)?MouseButtons.Middle:MouseButtons.Left);
             if(msg==0x20a){send=wheel;key=MouseButtons.None;}
-            else if(msg==0x201 || msg==0x204){held|=key;send=down;}
+            else if(msg==0x201 || msg==0x204 || msg==0x207){held|=key;send=down;}
             else {if((held&key)==0)return false;held&=~key;send=up;}
             var args=new MouseEventArgs(key,msg==0x20a?0:1,pt.X,pt.Y,unchecked((short)(data.data>>16)));
             owner.BeginInvoke(new Action(delegate{

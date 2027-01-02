@@ -31,7 +31,7 @@ namespace DefuSnap
         }
         void Label(Graphics g,string text,Rectangle r,Color c,int size,bool bold=false,bool left=false)
         {
-            using (Font font=new Font("Microsoft YaHei UI",size*dpi,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
+            Font font=GetCachedFont(size*dpi,bold);
             using (StringFormat fmt=new StringFormat(StringFormat.GenericTypographic))
             using (Brush inkBrush=new SolidBrush(c)) {
                 fmt.LineAlignment=StringAlignment.Center; fmt.Alignment=left?StringAlignment.Near:StringAlignment.Center;
@@ -40,16 +40,16 @@ namespace DefuSnap
                 g.DrawString(text,font,inkBrush,r,fmt);
             }
         }
-        void Badge(Graphics g,string text,Point at)
+        Rectangle Badge(Graphics g,string text,Point at)
         {
-            Size sz;
-            using (Font font=new Font("Microsoft YaHei UI",13*dpi,GraphicsUnit.Pixel)) sz=TextRenderer.MeasureText(text,font);
+            Size sz=MeasureBadgeText(text);
             Rectangle r=new Rectangle(at.X,at.Y,sz.Width+U(16),U(29));
             r.X=Bound(r.X,monitor.Left+U(5),monitor.Right-r.Width-U(5));
             r.Y=Bound(r.Y,monitor.Top+U(5),monitor.Bottom-r.Height-U(5));
             pointerObstacles.Add(r);
             FillRound(g,r,U(6),badgeInk);
             Label(g,text,r,Color.White,13);
+            return r;
         }
         Color ChoiceFace(Graphics g,Rectangle r,bool selected,float hover)
         {
@@ -354,18 +354,31 @@ namespace DefuSnap
                 return;
             }
             pointerObstacles.Clear();
-            DrawCanvas(e.Graphics);
+            DrawCanvas(e.Graphics,e.ClipRectangle);
             PaintCaptureGuides(e.Graphics);
             if(!panoramic && whole.Contains(mouse))PaintPointer(e.Graphics);
             else lastPointerBox=Rectangle.Empty;
             if(repairHint!=null)PaintRepairHint(e.Graphics);
         }
-        void DrawCanvas(Graphics g)
+        void DrawCanvas(Graphics g,Rectangle clip)
         {
+            if(clip.IsEmpty)clip=whole;
             Rectangle r=View(selection);
             Rectangle actual=drag==Drag.Crop?View(Rect(start,end)):r;
             g.SmoothingMode=SmoothingMode.None;
-            if (!panoramic && mode==Mode.Repair && scale>1) PaintRepairPixels(g,whole);
+            bool fast=!panoramic && fastReady && !(mode==Mode.Repair && scale>1);
+            if (fast) {
+                DrawFastRect(g,fastDimmed,Rectangle.Intersect(whole,clip));
+                if (actual.Width>0 && actual.Height>0) {
+                    if (!IsShaped) DrawFastRect(g,fastSource,Rectangle.Intersect(actual,clip));
+                    else using(var path=OutlineAt(actual)){
+                        GraphicsState s0=g.Save();
+                        g.SetClip(path,CombineMode.Intersect);
+                        DrawFastRect(g,fastSource,Rectangle.Intersect(actual,clip));
+                        g.Restore(s0);
+                    }
+                }
+            } else if (!panoramic && mode==Mode.Repair && scale>1) PaintRepairPixels(g,whole);
             else if (!panoramic) g.DrawImageUnscaled(source,0,0);
             else
             {
@@ -375,11 +388,11 @@ namespace DefuSnap
                 PaintPanorama(g,r);
                 g.Restore(a);
             }
-            if (!selection.IsEmpty)
+            if (!selection.IsEmpty && (decals.Count!=0 || drag==Drag.Mark || bends.Count>0 || (HasWatermark && drag!=Drag.New && drag!=Drag.Resize && drag!=Drag.Vertex && drag!=Drag.Radius)))
             {
                 GraphicsState s=g.Save();
-                g.SetClip(Rectangle.Intersect(r,canvas),CombineMode.Intersect);
-                if(IsShaped && r.Width>0 && r.Height>0)using(var clip=OutlineAt(r))g.SetClip(clip,CombineMode.Intersect);
+                g.SetClip(Rectangle.Intersect(fast && drag==Drag.Crop ? actual : r,canvas),CombineMode.Intersect);
+                if(IsShaped && r.Width>0 && r.Height>0)using(var clipPath=OutlineAt(r))g.SetClip(clipPath,CombineMode.Intersect);
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 g.TranslateTransform(origin.X,origin.Y); g.ScaleTransform(scale,scale);
                 if (decals.Count!=0) {
@@ -398,7 +411,7 @@ namespace DefuSnap
                     PaintWatermarks(g,drag==Drag.Crop?Rect(start,end):selection);
                 g.Restore(s);
             }
-            if (!panoramic || drag==Drag.Crop) {
+            if (!fast && (!panoramic || drag==Drag.Crop)) {
                 GraphicsState a=g.Save(); g.SetClip(canvas,CombineMode.Intersect);
                 if(IsShaped && actual.Width>0 && actual.Height>0)using(var path=OutlineAt(actual))g.SetClip(path,CombineMode.Exclude);
                 else g.ExcludeClip(actual);
@@ -408,12 +421,12 @@ namespace DefuSnap
             g.SmoothingMode=SmoothingMode.AntiAlias;
             if (selection.IsEmpty && drag!=Drag.New && drag!=Drag.Resize) {
                 if(trace.Count>0){PaintTrace(g);return;}
-                PaintCandidate(g);
+                PaintCandidate(g,clip);
                 if(OverProfiles(mouse)){if(status!=null)PaintEditorExtras(g);return;}
                 int px=mouse.X+U(22),py=mouse.Y+U(26);
                 if (px+U(385)>monitor.Right) px=mouse.X-U(400);
                 if (py+U(32)>monitor.Bottom) py=mouse.Y-U(44);
-                Badge(g,SelectionHint(),new Point(px,py));
+                lastHintBox=Badge(g,SelectionHint(),new Point(px,py));
                 if(status!=null)PaintEditorExtras(g);
                 return;
             }
@@ -450,7 +463,7 @@ namespace DefuSnap
                         info+="   ·   角点 ("+point.X+", "+point.Y+")   右键改坐标";
                     }else if(outline==Outline.Triangle && drag==Drag.None)info+=" · 拖蓝点调顶点";
                     else if(customMark!=null && drag==Drag.None)info+="  ·  Alt 拖动水印";
-                    Badge(g,info,new Point(actual.Left,actual.Top-U(38)));
+                    lastSizeBadgeBox=Badge(g,info,new Point(actual.Left,actual.Top-U(38)));
                 }
                 // At the screen edge the size badge can overlap the apex.
                 // Keep the three drag handles visible above that badge.

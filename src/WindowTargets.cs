@@ -23,8 +23,11 @@ namespace DefuSnap
         readonly List<Target> top=new List<Target>();
         readonly Rectangle area;
         readonly Bitmap screen;
-        public WindowTargets(Rectangle desktop,Bitmap frozen){
-            area=desktop;screen=frozen;
+        readonly byte[] rawPixels;
+        readonly int rawStride;
+        public WindowTargets(Rectangle desktop,Bitmap frozen):this(desktop,frozen,null,0){}
+        public WindowTargets(Rectangle desktop,Bitmap frozen,byte[] pixels,int stride){
+            area=desktop;screen=frozen;rawPixels=pixels;rawStride=stride;
 #if !TEST_LAYOUT
             Snapshot();
 #endif
@@ -84,7 +87,21 @@ namespace DefuSnap
         }
         public unsafe Rectangle PanelAt(Point p,Rectangle box){
             box.Intersect(new Rectangle(Point.Empty,screen.Size));
-            if(box.Width<110||box.Height<80 || !box.Contains(p) || screen.PixelFormat!=PixelFormat.Format32bppRgb)return Rectangle.Empty;
+            if(box.Width<110||box.Height<80 || !box.Contains(p))return Rectangle.Empty;
+            if(rawPixels!=null && rawStride>0){
+                fixed(byte* src=rawPixels){
+                    int stride=rawStride;
+                    int x=Math.Max(box.Left+25,Math.Min(box.Right-26,p.X)),y=Math.Max(box.Top+20,Math.Min(box.Bottom-21,p.Y));
+                    byte* vertical=src+stride*y+4*p.X;
+                    byte* horizontal=src+stride*p.Y+4*x;
+                    int left=Seek(vertical,stride*4,4,p.X,box.Left,box.Right,-1),right=Seek(vertical,stride*4,4,p.X,box.Left,box.Right,1);
+                    int t=Seek(horizontal,20,stride,p.Y,box.Top,box.Bottom,-1),b=Seek(horizontal,20,stride,p.Y,box.Top,box.Bottom,1);
+                    var r=Rectangle.FromLTRB(left,t,right,b);
+                    if(r.Width<70||r.Height<36||!r.Contains(p)||r.Width>=box.Width-9&&r.Height>=box.Height-9)return Rectangle.Empty;
+                    return r;
+                }
+            }
+            if(screen.PixelFormat!=PixelFormat.Format32bppRgb)return Rectangle.Empty;
             var bits=screen.LockBits(new Rectangle(0,0,screen.Width,screen.Height),ImageLockMode.ReadOnly,screen.PixelFormat);
             try{
                 byte* src=(byte*)bits.Scan0;int stride=bits.Stride;

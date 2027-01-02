@@ -20,7 +20,9 @@ namespace DefuSnap
         int pad {get{return P(7)+Shelf.Border.Padding;}}
         Point anchor;
         Rectangle image, origin;
-        bool pressed, moving, exporting, dirty=true;
+        bool pressed, moving, exporting, dirty=true, borderless;
+        internal bool Borderless {get{return borderless;}}
+        internal void ToggleBorderless(){borderless=!borderless;Draw();}
         int gx,gy,leave;
         long lastZoom;
         internal Rectangle ImageBounds {get{return image;}}
@@ -28,8 +30,13 @@ namespace DefuSnap
 
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool SetForegroundWindow(IntPtr hwnd);
         internal void RaiseWithoutFocus(){
             if(Visible && IsHandleCreated)SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x13u);
+        }
+        internal void FocusPin(){
+            if(Visible && IsHandleCreated){SetForegroundWindow(Handle);Activate();Focus();}
         }
 
         public PinWindow(PinShelf shelf, PinnedPage item, Rectangle? at, int index, int count,bool stack=false) : base(shelf)
@@ -173,7 +180,7 @@ namespace DefuSnap
             if(tools!=null && tools.Visible)tools.Open();
         }
         Bitmap RenderView(){
-            return Render(view,image.Size,pad,Shelf.ShowShadow,editingStamp,page.Size,Shelf.Border);
+            return Render(view,image.Size,pad,!borderless && Shelf.ShowShadow,editingStamp,page.Size,borderless?null:Shelf.Border);
         }
         internal static Bitmap Render(Bitmap pixels,Size size,int pad,bool shadow,PinStamp active=null,Size source=default(Size),PinBorder border=null)
         {
@@ -270,6 +277,7 @@ namespace DefuSnap
                 return;
             }
             BringToFront();
+            Activate();Focus();
             anchor=PointToScreen(e.Location); origin=image;
             Hit(anchor,out gx,out gy);
             // With no painted shadow, a text line can fill a corner. Leave

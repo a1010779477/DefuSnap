@@ -14,7 +14,7 @@ namespace DefuSnap
     internal static class OcrWorker
     {
         internal const string Switch="--local-ocr-pipe";
-        const int IdleMs=5000;
+        const int IdleMs=180000;
         const int MaxPixels=64000000;
         static readonly object Gate=new object();
         static readonly Stopwatch clock=new Stopwatch();
