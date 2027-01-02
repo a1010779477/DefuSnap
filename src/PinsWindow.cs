@@ -32,15 +32,42 @@ namespace DefuSnap
         static extern bool SetWindowPos(IntPtr hwnd,IntPtr after,int x,int y,int w,int h,uint flags);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         static extern bool SetForegroundWindow(IntPtr hwnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr GetForegroundWindow();
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern uint GetWindowThreadProcessId(IntPtr hwnd,out uint pid);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool AttachThreadInput(uint idAttach,uint idAttachTo,bool fAttach);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern IntPtr SetFocus(IntPtr hwnd);
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        static extern bool BringWindowToTop(IntPtr hwnd);
+        [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+        static extern uint GetCurrentThreadId();
         internal void RaiseWithoutFocus(){
             if(Visible && IsHandleCreated)SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x13u);
         }
         internal void FocusPin(){
-            if(Visible && IsHandleCreated){SetForegroundWindow(Handle);Activate();Focus();}
+            if(!Visible || !IsHandleCreated)return;
+            IntPtr fg=GetForegroundWindow();
+            uint fgPid;
+            uint fgTid=fg!=IntPtr.Zero?GetWindowThreadProcessId(fg,out fgPid):0;
+            uint curTid=GetCurrentThreadId();
+            bool attached=fgTid!=0 && fgTid!=curTid && AttachThreadInput(curTid,fgTid,true);
+            try{
+                BringWindowToTop(Handle);
+                SetForegroundWindow(Handle);
+                SetFocus(Handle);
+                Activate();
+                Focus();
+            }finally{
+                if(attached)AttachThreadInput(curTid,fgTid,false);
+            }
         }
 
         public PinWindow(PinShelf shelf, PinnedPage item, Rectangle? at, int index, int count,bool stack=false) : base(shelf)
         {
+            KeyPreview=true;
             page=item;TopMost=item.OnTop;
             image=at.HasValue && at.Value.Width>0 && at.Value.Height>0
                 ? at.Value : Place(page.Size, Screen.FromPoint(Cursor.Position).WorkingArea, index, count, pad);
@@ -135,6 +162,18 @@ namespace DefuSnap
         {
             // A fully transparent pin must not obstruct the settings window.
             if(m.Msg==0x84 && Shelf!=null && Shelf.PinAlpha==0){m.Result=(IntPtr)(-1);return;}
+            if(m.Msg==0x0100 && Shelf!=null && Shelf.Active && !Shelf.Capturing){
+                int vk=m.WParam.ToInt32();
+                if(vk==0x1B){ // VK_ESCAPE
+                    if(samplingColor){FinishSample(null);return;}
+                    if(mode!=PinMode.Move || HasSelection || picking){EndInline();Capture=false;HideTools();return;}
+                    Shelf.Remove(page);return;
+                }
+                if(vk>=0x25 && vk<=0x28){ // VK_LEFT..VK_DOWN
+                    Keys k=(Keys)vk | (ModifierKeys & Keys.Shift);
+                    if(HandlePinArrow(k))return;
+                }
+            }
             base.WndProc(ref m);
         }
         void ReleaseOpacitySurface()
@@ -277,7 +316,7 @@ namespace DefuSnap
                 return;
             }
             BringToFront();
-            Activate();Focus();
+            FocusPin();
             anchor=PointToScreen(e.Location); origin=image;
             Hit(anchor,out gx,out gy);
             // With no painted shadow, a text line can fill a corner. Leave

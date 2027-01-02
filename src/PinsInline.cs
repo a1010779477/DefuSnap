@@ -130,6 +130,38 @@ namespace DefuSnap
         }
         internal void SelectWords(){SetMode(PinMode.Select);}
         internal void AddText(){SetMode(PinMode.Type);}
+        protected override bool IsInputKey(Keys keyData)
+        {
+            Keys k=keyData & Keys.KeyCode;
+            if(k==Keys.Left || k==Keys.Right || k==Keys.Up || k==Keys.Down || k==Keys.Escape)return true;
+            return base.IsInputKey(keyData);
+        }
+        bool HandlePinArrow(Keys keyData)
+        {
+            Keys arrow=keyData & Keys.KeyCode;
+            if(mode!=PinMode.Move || (arrow!=Keys.Left && arrow!=Keys.Right && arrow!=Keys.Up && arrow!=Keys.Down))return false;
+            int step=(keyData & Keys.Shift)!=0 ? 10 : 1;
+            int dx=arrow==Keys.Left?-step:arrow==Keys.Right?step:0;
+            int dy=arrow==Keys.Up?-step:arrow==Keys.Down?step:0;
+            var next=image;next.Offset(dx,dy);
+            image=Reachable(next,SystemInformation.VirtualScreen,P(32));
+            SetWindowPos(Handle,IntPtr.Zero,image.X-pad,image.Y-pad,0,0,0x0015u);
+            Location=new Point(image.X-pad,image.Y-pad);
+            if(tools!=null && tools.Visible)tools.Open();
+            return true;
+        }
+        protected override void OnKeyDown(KeyEventArgs e)
+        {
+            if(Shelf.Active && !Shelf.Capturing){
+                if(e.KeyCode==Keys.Escape){
+                    if(samplingColor){FinishSample(null);e.Handled=true;return;}
+                    if(mode!=PinMode.Move || HasSelection || picking){EndInline();Capture=false;HideTools();e.Handled=true;return;}
+                    Shelf.Remove(page);e.Handled=true;return;
+                }
+                if(HandlePinArrow(e.KeyData)){e.Handled=true;return;}
+            }
+            base.OnKeyDown(e);
+        }
         protected override bool ProcessCmdKey(ref Message msg,Keys keyData)
         {
             if(!Shelf.Active || Shelf.Capturing)return base.ProcessCmdKey(ref msg,keyData);
@@ -151,17 +183,7 @@ namespace DefuSnap
             if(Shortcuts.Match(keyData,"pinText")){AddText();return true;}
             if(Shortcuts.Match(keyData,"pinTop")){ToggleTopmost();return true;}
             if(keyData==(Keys.Control|Keys.Z) && page.HasStamps){UndoStamp();return true;}
-            Keys arrow=keyData & Keys.KeyCode;
-            if(mode==PinMode.Move && (arrow==Keys.Left || arrow==Keys.Right || arrow==Keys.Up || arrow==Keys.Down)){
-                int step=(keyData & Keys.Shift)!=0 ? 10 : 1;
-                int dx=arrow==Keys.Left?-step:arrow==Keys.Right?step:0;
-                int dy=arrow==Keys.Up?-step:arrow==Keys.Down?step:0;
-                var next=image;next.Offset(dx,dy);
-                image=Reachable(next,SystemInformation.VirtualScreen,P(32));
-                Location=new Point(image.X-pad,image.Y-pad);
-                if(tools!=null && tools.Visible)tools.Open();
-                return true;
-            }
+            if(HandlePinArrow(keyData))return true;
             return base.ProcessCmdKey(ref msg,keyData);
         }
 

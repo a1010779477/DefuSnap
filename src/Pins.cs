@@ -130,6 +130,7 @@ namespace DefuSnap
                     if (!value && !previewShelf.strip.Visible) previewShelf.strip.Open(false);
                 }
                 if (value) {
+                    SyncPinKeyHook(false);
                     // Keep the current layered surfaces intact. Do not raise a
                     // window or change thumbnails while selecting the capture.
                     clock.Stop();
@@ -189,6 +190,7 @@ namespace DefuSnap
                 // pending reveal only when the capture has actually ended.
                 if (capturing) return;
                 foreach (var window in windows.Values) window.ShowIfNeeded();
+                SyncPinKeyHook(windows.Count > 0);
                 if(pendingFront!=0){
                     PinWindow latest;
                     if(windows.TryGetValue(pendingFront,out latest))latest.RaiseWithoutFocus();
@@ -208,6 +210,7 @@ namespace DefuSnap
                     strip.Open(first);
                 }
             } else {
+                SyncPinKeyHook(false);
                 clock.Stop();
                 if (menu.Visible) menu.Close();
                 strip.Collapse();
@@ -547,6 +550,7 @@ namespace DefuSnap
         public void Dispose()
         {
             if (disposed) return;
+            SyncPinKeyHook(false);
             allowEmptyRack=false;
             ClearPages();
             disposed = true;
