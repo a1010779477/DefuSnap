@@ -74,7 +74,7 @@ namespace DefuSnap {
             // Native menus still need input forwarding during manual selection.
             popupSnapshot=popup;protecting=true;
             candidates.Clear();currentTarget=0;candidate=downTarget=Rectangle.Empty;
-            targets=autoDetect?new WindowTargets(area,source):null;
+            targets=autoDetect?new WindowTargets(area,source,fastPixels,fastStride):null;
             if(targets!=null)UpdateTarget(true);
         }
         protected override bool ShowWithoutActivation {get{return protecting;}}
@@ -169,7 +169,7 @@ namespace DefuSnap {
         }
         void UpdateTarget(bool force){
             if(targets==null||panoramic||drag!=Drag.None||!selection.IsEmpty||NeedsTrace||OverProfiles(mouse))return;
-            if(!force && Math.Abs(mouse.X-lastSample.X)<4 && Math.Abs(mouse.Y-lastSample.Y)<4 && candidate.Contains(mouse))return;
+            if(!force && Math.Abs(mouse.X-lastSample.X)<12 && Math.Abs(mouse.Y-lastSample.Y)<12 && candidate.Contains(mouse))return;
             lastSample=mouse;
             // Tab selects a candidate at the current point. Moving to another
             // control must resume hit testing, even inside a full-monitor choice.
@@ -180,7 +180,7 @@ namespace DefuSnap {
                 if(rect.Width>0 && rect.Height>0){
                     rect.Offset(-area.X,-area.Y);
                     candidates.Remove(rect);candidates.Insert(0,rect);
-                    currentTarget=0;candidate=rect;return;
+                    currentTarget=0;QueueCandidate(rect,force);return;
                 }
             }
             if(candidates.Count==0)return;
@@ -190,29 +190,36 @@ namespace DefuSnap {
                 int inner=(panel.Left>first.Left+2?1:0)+(panel.Top>first.Top+2?1:0)+(panel.Right<first.Right-2?1:0)+(panel.Bottom<first.Bottom-2?1:0);
                 candidates.Insert(inner>=3 && panel.Width>=110 && panel.Height>=65?0:1,panel);
             }
-            currentTarget=0;candidate=candidates[0];
+            currentTarget=0;QueueCandidate(candidates[0],force);
         }
         bool CycleTarget(Keys key){
             if(targets==null||(key&Keys.KeyCode)!=Keys.Tab||!selection.IsEmpty||drag!=Drag.None||candidates.Count<1)return false;
             lastSample=mouse;
             currentTarget=(currentTarget+((key&Keys.Shift)!=0?-1:1)+candidates.Count)%candidates.Count;
-            candidate=candidates[currentTarget];Invalidate();return true;
+            QueueCandidate(candidates[currentTarget],true);Invalidate();return true;
         }
-        void PaintCandidate(Graphics g){
+        void PaintCandidate(Graphics g,Rectangle clip){
             if(panoramic)return;
-            if(targets!=null && !NeedsTrace && candidate.Width>0 && candidate.Height>0 && !OverProfiles(mouse)){
-                var c=InsideRatio(candidate,ratio);
-                if(c.Width>0 && c.Height>0)using(var path=OutlineAt(c)){
-                    var previous=g.Save();
-                    g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);
-                    g.DrawImage(source,c,c,GraphicsUnit.Pixel);g.Restore(previous);
-                    using(var p=new Pen(accent,Math.Max(2,U(2))))g.DrawPath(p,path);
+            Rectangle shown=DisplayCandidateBox();
+            if(targets!=null && !NeedsTrace && shown.Width>0 && shown.Height>0 && !OverProfiles(mouse)){
+                var c=InsideRatio(shown,ratio);
+                if(c.Width>0 && c.Height>0){
+                    if(fastReady && !IsShaped){
+                        DrawFastRect(g,fastSource,Rectangle.Intersect(c,clip));
+                        using(var p=new Pen(accent,Math.Max(2,U(2))))g.DrawRectangle(p,c);
+                    }else using(var path=OutlineAt(c)){
+                        var previous=g.Save();
+                        g.SetClip(path,System.Drawing.Drawing2D.CombineMode.Intersect);
+                        g.DrawImage(source,c,c,GraphicsUnit.Pixel);g.Restore(previous);
+                        using(var p=new Pen(accent,Math.Max(2,U(2))))g.DrawPath(p,path);
+                    }
                 }
                 var visible=Rectangle.Intersect(c,monitor);
-                Badge(g,c.Width+" × "+c.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:""),
+                var real=InsideRatio(candidate.IsEmpty?shown:candidate,ratio);
+                lastCandBadgeBox=Badge(g,real.Width+" × "+real.Height+(candidates.Count>1?"   ·   "+(currentTarget+1)+"/"+candidates.Count:""),
                     new Point(visible.Left+U(8),visible.Top+U(8)));
             }
-            PaintRatios(g);
+            if(clip.IntersectsWith(Expanded(RatioBox(),U(12))) || profileMenu)PaintRatios(g);
         }
         Rectangle RatioBox(){
             int w=U(734),h=U(42);
@@ -226,7 +233,32 @@ namespace DefuSnap {
         }
         Rectangle RatioButton(Rectangle panel,int i){return new Rectangle(panel.Left+U(75+55*i),panel.Top+U(5),U(52),panel.Height-U(10));}
         void PaintRatios(Graphics g){
-            Rectangle panel=RatioBox();PanelFace(g,panel);
+            Rectangle panel=RatioBox();
+            if(!profileMenu && !OverProfiles(mouse)){
+                int margin=U(14);
+                string key=panel.Width+"|"+panel.Height+"|"+ratio+"|"+(int)outline+"|"+AppTheme.Dark;
+                if(ratioCache==null || ratioCacheKey!=key){
+                    if(ratioCache!=null)ratioCache.Dispose();
+                    ratioCache=new Bitmap(panel.Width+margin*2,panel.Height+margin*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
+                    ratioCacheKey=key;
+                    using(var cg=Graphics.FromImage(ratioCache)){
+                        cg.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                        cg.TranslateTransform(-panel.X+margin,-panel.Y+margin);
+                        PanelFace(cg,panel);
+                        Label(cg,"比例",new Rectangle(panel.Left+U(10),panel.Top,U(58),panel.Height),dim,14,true);
+                        for(int i=0;i<ratioLabels.Length;i++){
+                            Rectangle r=RatioButton(panel,i);
+                            Color text=ChoiceFace(cg,r,i==ratio,0);
+                            Label(cg,ratioLabels[i],r,text,14,i==ratio);
+                        }
+                        DrawProfileOptions(cg,panel);
+                    }
+                }
+                pointerObstacles.Add(panel);
+                g.DrawImageUnscaled(ratioCache,panel.X-margin,panel.Y-margin);
+                return;
+            }
+            PanelFace(g,panel);
             Label(g,"比例",new Rectangle(panel.Left+U(10),panel.Top,U(58),panel.Height),dim,14,true);
             for(int i=0;i<ratioLabels.Length;i++){
                 Rectangle r=RatioButton(panel,i);

@@ -21,7 +21,7 @@ namespace DefuSnap
         readonly PinStrip strip;
         readonly ContextMenuStrip menu = new ContextMenuStrip { ShowImageMargin = false };
         bool suspended, disposed, reveal, dragging, beforeSuspend, resume;
-        int nextId, style;
+        int nextId, style, pendingFocus;
         bool showHints = true, capturing, rackEnabled, allowEmptyRack;
         bool topmost = true, pinToRack;
         internal bool ShowShadow=true;
@@ -194,6 +194,11 @@ namespace DefuSnap
                     if(windows.TryGetValue(pendingFront,out latest))latest.RaiseWithoutFocus();
                     pendingFront=0;
                 }
+                if(pendingFocus!=0){
+                    PinWindow focusWin;
+                    if(windows.TryGetValue(pendingFocus,out focusWin))focusWin.FocusPin();
+                    pendingFocus=0;
+                }
                 if (!RackEnabled) { clock.Stop(); return; }
                 if(!PreviewOnly)SetPollInterval();
                 clock.Start();
@@ -235,7 +240,7 @@ namespace DefuSnap
             strip.Delay(3700);
             return true;
         }
-        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false,string plainText=null)
+        public void Add(Bitmap image, Rectangle? origin=null, string historyPath=null,bool lossless=false,string plainText=null,bool forceOrigin=false)
         {
             using (image) {
                 if (disposed || image == null) return;
@@ -243,11 +248,14 @@ namespace DefuSnap
                 item.OnTop=topmost;
                 item.DesktopOnly=!ToRack;
                 try {
-                    if (ToRack) {
+                    if (ToRack && !forceOrigin) {
                         item.LastBounds=origin;
                         item.RequestThumbnail();
                         reveal=true;
-                    } else Float(item,origin,0,1,StackPins);
+                    } else {
+                        Float(item,origin,0,1,!forceOrigin && StackPins);
+                        pendingFocus=item.Id;
+                    }
                 }
                 catch {item.Dispose();throw;}
                 Pages.Insert(0,item);
@@ -425,6 +433,8 @@ namespace DefuSnap
             if(desktop!=null){
                 var top=(ToolStripMenuItem)menu.Items.Add(page.OnTop?"取消这张置顶":"置顶这张钉图",null,delegate{desktop.ToggleTopmost();});
                 top.Checked=page.OnTop;
+                var noBorder=(ToolStripMenuItem)menu.Items.Add("无边框",null,delegate{desktop.ToggleBorderless();});
+                noBorder.Checked=desktop.Borderless;
                 if(StackPins)menu.Items.Add("把这里设为重叠位置",null,delegate{RememberDrop(desktop.ImageBounds,true);});
                 menu.Items.Add("划选文字和标记",null,delegate{desktop.SelectWords();});
                 menu.Items.Add("直接加字",null,delegate{desktop.AddText();});

@@ -815,7 +815,8 @@ namespace DefuSnap
         {
             using(result){
                 bool copied=false;string file=null;string step="成图编码";
-                bool updatePin=pinsEnabled && (pin.HasValue || pinNow);
+                bool forceOrigin=form!=null && form.PinAtOrigin;
+                bool updatePin=(pinsEnabled || forceOrigin) && (pin.HasValue || pinNow);
                 bool saveHistory=ShouldSaveHistory(limit,updatePin,desktopPins.AddToHistory);
                 AppLog.Write(updatePin?(saveHistory?"钉图并保存":"钉图并复制，跳过历史"):"确认并复制");
                 try {
@@ -847,7 +848,7 @@ namespace DefuSnap
                     try {
                         AppLog.Checkpoint("更新钉图");
                         if(pin.HasValue)pins.Replace(pin.Value,(Bitmap)result.Clone(),file,lossless || Exporter.Quality==0);
-                        else pins.Add((Bitmap)result.Clone(),form==null?null:form.DesktopOrigin,file,lossless || Exporter.Quality==0);
+                        else pins.Add((Bitmap)result.Clone(),form==null?null:form.DesktopOrigin,file,lossless || Exporter.Quality==0,null,forceOrigin);
                     }catch(Exception ex){AppLog.Fault("钉图更新",ex);Program.Error("钉图未能更新。\n"+ex.Message);}
                 }
                 if(saveHistory)RefreshHistory();

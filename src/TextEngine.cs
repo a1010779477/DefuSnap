@@ -14,7 +14,7 @@ namespace DefuSnap
         static readonly object Gate=new object();
         // Only OCR needs these two native sessions. Keep them for a quick
         // second recognition, then drop all model handles and the dictionary.
-        const int KeepAliveMs=5000;
+        const int KeepAliveMs=180000;
         static readonly Timer Idle=new Timer(ReleaseIdle,null,Timeout.Infinite,Timeout.Infinite);
         static readonly System.Diagnostics.Stopwatch lastUse=new System.Diagnostics.Stopwatch();
         static void ReleaseIdle(object ignored){
@@ -350,7 +350,7 @@ namespace DefuSnap
                 }
                 if(quality<.40 || string.IsNullOrWhiteSpace(item.Text))continue;
                 List<Region> row=rows.Count==0?null:rows[rows.Count-1];
-                if(row==null || Math.Abs(item.Mid-row[0].Mid)>.44*Math.Max(item.Box.Height,row[0].Box.Height)){
+                if(row==null || Math.Abs(item.Mid-row[0].Mid)>.55*Math.Max(item.Box.Height,row[0].Box.Height)){
                     row=new List<Region>();rows.Add(row);
                 }
                 item.RecognizedBox=box;
@@ -365,15 +365,17 @@ namespace DefuSnap
                 foreach(var item in row){
                     if(last!=null) {
                         int gap=item.Box.Left-last.Box.Right;
-                        if(gap>Math.Min(item.Box.Height,last.Box.Height)*1.3) result.Append('\t');
-                        else if(gap>0 || (last.Text[last.Text.Length-1]<128 && item.Text[0]<128))result.Append(' ');
+                        int h=Math.Min(item.Box.Height,last.Box.Height);
+                        bool asciiEdge=last.Text[last.Text.Length-1]<128 && item.Text[0]<128;
+                        if(gap>h*1.8) result.Append(' ');
+                        else if(asciiEdge && gap>-h*.2) result.Append(' ');
                     }
                     symbols.Add(result.Length,item.Text,item.RecognizedBox,item.Centers,item.ReadScore,-1);
                     result.Append(item.Text);
                     last=item;
                 }
             }
-            return symbols.Finish(image,result.ToString(),token);
+            return symbols.Finish(image,result.ToString().Trim(),token);
         }
         internal static string Recognize(Bitmap image, CancellationToken token,OcrLayout layout=null,bool repairLine=false)
         {

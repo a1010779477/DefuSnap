@@ -33,6 +33,7 @@ namespace DefuSnap
             x=Bound(x,bounds.Left+margin,bounds.Right-width-margin);
             y=PreviewTop(bounds,x,y,width,height,margin);
             Rectangle frame=new Rectangle(x,y,width,height);
+            lastDetailBox=frame;
             pointerObstacles.Add(frame);
             Rectangle glass=new Rectangle(x+U(4),y+U(4),side,side);
             int cx=glass.Left+side/2,cy=glass.Top+side/2;
@@ -163,10 +164,76 @@ namespace DefuSnap
             if(DirectAction=="ocr"){Close();return;}
             Activate();RefreshHover();Invalidate();
         }
+        static bool IsCjk(char c)
+        {
+            return (c>=0x4E00 && c<=0x9FFF) || (c>=0x3400 && c<=0x4DBF) || (c>=0x3000 && c<=0x303F) || (c>=0xFF00 && c<=0xFFEF);
+        }
+        static string CleanOcrText(string raw)
+        {
+            if(string.IsNullOrWhiteSpace(raw))return "";
+            var lines=raw.Replace("\r\n","\n").Replace('\r','\n').Split('\n');
+            var cleaned=new System.Collections.Generic.List<string>(lines.Length);
+            foreach(var line in lines){
+                string s=line.Trim();
+                if(s.Length==0)continue;
+                var sb=new System.Text.StringBuilder(s.Length);
+                bool pendingSpace=false;
+                for(int i=0;i<s.Length;i++){
+                    char c=s[i];
+                    if(c==' ' || c=='\t' || c=='\u3000'){
+                        pendingSpace=sb.Length>0;
+                        continue;
+                    }
+                    if(pendingSpace){
+                        char prev=sb[sb.Length-1];
+                        if(!(IsCjk(prev) && IsCjk(c)))sb.Append(' ');
+                        pendingSpace=false;
+                    }
+                    sb.Append(c);
+                }
+                string row=sb.ToString().Trim();
+                if(row.Length>0)cleaned.Add(row);
+            }
+            return string.Join(Environment.NewLine,cleaned);
+        }
+        void SilentRecognizeAndCopy()
+        {
+            Bitmap image=null;
+            try{
+                image=FlattenSelection();
+            }catch(Exception ex){
+                AppLog.Fault("静默识字截图",ex);
+                consumed=true;StopCaptureKeys();Hide();Close();
+                return;
+            }
+            consumed=true;StopCaptureKeys();Hide();Close();
+            System.Threading.Tasks.Task.Run(delegate{
+                try{
+                    long started=PreviewTrace.Now;
+                    AppLog.Stage("直接识字","开始静默识别",-1,image.Width,image.Height);
+                    string value=CleanOcrText(OcrWorker.Recognize(image,System.Threading.CancellationToken.None));
+                    AppLog.Stage("直接识字",string.IsNullOrWhiteSpace(value)?"未识别到文字":"静默识别成功",PreviewTrace.Now-started,image.Width,image.Height);
+                    if(string.IsNullOrWhiteSpace(value))return;
+                    var thread=new System.Threading.Thread(new System.Threading.ThreadStart(delegate{
+                        try{Program.CopyText(value);AppLog.Write("OCR 静默已复制");}
+                        catch(Exception copyEx){AppLog.Fault("静默复制文字",copyEx);}
+                    }));
+                    thread.SetApartmentState(System.Threading.ApartmentState.STA);
+                    thread.IsBackground=true;
+                    thread.Start();
+                    thread.Join(2000);
+                }catch(Exception ex){
+                    AppLog.Fault("静默识字",ex);
+                }finally{
+                    image.Dispose();
+                }
+            });
+        }
         void RecognizeSelection()
         {
             if(selection.IsEmpty || consumed)return;
             tip=hovered=null;tipTimer.Stop();Invalidate();
+            if(DirectAction=="ocr"){SilentRecognizeAndCopy();return;}
             AppLog.Write(AutoText?"OCR 直接复制":"OCR 逐字选择");
             if(AutoText){CopyRecognition();return;}
             var result=DialogResult.Cancel;

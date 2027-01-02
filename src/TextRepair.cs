@@ -61,6 +61,8 @@ namespace DefuSnap
                         if(source!=null && source.Size==result.Size && (vertical ?? Vertical)==Vertical &&
                             family==null && ink==null && pixels==0 && bold==null && spacing==0)
                             layout.KeepOriginalLetters(source,result,text);
+                        if(source!=null && source.Size==result.Size)
+                            MatchGrain(result,source,layout);
                     }
                     if(cutout!=null)cutout.Restore(result);
                     return result;
@@ -638,7 +640,7 @@ namespace DefuSnap
                     if(a<8)continue;
                     mass+=a;energy+=a*a;
                 }
-                if(mass>0)k=Math.Min(k,Math.Max(0,((int)(energy/mass)-smallInkContrast)/2));
+                if(mass>0)k=Math.Min(k,Math.Max(0,((int)(energy/mass)-smallInkContrast)*(amount>0.25f?3:2)/4));
             }
             for(int i=0;i<data.Length;i++) {
                 int a=i%w==0?0:(int)((uint)data[i-1]>>24);
@@ -651,6 +653,69 @@ namespace DefuSnap
                 data[i]=palette!=null?palette[value]:rgb|(((value*ink.A+127)/255)<<24);
             }
             Copy(layer,r,data,false);
+        }
+
+        // Measure subtle compression grain / sensor noise on intact areas of the
+        // source crop and reproduce the same micro-texture on modified pixels.
+        static void MatchGrain(Bitmap result,Bitmap source,Layout layout)
+        {
+            int w=result.Width,h=result.Height;
+            if(w<8 || h<8)return;
+            var rect=new Rectangle(0,0,w,h);
+            var src=new int[w*h];
+            var dst=new int[w*h];
+            Copy(source,rect,src,true);
+            Copy(result,rect,dst,true);
+
+            // Estimate high-frequency noise on border/background pixels where source == result
+            double diffSum=0;
+            int samples=0;
+            for(int y=1;y<h-1;y++) {
+                int row=y*w;
+                for(int x=1;x<w-1;x++) {
+                    int p=row+x;
+                    if(src[p]!=dst[p])continue;
+                    int c=src[p];
+                    int l=src[p-1],r=src[p+1],u=src[p-w],d=src[p+w];
+                    int lumC=((c>>16)&255)*77+((c>>8)&255)*150+(c&255)*29;
+                    int lumAvg=((((l>>16)&255)+((r>>16)&255)+((u>>16)&255)+((d>>16)&255))*77+
+                                (((l>>8)&255)+((r>>8)&255)+((u>>8)&255)+((d>>8)&255))*150+
+                                ((l&255)+(r&255)+(u&255)+(d&255))*29)>>2;
+                    int delta=Math.Abs(lumC-lumAvg)>>8;
+                    if(delta<=24) { diffSum+=delta; samples++; }
+                }
+            }
+            if(samples<20)return;
+            double meanNoise=diffSum/samples;
+            if(meanNoise<0.9 && layout.Softness<0.22f)return;
+            double amp=Math.Min(10.0,Math.Max(meanNoise*1.35,layout.Softness>0.22f?2.2:0));
+            if(amp<0.8)return;
+
+            bool changed=false;
+            for(int y=0;y<h;y++) {
+                int row=y*w;
+                for(int x=0;x<w;x++) {
+                    int p=row+x;
+                    if(src[p]==dst[p])continue;
+                    // Combine fine pixel grain and 2x2 block grain to mimic JPEG/resize texture
+                    uint h1=(uint)(x*374761393+y*668265263);
+                    h1=(h1^(h1>>13))*1274126177u;
+                    double fine=((int)(h1>>24)-127.5)/127.5;
+                    uint h2=(uint)((x>>1)*2246822519u+(y>>1)*3266489917u);
+                    h2=(h2^(h2>>15))*668265263u;
+                    double block=((int)(h2>>24)-127.5)/127.5;
+                    int n=(int)Math.Round((fine*0.55+block*0.45)*amp);
+                    if(n==0)continue;
+                    int c=dst[p];
+                    int a=(int)((uint)c>>24);
+                    int rr=Math.Max(0,Math.Min(255,((c>>16)&255)+n));
+                    int gg=Math.Max(0,Math.Min(255,((c>>8)&255)+n));
+                    int bb=Math.Max(0,Math.Min(255,(c&255)+n));
+                    dst[p]=(a<<24)|(rr<<16)|(gg<<8)|bb;
+                    changed=true;
+                }
+            }
+            if(changed)Copy(result,rect,dst,false);
         }
     }
 }

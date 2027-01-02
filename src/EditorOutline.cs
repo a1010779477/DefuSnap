@@ -57,7 +57,6 @@ namespace DefuSnap
         {
             if(selection.IsEmpty || IsDisposed || consumed)return;
             if(DirectAction=="ocr"){
-                if(!AutoText)EnableEditing();
                 RecognizeSelection();
             }
             else if(DirectAction=="quick")Finish(false);
